@@ -41,7 +41,7 @@ import { TASKS_PAGE_CONFIG } from '@/config/tasksPageConfig'
 import { useDebounce } from '@/hooks/useDebounce'
 import { priorityLabel, useT, type TranslationKey } from '@/i18n'
 import { projectRepo } from '@/storage/projectRepo'
-import { taskRepo, type TaskFilter } from '@/storage/taskRepo'
+import { taskRepo, type DeletedTaskSnapshot, type TaskFilter } from '@/storage/taskRepo'
 import { useWorkspaceId } from '@/stores/workspace'
 import { PRIORITIES, type ID, type Priority, type Task } from '@/types'
 import { cn } from '@/utils/cn'
@@ -328,11 +328,29 @@ export function TasksPage() {
 
   async function handleConfirmBulkDelete() {
     if (!bulkDeleting) return
-    const count = bulkDeleting.length
-    for (const item of bulkDeleting) {
-      await taskRepo.remove(item.id)
+    const items = bulkDeleting
+    const snapshots: Array<Task | DeletedTaskSnapshot> = []
+    for (const item of items) {
+      const impact = await taskRepo.remove(item.id)
+      if (impact.tasks > 0) {
+        snapshots.push(impact.snapshot ?? item)
+      }
     }
-    toast.success(t('toastBulkDeleted', { n: count }))
+    toast.success(t('toastBulkDeleted', { n: items.length }), {
+      label: t('toastUndo'),
+      onClick: () => {
+        void (async () => {
+          for (let i = snapshots.length - 1; i >= 0; i--) {
+            await taskRepo.restore(snapshots[i])
+          }
+          toast.success(
+            t('toastRestored', {
+              title: items.length === 1 ? items[0].title : `${items.length}`,
+            }),
+          )
+        })()
+      },
+    })
     setSelectedIds(new Set())
     setBulkDeleting(null)
   }

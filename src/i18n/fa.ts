@@ -652,7 +652,7 @@ export const fa: Dictionary = {
   setActivityRetentionDesc: 'پاکسازی ردپای تغییرات قدیمی برای به حداقل رساندن زمان پاسخ کوئری‌ها',
   setKeepAll: 'نگهداری کل تاریخچه',
   setKeep90Days: 'فقط ۹۰ روز اخیر',
-  setKeep30Days: 'فقط ۳۰ روز اخیر (پیشنهادی)',
+  setKeep30Days: 'فقط ۳۰ روز اخیر',
   setPruneActivityNow: 'پاکسازی لاگ‌های قدیمی',
   setPrunedLogsToast: '{count} رکورد تاریخچه فعالیت قدیمی پاکسازی شد',
   setAutoArchiveCompleted: 'بایگانی خودکار کارهای انجام‌شده',

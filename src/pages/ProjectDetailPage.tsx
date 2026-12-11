@@ -166,8 +166,21 @@ export function ProjectDetailPage() {
 
   async function confirmDelete() {
     if (!deleting) return
-    await taskRepo.remove(deleting.id)
-    toast.success(t('projectDetailTaskDeleted'))
+    const target = deleting
+    const impact = await taskRepo.remove(target.id)
+    toast.success(
+      impact.tasks > 1
+        ? t('toastDeletedSubtasks', { title: target.title, n: impact.tasks - 1 })
+        : t('toastDeleted', { title: target.title }),
+      {
+        label: t('toastUndo'),
+        onClick: () => {
+          void taskRepo.restore(impact.snapshot ?? target).then(() => {
+            toast.success(t('toastRestored', { title: target.title }))
+          })
+        },
+      },
+    )
     setDeleting(null)
   }
 

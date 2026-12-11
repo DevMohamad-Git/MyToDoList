@@ -654,7 +654,7 @@ export const en = {
   setActivityRetentionDesc: 'Prune historical mutation traces to keep query latency minimal',
   setKeepAll: 'Keep all history',
   setKeep90Days: 'Keep last 90 days',
-  setKeep30Days: 'Keep last 30 days (Recommended)',
+  setKeep30Days: 'Keep last 30 days',
   setPruneActivityNow: 'Prune Old Logs Now',
   setPrunedLogsToast: 'Pruned {count} old activity log records',
   setAutoArchiveCompleted: 'Auto-Archive Completed Tasks',

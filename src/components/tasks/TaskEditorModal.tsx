@@ -616,7 +616,23 @@ export function TaskEditorModal({
                       </span>
                       <IconButton
                         label={`Delete ${sub.title}`}
-                        onClick={() => void taskRepo.remove(sub.id)}
+                        onClick={() => {
+                          void taskRepo.remove(sub.id).then((impact) => {
+                            toast.success(
+                              impact.tasks > 1
+                                ? t('toastDeletedSubtasks', { title: sub.title, n: impact.tasks - 1 })
+                                : t('toastDeleted', { title: sub.title }),
+                              {
+                                label: t('toastUndo'),
+                                onClick: () => {
+                                  void taskRepo.restore(impact.snapshot ?? sub).then(() => {
+                                    toast.success(t('toastRestored', { title: sub.title }))
+                                  })
+                                },
+                              },
+                            )
+                          })
+                        }}
                       >
                         <Trash2 className="size-3.5" />
                       </IconButton>
