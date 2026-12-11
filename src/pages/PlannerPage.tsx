@@ -873,10 +873,7 @@ export function PlannerPage() {
                 style={{ top: nowTop }}
               >
                 <div className="absolute start-12 -translate-y-1/2 flex items-center gap-1.5 bg-background/95 px-1.5 py-0.5 rounded-full border border-rose-500/30 shadow-sm">
-                  <span className="relative flex size-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
-                    <span className="relative inline-flex size-2 rounded-full bg-rose-500" />
-                  </span>
+                  <span className="inline-flex size-2 rounded-full bg-rose-500" />
                   <span className="text-[10px] font-bold text-rose-500 tabular-nums">
                     {formatMinutesOfDay(nowMinutes)}
                   </span>
