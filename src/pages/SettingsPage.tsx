@@ -65,7 +65,9 @@ import {
   importBundle,
   parseAndValidate,
   serializeBundle,
+  type ExportBundle,
   type ExportOptions,
+  type ValidationResult,
 } from '@/services/importExport'
 import { normalizeScoringWeights } from '@/services/scoring'
 import {
@@ -258,6 +260,12 @@ export function SettingsPage() {
   const [snapshotToDelete, setSnapshotToDelete] = useState<LocalSnapshotMeta | null>(null)
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
   const [lastExportName, setLastExportName] = useState<string | null>(null)
+  const [pendingImport, setPendingImport] = useState<{
+    bundle: ExportBundle
+    summary: NonNullable<ValidationResult['summary']>
+    issues: ValidationResult['issues']
+  } | null>(null)
+  const [importMode, setImportMode] = useState<'new_workspace' | 'merge'>('new_workspace')
 
   // Database health, vacuum & maintenance state
   const [diagnostics, setDiagnostics] = useState<DatabaseDiagnostics | null>(null)
@@ -453,20 +461,53 @@ export function SettingsPage() {
       if (!file) return
       const text = await file.text()
       const result = parseAndValidate(text)
-      if (!result.valid || !result.bundle) {
+      if (!result.valid || !result.bundle || !result.summary) {
         toast.error(t('toastInvalidFile', { msg: result.issues[0]?.message ?? 'unknown problem' }))
         return
       }
-      const imported = await importBundle(result.bundle, 'new_workspace')
+      setImportMode('new_workspace')
+      setPendingImport({
+        bundle: result.bundle,
+        summary: result.summary,
+        issues: result.issues,
+      })
+    } catch (error) {
+      toast.error((error as Error).message || t('toastImportFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmImport() {
+    if (!pendingImport) return
+    setBusy(true)
+    try {
+      const imported = await importBundle(
+        pendingImport.bundle,
+        importMode,
+        importMode === 'merge' ? workspace.id : undefined,
+      )
       await refresh()
       await runDiagnostics()
-      toast.success(
-        t('toastImported', {
-          name: imported.workspaceName,
-          tasks: imported.counts.tasks ?? 0,
-          projects: imported.counts.projects ?? 0,
-        }),
-      )
+      if (importMode === 'merge') {
+        toast.success(
+          t('toastImportedMerged', {
+            name: imported.workspaceName,
+            tasks: imported.counts.tasks ?? 0,
+            projects: imported.counts.projects ?? 0,
+            habits: imported.counts.habits ?? 0,
+          }),
+        )
+      } else {
+        toast.success(
+          t('toastImported', {
+            name: imported.workspaceName,
+            tasks: imported.counts.tasks ?? 0,
+            projects: imported.counts.projects ?? 0,
+          }),
+        )
+      }
+      setPendingImport(null)
     } catch (error) {
       toast.error((error as Error).message || t('toastImportFailed'))
     } finally {
@@ -1623,6 +1664,103 @@ export function SettingsPage() {
           </>
         )}
       </div>
+
+      {/* Import Preview & Mode Modal */}
+      <Modal
+        open={Boolean(pendingImport)}
+        onClose={() => {
+          if (!busy) setPendingImport(null)
+        }}
+        title={t('impTitle')}
+        description={t('impDesc')}
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPendingImport(null)} disabled={busy}>
+              {t('cCancel')}
+            </Button>
+            <Button variant="primary" onClick={() => void confirmImport()} disabled={busy}>
+              <Upload className="size-4" />
+              {importMode === 'merge' ? t('impConfirmMergeBtn') : t('impConfirmBtn')}
+            </Button>
+          </>
+        }
+      >
+        {pendingImport && (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-xs">
+              <p className="font-semibold text-foreground">
+                {t('impSourceLabel', { name: pendingImport.summary.workspaceName })}
+              </p>
+              <p className="mt-2 font-medium text-muted-foreground">{t('impSummaryTitle')}:</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <span className="rounded-md border border-border/60 bg-card px-2 py-1 font-medium text-foreground">
+                  {t('setProjectsCount', { count: pendingImport.summary.projects })}
+                </span>
+                <span className="rounded-md border border-border/60 bg-card px-2 py-1 font-medium text-foreground">
+                  {t('setTasksCount', { count: pendingImport.summary.tasks })}
+                </span>
+                <span className="rounded-md border border-border/60 bg-card px-2 py-1 font-medium text-foreground">
+                  {t('impHabitsCount', { count: pendingImport.summary.habits })}
+                </span>
+                {pendingImport.summary.goals > 0 && (
+                  <span className="rounded-md border border-border/60 bg-card px-2 py-1 font-medium text-foreground">
+                    {t('impGoalsCount', { count: pendingImport.summary.goals })}
+                  </span>
+                )}
+                {pendingImport.summary.attachments > 0 && (
+                  <span className="rounded-md border border-border/60 bg-card px-2 py-1 font-medium text-foreground">
+                    {t('impAttachmentsCount', { count: pendingImport.summary.attachments })}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium text-muted-foreground">{t('impModeLabel')}</p>
+              <button
+                type="button"
+                onClick={() => setImportMode('new_workspace')}
+                className={cn(
+                  'rounded-lg border p-3 text-start transition-colors cursor-pointer',
+                  importMode === 'new_workspace'
+                    ? 'border-accent bg-accent/10'
+                    : 'border-border/60 bg-card/40 hover:bg-muted/30',
+                )}
+              >
+                <div className="text-xs font-semibold text-foreground">{t('impModeNew')}</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">{t('impModeNewDesc')}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportMode('merge')}
+                className={cn(
+                  'rounded-lg border p-3 text-start transition-colors cursor-pointer',
+                  importMode === 'merge'
+                    ? 'border-accent bg-accent/10'
+                    : 'border-border/60 bg-card/40 hover:bg-muted/30',
+                )}
+              >
+                <div className="text-xs font-semibold text-foreground">{t('impModeMerge')}</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  {t('impModeMergeDesc', { name: workspace.name })}
+                </div>
+              </button>
+            </div>
+
+            {pendingImport.issues.some((i) => i.level === 'warning') && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-500 space-y-1">
+                {pendingImport.issues
+                  .filter((i) => i.level === 'warning')
+                  .slice(0, 5)
+                  .map((issue, idx) => (
+                    <p key={idx}>• {issue.message}</p>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Snapshots Management Modal */}
       <Modal

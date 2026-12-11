@@ -604,7 +604,7 @@ export async function importBundle(
       workspaceId,
       status: PROJECT_STATUSES.includes(p.status) ? p.status : 'active',
       priority: PRIORITIES.includes(p.priority) ? p.priority : 'medium',
-      milestones: Array.isArray(p.milestones) ? p.milestones.map((m) => ({ ...m, id: m.id || newId() })) : [],
+      milestones: Array.isArray(p.milestones) ? p.milestones.map((m) => ({ ...m, id: newId() })) : [],
       tags: Array.isArray(p.tags) ? p.tags : [],
     }),
   )
@@ -629,7 +629,7 @@ export async function importBundle(
       workspaceId,
       status: GOAL_STATUSES.includes(g.status) ? g.status : 'active',
       priority: PRIORITIES.includes(g.priority) ? g.priority : 'high',
-      milestones: Array.isArray(g.milestones) ? g.milestones.map((m) => ({ ...m, id: m.id || newId() })) : [],
+      milestones: Array.isArray(g.milestones) ? g.milestones.map((m) => ({ ...m, id: newId() })) : [],
       linkedProjectIds: (Array.isArray(g.linkedProjectIds) ? g.linkedProjectIds : [])
         .map((id) => idMap.get(id))
         .filter((id): id is ID => Boolean(id) && knownProjectIds.has(id!)),
@@ -655,7 +655,7 @@ export async function importBundle(
       parentTaskId: mappedParent ?? null,
       goalId: mappedGoal && knownGoalIds.has(mappedGoal) ? mappedGoal : null,
       tags: Array.isArray(t.tags) ? t.tags : [],
-      links: Array.isArray(t.links) ? t.links.map((l) => ({ ...l, id: l.id || newId() })) : [],
+      links: Array.isArray(t.links) ? t.links.map((l) => ({ ...l, id: newId() })) : [],
       dependencies: (Array.isArray(t.dependencies) ? t.dependencies : [])
         .map((id) => idMap.get(id))
         .filter((id): id is ID => Boolean(id)),
