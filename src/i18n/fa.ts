@@ -23,6 +23,13 @@ export const fa: Dictionary = {
   shellCloseNav: 'بستن ناوبری',
   shellOpenNav: 'باز کردن ناوبری',
   shellFooter: 'FlowOS · کاملاً محلی',
+  shellMore: 'بیشتر',
+  shellQuickSearch: 'جستجوی سریع',
+  quickSearchPlaceholder: 'پرش به صفحه یا جستجو در کارها…',
+  quickSearchPages: 'صفحه‌ها',
+  quickSearchTasks: 'کارها',
+  quickSearchEmpty: 'صفحه یا کاری با این عبارت پیدا نشد.',
+  quickSearchHint: '↑↓ جابجایی · Enter باز کردن · Esc بستن',
 
   /* -------------------------------------------------------------- common -- */
   cCancel: 'انصراف',

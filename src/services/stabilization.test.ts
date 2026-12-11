@@ -44,7 +44,6 @@ let taskRepo: typeof import('@/storage/taskRepo').taskRepo
 let workspaceRepo: typeof import('@/storage/workspaceRepo').workspaceRepo
 let useAppearance: typeof import('@/stores/appearance').useAppearance
 let useI18n: typeof import('@/i18n').useI18n
-let useNavigationModules: typeof import('@/stores/navigationModules').useNavigationModules
 
 describe('FlowOS stabilization & data reliability', () => {
   beforeAll(async () => {
@@ -57,7 +56,6 @@ describe('FlowOS stabilization & data reliability', () => {
     ;({ workspaceRepo } = await import('@/storage/workspaceRepo'))
     ;({ useAppearance } = await import('@/stores/appearance'))
     ;({ useI18n } = await import('@/i18n'))
-    ;({ useNavigationModules } = await import('@/stores/navigationModules'))
   })
 
   beforeEach(async () => {
@@ -192,7 +190,6 @@ describe('FlowOS stabilization & data reliability', () => {
     localStorage.setItem('flowos_scratchpad_ws_exp_2026-12-11', 'یادداشت سریع امروز')
     useI18n.getState().setLanguage('en')
     useAppearance.getState().setTheme('dark')
-    useNavigationModules.getState().setModuleEnabled('habits', true)
 
     const bundle = await exportWorkspace(ws.id)
     const serialized = JSON.stringify(bundle)
@@ -201,13 +198,11 @@ describe('FlowOS stabilization & data reliability', () => {
     expect(bundle.scratchpads?.['2026-12-11']).toBe('یادداشت سریع امروز')
     expect(bundle.preferences?.language).toBe('en')
     expect(bundle.preferences?.appearance?.theme).toBe('dark')
-    expect(bundle.preferences?.enabledModules?.habits).toBe(true)
 
     // Reset local state before importing into a new workspace
     localStorage.clear()
     useI18n.getState().setLanguage('fa')
     useAppearance.getState().setTheme('light')
-    useNavigationModules.getState().setModuleEnabled('habits', false)
 
     const validated = validateBundle(JSON.parse(serialized))
     expect(validated.valid).toBe(true)
@@ -218,7 +213,6 @@ describe('FlowOS stabilization & data reliability', () => {
     )
     expect(useI18n.getState().language).toBe('en')
     expect(useAppearance.getState().theme).toBe('dark')
-    expect(useNavigationModules.getState().enabledModules.habits).toBe(true)
   })
 
   it('defaults activityRetentionDays to 0 (keep all) and persists changes', async () => {

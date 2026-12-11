@@ -23,6 +23,13 @@ export const en = {
   shellCloseNav: 'Close navigation',
   shellOpenNav: 'Open navigation',
   shellFooter: 'FlowOS · local-first',
+  shellMore: 'More',
+  shellQuickSearch: 'Quick search',
+  quickSearchPlaceholder: 'Jump to a page or search tasks…',
+  quickSearchPages: 'Pages',
+  quickSearchTasks: 'Tasks',
+  quickSearchEmpty: 'No matching pages or tasks found.',
+  quickSearchHint: '↑↓ navigate · Enter open · Esc close',
 
   /* -------------------------------------------------------------- common -- */
   cCancel: 'Cancel',

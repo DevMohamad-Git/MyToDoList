@@ -101,14 +101,23 @@ export function TasksPage() {
   const [deleting, setDeleting] = useState<Task | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState<Task[] | null>(null)
 
-  // Deep link handling: /tasks?filter=inbox or /tasks?filter=overdue
+  // Deep link handling: /tasks?filter=inbox or /tasks?task=<id>
   useEffect(() => {
     const requested = searchParams.get('filter') as StatusView | null
+    const requestedTaskId = searchParams.get('task')
+    let handled = false
     if (
       requested &&
       ['open', 'today', 'overdue', 'inbox', 'blocked', 'completed', 'all'].includes(requested)
     ) {
       setStatusView(requested)
+      handled = true
+    }
+    if (requestedTaskId) {
+      setEditingId(requestedTaskId)
+      handled = true
+    }
+    if (handled) {
       setSearchParams({}, { replace: true })
     }
   }, [searchParams, setSearchParams])

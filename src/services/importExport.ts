@@ -11,7 +11,6 @@ import { useI18n, type Language } from '@/i18n'
 import { logActivity } from '@/storage/activityRepo'
 import { computeRangeStats, loadSnapshot } from '@/services/analytics'
 import { useAppearance, type Density, type ThemeMode } from '@/stores/appearance'
-import { useNavigationModules, type NavModuleKey } from '@/stores/navigationModules'
 import type {
   ActivityRecord,
   Attachment,
@@ -68,7 +67,8 @@ export interface ExportPreferences {
     highPerformance: boolean
     fontSize: number
   }
-  enabledModules?: Partial<Record<NavModuleKey, boolean>>
+  /** Legacy field accepted on import for backward compatibility; all pages are always enabled. */
+  enabledModules?: Record<string, boolean>
 }
 
 export interface ExportBundle {
@@ -179,7 +179,6 @@ function collectWorkspaceScratchpads(workspaceId: ID): Record<string, string> {
 function collectAppPreferences(): ExportPreferences {
   const appearance = useAppearance.getState()
   const language = useI18n.getState().language
-  const enabledModules = useNavigationModules.getState().enabledModules
   return {
     language,
     appearance: {
@@ -190,7 +189,6 @@ function collectAppPreferences(): ExportPreferences {
       highPerformance: appearance.highPerformance,
       fontSize: appearance.fontSize,
     },
-    enabledModules: { ...enabledModules },
   }
 }
 
@@ -458,28 +456,6 @@ export function validateBundle(raw: unknown): ValidationResult {
         highPerformance: Boolean(a.highPerformance),
         fontSize: typeof a.fontSize === 'number' && Number.isFinite(a.fontSize) ? a.fontSize : 16,
       }
-    }
-    if (isRecord(raw.preferences.enabledModules)) {
-      const mods: Partial<Record<NavModuleKey, boolean>> = {}
-      const validKeys: NavModuleKey[] = [
-        'dashboard',
-        'tasks',
-        'planner',
-        'projects',
-        'focus',
-        'habits',
-        'goals',
-        'analytics',
-        'reviews',
-        'achievements',
-        'assistant',
-      ]
-      for (const key of validKeys) {
-        if (typeof raw.preferences.enabledModules[key] === 'boolean') {
-          mods[key] = raw.preferences.enabledModules[key] as boolean
-        }
-      }
-      preferences.enabledModules = mods
     }
   }
 
@@ -965,17 +941,6 @@ export async function importBundle(
       appStore.setReducedMotion(prefs.appearance.reducedMotion)
       appStore.setHighPerformance(prefs.appearance.highPerformance)
       appStore.setFontSize(prefs.appearance.fontSize)
-    }
-    if (prefs.enabledModules) {
-      const navStore = useNavigationModules.getState()
-      const entries = Object.entries(prefs.enabledModules) as [NavModuleKey, boolean][]
-      // Enable modules first so the "at least one enabled" guard never blocks disabling others.
-      for (const [key, enabled] of entries) {
-        if (enabled) navStore.setModuleEnabled(key, true)
-      }
-      for (const [key, enabled] of entries) {
-        if (!enabled) navStore.setModuleEnabled(key, false)
-      }
     }
   }
 
