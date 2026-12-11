@@ -41,6 +41,7 @@ let exportWorkspace: typeof import('@/services/importExport').exportWorkspace
 let importBundle: typeof import('@/services/importExport').importBundle
 let validateBundle: typeof import('@/services/importExport').validateBundle
 let taskRepo: typeof import('@/storage/taskRepo').taskRepo
+let focusRepo: typeof import('@/storage/timeRepo').focusRepo
 let workspaceRepo: typeof import('@/storage/workspaceRepo').workspaceRepo
 let useAppearance: typeof import('@/stores/appearance').useAppearance
 let useI18n: typeof import('@/i18n').useI18n
@@ -53,6 +54,7 @@ describe('FlowOS stabilization & data reliability', () => {
     ;({ goalStats } = await import('@/services/progress'))
     ;({ exportWorkspace, importBundle, validateBundle } = await import('@/services/importExport'))
     ;({ taskRepo } = await import('@/storage/taskRepo'))
+    ;({ focusRepo } = await import('@/storage/timeRepo'))
     ;({ workspaceRepo } = await import('@/storage/workspaceRepo'))
     ;({ useAppearance } = await import('@/stores/appearance'))
     ;({ useI18n } = await import('@/i18n'))
@@ -227,5 +229,44 @@ describe('FlowOS stabilization & data reliability', () => {
 
     const reloaded = await workspaceRepo.get(ws.id)
     expect(reloaded?.settings.activityRetentionDays).toBe(90)
+  })
+
+  it('persists focus session reflection rating and preserves it on export/import', async () => {
+    const ws = createWorkspace({ id: 'ws_focus', name: 'Focus WS' })
+    await db.workspaces.put(ws)
+
+    const start = new Date('2026-12-11T09:00:00.000Z')
+    const end = new Date('2026-12-11T09:25:00.000Z')
+    const saved = await focusRepo.save({
+      workspaceId: ws.id,
+      taskId: null,
+      start,
+      end,
+      mode: 'pomodoro',
+      plannedDuration: 25,
+      focusedMinutes: 25,
+      pomodoroCycle: 1,
+      completed: true,
+      interruptions: 0,
+    })
+    expect(saved.reflection).toBeNull()
+
+    const updated = await focusRepo.updateReflection(saved.id, 'deep')
+    expect(updated?.reflection).toBe('deep')
+
+    const stored = await db.focusSessions.get(saved.id)
+    expect(stored?.reflection).toBe('deep')
+
+    const bundle = await exportWorkspace(ws.id)
+    const validated = validateBundle(JSON.parse(JSON.stringify(bundle)))
+    expect(validated.valid).toBe(true)
+
+    const imported = await importBundle(validated.bundle!, 'new_workspace')
+    const importedSessions = await db.focusSessions
+      .where('workspaceId')
+      .equals(imported.workspaceId)
+      .toArray()
+    expect(importedSessions).toHaveLength(1)
+    expect(importedSessions[0].reflection).toBe('deep')
   })
 })

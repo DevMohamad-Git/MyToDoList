@@ -30,6 +30,7 @@ import type {
 import {
   ACTIVITY_TYPES,
   FOCUS_MODES,
+  FOCUS_REFLECTIONS,
   GOAL_STATUSES,
   HABIT_FREQUENCIES,
   PRIORITIES,
@@ -722,6 +723,7 @@ export async function importBundle(
       plannedDuration: Number.isFinite(s.plannedDuration) ? s.plannedDuration : 0,
       completed: Boolean(s.completed),
       interruptions: Number.isFinite(s.interruptions) ? s.interruptions : 0,
+      reflection: s.reflection && FOCUS_REFLECTIONS.includes(s.reflection) ? s.reflection : null,
       day: typeof s.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.day) ? s.day : toDayKey(startTime),
       createdAt: typeof s.createdAt === 'string' ? s.createdAt : nowISO(),
     }

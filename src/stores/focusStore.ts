@@ -29,7 +29,7 @@ export interface FocusState {
   startStamp: number | null // Epoch ms timestamp
 
   reflectionOpen: boolean
-  reflectionSessionInfo: { duration: number; taskTitle: string } | null
+  reflectionSessionInfo: { sessionId?: string; duration: number; taskTitle: string } | null
   sessionCapturedIdeas: { id: string; title: string; time: string }[]
 
   currentWorkspaceId: string | null
@@ -360,7 +360,7 @@ export const useFocusStore = create<FocusState>()(
               countdownMinutes,
               settings?.pomodoro ?? DEFAULT_POMODORO,
             )
-            await focusRepo.save({
+            const saved = await focusRepo.save({
               workspaceId,
               taskId: taskId || null,
               start,
@@ -376,6 +376,7 @@ export const useFocusStore = create<FocusState>()(
             toast.success(t('focusToastSaved', { min: focusedMinutes, task: onTaskText }))
             set({
               reflectionSessionInfo: {
+                sessionId: saved.id,
                 duration: focusedMinutes,
                 taskTitle: taskTitle || t('focusGeneralSession'),
               },
@@ -417,7 +418,7 @@ export const useFocusStore = create<FocusState>()(
           const focusedMinutes = Math.round(elapsedSeconds / 60)
           if (focusedMinutes >= 1) {
             const plannedDuration = getPhaseMinutes(mode, 'work', countdownMinutes, pomodoro)
-            await focusRepo.save({
+            const saved = await focusRepo.save({
               workspaceId,
               taskId: taskId || null,
               start,
@@ -433,6 +434,7 @@ export const useFocusStore = create<FocusState>()(
             toast.success(t('focusToastSaved', { min: focusedMinutes, task: onTaskText }))
             set({
               reflectionSessionInfo: {
+                sessionId: saved.id,
                 duration: focusedMinutes,
                 taskTitle: taskTitle || t('focusGeneralSession'),
               },
@@ -531,25 +533,46 @@ export const useFocusStore = create<FocusState>()(
           if (mode === 'countdown') {
             const start = new Date(startStamp)
             const focusedMinutes = Math.round(exactElapsed / 60)
-            if (workspaceId) {
-              void focusRepo.save({
-                workspaceId,
-                taskId: taskId || null,
-                start,
-                end: new Date(),
-                mode,
-                plannedDuration: countdownMinutes,
-                focusedMinutes,
-                pomodoroCycle: null,
-                completed: true,
-                interruptions,
-              })
-            }
+
+            set({
+              running: false,
+              elapsedSeconds: 0,
+              startStamp: null,
+            })
+            get().updateDisplay()
 
             if (pomodoro.soundEnabled ?? sound) chime()
             triggerNotification(t('focusNotifCountdownDone'), t('focusNotifCountdownDoneBody'))
 
-            if (focusedMinutes >= 1) {
+            if (workspaceId) {
+              void focusRepo
+                .save({
+                  workspaceId,
+                  taskId: taskId || null,
+                  start,
+                  end: new Date(),
+                  mode,
+                  plannedDuration: countdownMinutes,
+                  focusedMinutes,
+                  pomodoroCycle: null,
+                  completed: true,
+                  interruptions,
+                })
+                .then((saved) => {
+                  if (focusedMinutes >= 1) {
+                    const onTaskText = taskTitle ? t('focusToastOnTask', { title: taskTitle }) : ''
+                    toast.success(t('focusToastSaved', { min: focusedMinutes, task: onTaskText }))
+                    set({
+                      reflectionSessionInfo: {
+                        sessionId: saved.id,
+                        duration: focusedMinutes,
+                        taskTitle: taskTitle || t('focusGeneralSession'),
+                      },
+                      reflectionOpen: true,
+                    })
+                  }
+                })
+            } else if (focusedMinutes >= 1) {
               const onTaskText = taskTitle ? t('focusToastOnTask', { title: taskTitle }) : ''
               toast.success(t('focusToastSaved', { min: focusedMinutes, task: onTaskText }))
               set({
@@ -560,13 +583,6 @@ export const useFocusStore = create<FocusState>()(
                 reflectionOpen: true,
               })
             }
-
-            set({
-              running: false,
-              elapsedSeconds: 0,
-              startStamp: null,
-            })
-            get().updateDisplay()
           } else {
             void get().advancePomodoro(workspaceId, settings ?? undefined)
           }

@@ -1,7 +1,7 @@
 import { db } from '@/database/db'
 import { logActivity } from '@/storage/activityRepo'
 import { taskRepo } from '@/storage/taskRepo'
-import type { DayKey, FocusMode, FocusSession, ID, SessionType, TimeEntry } from '@/types'
+import type { DayKey, FocusMode, FocusReflection, FocusSession, ID, SessionType, TimeEntry } from '@/types'
 import { nowISO, toDayKey, toISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -80,6 +80,14 @@ export const timeRepo = {
     if (before.taskId && before.taskId !== next.taskId) await taskRepo.syncActualDuration(before.taskId)
   },
 
+  async updateReflection(id: ID, reflection: FocusReflection): Promise<FocusSession | undefined> {
+    const existing = await db.focusSessions.get(id)
+    if (!existing) return undefined
+    const next: FocusSession = { ...existing, reflection }
+    await db.focusSessions.put(next)
+    return next
+  },
+
   async remove(id: ID): Promise<void> {
     const entry = await db.timeEntries.get(id)
     if (!entry) return
@@ -152,6 +160,7 @@ export const focusRepo = {
       plannedDuration: input.plannedDuration,
       completed: input.completed,
       interruptions: input.interruptions,
+      reflection: null,
       day: toDayKey(input.start),
       createdAt: nowISO(),
     }
@@ -217,6 +226,14 @@ export const focusRepo = {
 
   forTask(taskId: ID) {
     return db.focusSessions.where('taskId').equals(taskId).toArray()
+  },
+
+  async updateReflection(id: ID, reflection: FocusReflection): Promise<FocusSession | undefined> {
+    const existing = await db.focusSessions.get(id)
+    if (!existing) return undefined
+    const next: FocusSession = { ...existing, reflection }
+    await db.focusSessions.put(next)
+    return next
   },
 
   async remove(id: ID): Promise<void> {

@@ -262,6 +262,9 @@ export interface TimeEntry {
   createdAt: ISODateTime
 }
 
+export const FOCUS_REFLECTIONS = ['deep', 'steady', 'distracted'] as const
+export type FocusReflection = (typeof FOCUS_REFLECTIONS)[number]
+
 export interface FocusSession {
   id: ID
   workspaceId: ID
@@ -277,6 +280,8 @@ export interface FocusSession {
   plannedDuration: number
   completed: boolean
   interruptions: number
+  /** Post-session quality rating selected in the reflection modal, if any. */
+  reflection?: FocusReflection | null
   day: DayKey
   createdAt: ISODateTime
 }

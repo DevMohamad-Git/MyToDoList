@@ -50,7 +50,7 @@ import { taskRepo } from '@/storage/taskRepo'
 import { focusRepo } from '@/storage/timeRepo'
 import { getPhaseMinutes, useFocusStore } from '@/stores/focusStore'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
-import type { DayKey } from '@/types'
+import type { DayKey, FocusReflection } from '@/types'
 import { cn } from '@/utils/cn'
 import { formatDuration, formatTimer, toDayKey } from '@/utils/date'
 
@@ -279,6 +279,22 @@ export function FocusPage() {
     const taskName = activeTask?.title ?? t('focusTitle')
     const next = await pipTimer.toggle(timeStr, taskName, phaseLabel, isBreak, running)
     setPipActive(next)
+  }
+
+  async function handleSelectReflection(option: {
+    value: FocusReflection
+    toastKey: 'focusReflectionToastDeep' | 'focusReflectionToastSteady' | 'focusReflectionToastDistracted'
+    tone: 'success' | 'info'
+  }) {
+    if (reflectionSessionInfo?.sessionId) {
+      await focusRepo.updateReflection(reflectionSessionInfo.sessionId, option.value)
+    }
+    if (option.tone === 'success') {
+      toast.success(t(option.toastKey))
+    } else {
+      toast.info(t(option.toastKey))
+    }
+    setReflectionOpen(false)
   }
 
   // Request Desktop Notification Permission
@@ -1092,41 +1108,41 @@ export function FocusPage() {
           </p>
 
           <div className="grid grid-cols-3 gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                toast.success(t('focusReflectionToastDeep'))
-                setReflectionOpen(false)
-              }}
-              className="flex flex-col items-center gap-2 rounded-xl border border-border p-3 transition-colors hover:border-accent hover:bg-accent/10"
-            >
-              <span className="text-2xl">🚀</span>
-              <span className="text-xs font-semibold">{t('focusRatingDeep')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                toast.success(t('focusReflectionToastSteady'))
-                setReflectionOpen(false)
-              }}
-              className="flex flex-col items-center gap-2 rounded-xl border border-border p-3 transition-colors hover:border-accent hover:bg-accent/10"
-            >
-              <span className="text-2xl">👍</span>
-              <span className="text-xs font-semibold">{t('focusRatingSteady')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                toast.info(t('focusReflectionToastDistracted'))
-                setReflectionOpen(false)
-              }}
-              className="flex flex-col items-center gap-2 rounded-xl border border-border p-3 transition-colors hover:border-accent hover:bg-accent/10"
-            >
-              <span className="text-2xl">⚡</span>
-              <span className="text-xs font-semibold">{t('focusRatingDistracted')}</span>
-            </button>
+            {(
+              [
+                {
+                  value: 'deep',
+                  emoji: '🚀',
+                  labelKey: 'focusRatingDeep',
+                  toastKey: 'focusReflectionToastDeep',
+                  tone: 'success',
+                },
+                {
+                  value: 'steady',
+                  emoji: '👍',
+                  labelKey: 'focusRatingSteady',
+                  toastKey: 'focusReflectionToastSteady',
+                  tone: 'success',
+                },
+                {
+                  value: 'distracted',
+                  emoji: '⚡',
+                  labelKey: 'focusRatingDistracted',
+                  toastKey: 'focusReflectionToastDistracted',
+                  tone: 'info',
+                },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => void handleSelectReflection(option)}
+                className="flex flex-col items-center gap-2 rounded-xl border border-border p-3 transition-colors hover:border-accent hover:bg-accent/10"
+              >
+                <span className="text-2xl">{option.emoji}</span>
+                <span className="text-xs font-semibold">{t(option.labelKey)}</span>
+              </button>
+            ))}
           </div>
         </div>
       </Modal>
