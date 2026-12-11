@@ -89,7 +89,8 @@ import {
   type LocalSnapshotMeta,
 } from '@/services/dbMaintenance'
 import { activityRepo } from '@/storage/activityRepo'
-import { downloadBlob, fsCapabilities, linkFolder, pickTextFile } from '@/storage/fileSystem'
+import { downloadBlob, fsCapabilities, linkFolder, pickTextFile, unlinkFolder } from '@/storage/fileSystem'
+import { runAutoBackup, useAutoBackupStore } from '@/services/autoBackup'
 import { workspaceRepo, type DeepPartial } from '@/storage/workspaceRepo'
 import { achievementRepo } from '@/storage/reviewRepo'
 import { AssistantSettingsCard } from '@/components/assistant/AssistantSettingsCard'
@@ -365,6 +366,19 @@ export function SettingsPage() {
   }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots])
 
   const capabilities = fsCapabilities()
+  const autoBackupEnabled = useAutoBackupStore((s) => s.isEnabled(workspace.id))
+  const setAutoBackupEnabled = useAutoBackupStore((s) => s.setEnabled)
+  const refreshFolderState = useAutoBackupStore((s) => s.refreshFolderState)
+  const renewPermission = useAutoBackupStore((s) => s.renewPermission)
+  const linkedFolderName = useAutoBackupStore((s) => s.folderName)
+  const folderPermission = useAutoBackupStore((s) => s.permissionStatus)
+  const isBackingUp = useAutoBackupStore((s) => s.isBackingUp)
+  const lastBackupAt = useAutoBackupStore((s) => s.lastBackupAtByWorkspace[workspace.id])
+  const autoBackupError = useAutoBackupStore((s) => s.lastError)
+
+  useEffect(() => {
+    void refreshFolderState(workspace.id)
+  }, [workspace.id, refreshFolderState])
 
   async function saveIdentity() {
     if (!name.trim()) {
@@ -1468,17 +1482,109 @@ export function SettingsPage() {
                   variant="secondary"
                   onClick={async () => {
                     const result = await linkFolder(workspace.id)
-                    if (result.ok) toast.success(t('toastLinkedFolder', { name: result.value.name }))
-                    else toast.error(result.error)
+                    if (result.ok) {
+                      await refreshFolderState(workspace.id)
+                      toast.success(t('toastLinkedFolder', { name: result.value.name }))
+                    } else {
+                      toast.error(result.error)
+                    }
                   }}
                 >
                   <FolderOpen className="size-4" />
-                  {t('setLinkFolder')}
+                  {linkedFolderName ? t('setChangeFolder') : t('setLinkFolder')}
                 </Button>
               ) : (
                 <p className="text-xs text-muted-foreground">{t('setNoFolderLink')}</p>
               )}
             </div>
+
+            {capabilities.directoryPicker && (
+              <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                <Toggle
+                  checked={autoBackupEnabled}
+                  disabled={!linkedFolderName}
+                  onChange={(v) => setAutoBackupEnabled(workspace.id, v)}
+                  label={t('setAutoBackupTitle')}
+                  description={t('setAutoBackupDesc')}
+                  icon={<HardDrive className="size-4 text-accent" />}
+                />
+                <p className="text-2xs text-muted-foreground">{t('setAutoBackupCloudTip')}</p>
+
+                {linkedFolderName && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">
+                        {t('setLinkedFolderLabel', { name: linkedFolderName })}
+                      </span>
+                      {folderPermission === 'granted' ? (
+                        <span className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-500">
+                          {t('setAccessGranted')}
+                        </span>
+                      ) : folderPermission === 'prompt' || folderPermission === 'denied' ? (
+                        <span className="rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-500">
+                          {t('setAccessSuspended')}
+                        </span>
+                      ) : null}
+                      <span className="text-2xs text-muted-foreground">
+                        {lastBackupAt
+                          ? t('setLastAutoBackup', { time: new Date(lastBackupAt).toLocaleString() })
+                          : t('setNoAutoBackupYet')}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(folderPermission === 'prompt' || folderPermission === 'denied') && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={async () => {
+                            const ok = await renewPermission(workspace.id)
+                            if (ok) toast.success(t('toastAccessRenewed'))
+                            else toast.error(useAutoBackupStore.getState().lastError ?? t('setAccessSuspended'))
+                          }}
+                        >
+                          <RotateCcw className="size-3.5" />
+                          {t('setRenewAccess')}
+                        </Button>
+                      )}
+                      {folderPermission === 'granted' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isBackingUp}
+                          onClick={async () => {
+                            const res = await runAutoBackup(workspace.id, { force: true })
+                            if (res.status === 'written') toast.success(t('toastBackupWritten'))
+                            else if (res.status === 'unchanged') toast.info(t('toastBackupUnchanged'))
+                            else if (res.status === 'error') toast.error(res.error)
+                          }}
+                        >
+                          <Save className="size-3.5" />
+                          {t('setBackupNow')}
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          setAutoBackupEnabled(workspace.id, false)
+                          await unlinkFolder(workspace.id)
+                          await refreshFolderState(workspace.id)
+                          toast.info(t('toastFolderUnlinked'))
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                        {t('setUnlinkFolder')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {autoBackupError && (
+                  <p className="text-2xs text-rose-500">{autoBackupError}</p>
+                )}
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">

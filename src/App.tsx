@@ -20,6 +20,7 @@ import { ReviewsPage } from '@/pages/ReviewsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { TasksPage } from '@/pages/TasksPage'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { initAutoBackup } from '@/services/autoBackup'
 
 /**
  * Application root.
@@ -39,6 +40,11 @@ export function App() {
     // Ask once; a local-first app that gets evicted under disk pressure loses data.
     void requestPersistentStorage()
   }, [bootstrap])
+
+  useEffect(() => {
+    if (phase !== 'ready') return
+    return initAutoBackup()
+  }, [phase])
 
   // Keep the browser tab title in the active language.
   useEffect(() => {

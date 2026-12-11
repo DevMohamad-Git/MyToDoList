@@ -88,8 +88,26 @@ export async function unlinkFolder(workspaceId: ID): Promise<void> {
 }
 
 /**
+ * Check current folder permission WITHOUT prompting the user.
+ * Background auto-backup uses this so Chrome never triggers an unwanted popup.
+ */
+export async function queryFolderPermission(
+  folder: LinkedFolder,
+  mode: 'read' | 'readwrite' = 'readwrite',
+): Promise<PermissionState | 'unsupported'> {
+  const handle = folder.handle as PermissionCapableHandle
+  if (!handle.queryPermission) return 'unsupported'
+  try {
+    return (await handle.queryPermission({ mode })) ?? 'prompt'
+  } catch {
+    return 'denied'
+  }
+}
+
+/**
  * Verify (and if needed re-request) write permission. Chrome drops the grant
  * between sessions, so this must run before every write, not once at link time.
+ * Only call from a direct user gesture (e.g. button click).
  */
 export async function ensureFolderPermission(
   folder: LinkedFolder,
@@ -135,6 +153,32 @@ export async function writeFileToFolder(
 ): Promise<FSResult<string>> {
   const permission = await ensureFolderPermission(folder)
   if (!permission.ok) return permission
+  return writeFileToFolderRaw(folder, path, filename, data)
+}
+
+/**
+ * Write a file to the linked folder ONLY if permission is already granted
+ * (never triggers a browser permission prompt).
+ */
+export async function writeFileToFolderIfGranted(
+  folder: LinkedFolder,
+  path: string[],
+  filename: string,
+  data: Blob | string,
+): Promise<FSResult<string>> {
+  const state = await queryFolderPermission(folder, 'readwrite')
+  if (state !== 'granted') {
+    return { ok: false, error: 'Folder permission suspended.' }
+  }
+  return writeFileToFolderRaw(folder, path, filename, data)
+}
+
+async function writeFileToFolderRaw(
+  folder: LinkedFolder,
+  path: string[],
+  filename: string,
+  data: Blob | string,
+): Promise<FSResult<string>> {
   try {
     const dir = await resolveDirectory(folder.handle, path, true)
     const safe = sanitizeFilename(filename)
@@ -146,6 +190,44 @@ export async function writeFileToFolder(
   } catch (error) {
     return { ok: false, error: describe(error) }
   }
+}
+
+/**
+ * List filenames inside a subdirectory of the linked folder without prompting.
+ */
+export async function listFolderFilesIfGranted(
+  folder: LinkedFolder,
+  path: string[],
+): Promise<FSResult<string[]>> {
+  const state = await queryFolderPermission(folder, 'read')
+  if (state !== 'granted') {
+    return { ok: false, error: 'Folder permission suspended.' }
+  }
+  try {
+    const dir = await resolveDirectory(folder.handle, path, false)
+    const names: string[] = []
+    const iter = (dir as unknown as { entries?: () => AsyncIterable<[string, FileSystemHandle]> }).entries?.()
+    if (!iter) return { ok: true, value: [] }
+    for await (const [name, handle] of iter) {
+      if (handle.kind === 'file') names.push(name)
+    }
+    return { ok: true, value: names }
+  } catch (error) {
+    const e = error as { name?: string }
+    if (e?.name === 'NotFoundError') return { ok: true, value: [] }
+    return { ok: false, error: describe(error) }
+  }
+}
+
+export async function deleteFileFromFolderIfGranted(
+  folder: LinkedFolder,
+  relativePath: string,
+): Promise<FSResult<true>> {
+  const state = await queryFolderPermission(folder, 'readwrite')
+  if (state !== 'granted') {
+    return { ok: false, error: 'Folder permission suspended.' }
+  }
+  return deleteFileFromFolder(folder, relativePath)
 }
 
 export async function readFileFromFolder(
