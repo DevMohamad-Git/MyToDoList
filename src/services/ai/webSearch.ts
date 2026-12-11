@@ -8,12 +8,12 @@ export async function executeWebSearch(
     return []
   }
 
-  const isDev = typeof window !== 'undefined' && import.meta.env.DEV
+  const useProxy = typeof window !== 'undefined'
   const trimmedKey = settings.apiKey.trim()
 
   switch (settings.provider) {
     case 'tavily': {
-      const endpoint = isDev ? '/api-proxy/tavily/search' : 'https://api.tavily.com/search'
+      const endpoint = useProxy ? '/api-proxy/tavily/search' : 'https://api.tavily.com/search'
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -41,7 +41,7 @@ export async function executeWebSearch(
     }
 
     case 'serper': {
-      const endpoint = isDev ? '/api-proxy/serper/search' : 'https://google.serper.dev/search'
+      const endpoint = useProxy ? '/api-proxy/serper/search' : 'https://google.serper.dev/search'
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -70,7 +70,7 @@ export async function executeWebSearch(
     }
 
     case 'exa': {
-      const endpoint = isDev ? '/api-proxy/exa/search' : 'https://api.exa.ai/search'
+      const endpoint = useProxy ? '/api-proxy/exa/search' : 'https://api.exa.ai/search'
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -99,7 +99,9 @@ export async function executeWebSearch(
     }
 
     case 'jina': {
-      const endpoint = `https://s.jina.ai/${encodeURIComponent(query)}`
+      const endpoint = useProxy
+        ? `/api-proxy/jina/${encodeURIComponent(query)}`
+        : `https://s.jina.ai/${encodeURIComponent(query)}`
       const res = await fetch(endpoint, {
         headers: {
           Authorization: `Bearer ${trimmedKey}`,

@@ -88,9 +88,11 @@ export const DEFAULT_AI_PROVIDERS: Record<AIProviderId, AIProviderState> = {
 }
 
 export function getProviderBaseUrl(providerId: AIProviderId, customBaseUrl?: string): string {
-  const isDev = typeof window !== 'undefined' && import.meta.env.DEV
+  // Always route browser requests through the local `/api-proxy/*` endpoint (dev & built)
+  // so CORS is handled by the local server rather than failing in production builds.
+  const useProxy = typeof window !== 'undefined'
 
-  if (isDev) {
+  if (useProxy) {
     switch (providerId) {
       case 'openrouter':
         return '/api-proxy/openrouter'

@@ -45,7 +45,14 @@ const apiProxy = {
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/api-proxy\/exa/, ''),
   },
+  '/api-proxy/jina': {
+    target: 'https://s.jina.ai',
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/api-proxy\/jina/, ''),
+  },
 }
+
+const localApiTarget = process.env.FLOWOS_API_TARGET || 'http://127.0.0.1:5174'
 
 export default defineConfig({
   plugins: [
@@ -71,8 +78,14 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/api\//, /^\/api-proxy\//],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
+          {
+            // Never cache local server API or proxy traffic.
+            urlPattern: /^https?:\/\/[^/]+\/api(-proxy)?\//,
+            handler: 'NetworkOnly',
+          },
           {
             // Never cache AI provider traffic — it must be live or fail loudly.
             urlPattern: /\/v1\/(chat\/)?completions/,
@@ -96,7 +109,13 @@ export default defineConfig({
     host: true,
     port: 5173,
     strictPort: true,
-    proxy: apiProxy,
+    proxy: {
+      ...apiProxy,
+      '/api': {
+        target: localApiTarget,
+        changeOrigin: true,
+      },
+    },
   },
   preview: {
     host: true,
