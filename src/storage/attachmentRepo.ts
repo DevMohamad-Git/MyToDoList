@@ -25,6 +25,11 @@ import { newId } from '@/utils/id'
  * so a workspace can contain a mix (e.g. files added before a folder was linked).
  */
 
+export interface DeletedAttachmentBackup {
+  attachment: Attachment
+  blob?: Blob
+}
+
 export type AttachResult =
   | { ok: true; attachment: Attachment }
   | { ok: false; error: string }
@@ -205,6 +210,45 @@ export const attachmentRepo = {
       `Removed “${attachment.filename}”`,
     )
     return { ok: true }
+  },
+
+  /** Capture attachment metadata and bytes for a task before deletion (for Undo). */
+  async captureForTask(taskId: ID): Promise<DeletedAttachmentBackup[]> {
+    const rows = await db.attachments.where('taskId').equals(taskId).toArray()
+    const backups: DeletedAttachmentBackup[] = []
+    for (const row of rows) {
+      const resolved = await attachmentRepo.resolveBlob(row)
+      backups.push({
+        attachment: row,
+        blob: resolved.ok ? resolved.blob : undefined,
+      })
+    }
+    return backups
+  },
+
+  /** Restore previously captured attachments (blobs + rows) for Undo. */
+  async restoreBackups(backups: DeletedAttachmentBackup[]): Promise<void> {
+    for (const { attachment, blob } of backups) {
+      let restored = attachment
+      if (attachment.storage === 'filesystem' && attachment.filePath && blob) {
+        const folder = await getLinkedFolder(attachment.workspaceId)
+        const scope = attachment.taskId ?? attachment.projectId ?? 'workspace'
+        const written = folder
+          ? await writeFileToFolder(folder, ['attachments', scope], attachment.filename, blob)
+          : null
+        if (written && written.ok) {
+          restored = { ...attachment, filePath: written.value }
+        } else {
+          // Folder unavailable or write failed: preserve the file in IndexedDB blobs.
+          const blobKey = `blob-${attachment.id}`
+          await db.blobs.put({ key: blobKey, workspaceId: attachment.workspaceId, blob })
+          restored = { ...attachment, storage: 'indexeddb', blobKey, filePath: null }
+        }
+      } else if (attachment.storage === 'indexeddb' && attachment.blobKey && blob) {
+        await db.blobs.put({ key: attachment.blobKey, workspaceId: attachment.workspaceId, blob })
+      }
+      await db.attachments.put(restored)
+    }
   },
 
   /** Cascade helper used by task deletion. Returns how many were removed. */

@@ -108,6 +108,8 @@ export interface WorkspaceSettings {
     thresholds: RatingThresholds
   }
   pomodoro: PomodoroSettings
+  /** Activity log retention in days (`0` = keep all history). */
+  activityRetentionDays?: number
 }
 
 export interface Workspace {

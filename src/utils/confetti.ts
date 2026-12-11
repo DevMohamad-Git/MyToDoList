@@ -29,7 +29,7 @@ const CONFETTI_COLORS = [
 ]
 
 export function fireConfetti(count = 90): void {
-  if (typeof document === 'undefined') return
+  if (typeof document === 'undefined' || document.hidden) return
 
   const canvas = document.createElement('canvas')
   canvas.style.position = 'fixed'
@@ -78,7 +78,7 @@ export function fireConfetti(count = 90): void {
 
   function frame() {
     const elapsed = Date.now() - startTime
-    if (elapsed > duration) {
+    if (elapsed > duration || document.hidden) {
       cancelAnimationFrame(animId)
       canvas.remove()
       return

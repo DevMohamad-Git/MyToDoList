@@ -5,6 +5,76 @@ import { toast } from '@/components/ui'
  * Web Audio chimes, and an unthrottled Web Worker ticker for background tabs (e.g. while watching YouTube).
  */
 
+export const PLANNER_NOTIFICATIONS_KEY = 'flow_planner_notifications'
+
+const fallbackAlertedByDay = new Map<string, Set<string>>()
+
+export function isPlannerNotificationsEnabled(): boolean {
+  if (typeof window === 'undefined') return true
+  try {
+    const saved = localStorage.getItem(PLANNER_NOTIFICATIONS_KEY)
+    return saved !== null ? saved === 'true' : true
+  } catch {
+    return true
+  }
+}
+
+export function setPlannerNotificationsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(PLANNER_NOTIFICATIONS_KEY, String(enabled))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getFallbackAlertedSet(day: string): Set<string> {
+  let set = fallbackAlertedByDay.get(day)
+  if (!set) {
+    set = new Set<string>()
+    fallbackAlertedByDay.set(day, set)
+  }
+  return set
+}
+
+export function getAlertedTaskIdsToday(day: string): Set<string> {
+  const merged = new Set(getFallbackAlertedSet(day))
+  if (typeof window === 'undefined') return merged
+  try {
+    const raw = sessionStorage.getItem(`flow_alerted_${day}`)
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === 'string') merged.add(item)
+        }
+      }
+    }
+  } catch {
+    // Ignore storage/parse errors
+  }
+  return merged
+}
+
+/**
+ * Atomically marks a task as alerted for `day`.
+ * Returns true if this caller is the first to claim the alert; false if already alerted.
+ */
+export function markTaskAlertedToday(day: string, taskId: string): boolean {
+  const existing = getAlertedTaskIdsToday(day)
+  if (existing.has(taskId)) return false
+  existing.add(taskId)
+  getFallbackAlertedSet(day).add(taskId)
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem(`flow_alerted_${day}`, JSON.stringify(Array.from(existing)))
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return true
+}
+
 export function getNotificationPermission(): 'granted' | 'denied' | 'default' | 'unsupported' {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported'

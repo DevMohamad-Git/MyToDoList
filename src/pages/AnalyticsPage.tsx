@@ -144,6 +144,8 @@ export function AnalyticsPage() {
     if (!snapshot) return null
     if (selectedProjectId === 'all' && selectedTag === 'all') return snapshot
 
+    const taskById = new Map(snapshot.tasks.map((t) => [t.id, t]))
+
     const filteredTasks = snapshot.tasks.filter((t) => {
       if (selectedProjectId !== 'all' && t.projectId !== selectedProjectId) return false
       if (selectedTag !== 'all' && !t.tags.includes(selectedTag)) return false
@@ -151,14 +153,25 @@ export function AnalyticsPage() {
     })
 
     const filteredTimeEntries = snapshot.timeEntries.filter((e) => {
-      if (selectedProjectId !== 'all' && e.projectId !== selectedProjectId) return false
+      const task = e.taskId ? taskById.get(e.taskId) : undefined
+      if (selectedProjectId !== 'all') {
+        const projectId = e.projectId ?? task?.projectId ?? null
+        if (projectId !== selectedProjectId) return false
+      }
+      if (selectedTag !== 'all') {
+        if (!task || !task.tags.includes(selectedTag)) return false
+      }
       return true
     })
 
     const filteredFocusSessions = snapshot.focusSessions.filter((s) => {
+      const task = s.taskId ? taskById.get(s.taskId) : undefined
       if (selectedProjectId !== 'all') {
-        const task = s.taskId ? snapshot.tasks.find((t) => t.id === s.taskId) : null
-        if (task && task.projectId !== selectedProjectId) return false
+        const projectId = s.projectId ?? task?.projectId ?? null
+        if (projectId !== selectedProjectId) return false
+      }
+      if (selectedTag !== 'all') {
+        if (!task || !task.tags.includes(selectedTag)) return false
       }
       return true
     })

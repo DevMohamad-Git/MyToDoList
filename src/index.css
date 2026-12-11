@@ -185,6 +185,13 @@ html[lang='fa'] button {
     scroll-behavior: auto !important;
   }
 
+  /* Pause decorative CSS animations while the window/tab is hidden */
+  html.page-hidden *,
+  html.page-hidden *::before,
+  html.page-hidden *::after {
+    animation-play-state: paused !important;
+  }
+
   /* High performance mode suppresses expensive GPU filters, blurs, and shadows */
   html[data-perf='high'] * {
     backdrop-filter: none !important;

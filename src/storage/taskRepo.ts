@@ -2,9 +2,9 @@ import { db } from '@/database/db'
 import { createTask } from '@/database/factories'
 import { CLOSED_TASK_STATUSES } from '@/config/constants'
 import { logActivity } from '@/storage/activityRepo'
-import { attachmentRepo } from '@/storage/attachmentRepo'
+import { attachmentRepo, type DeletedAttachmentBackup } from '@/storage/attachmentRepo'
 import { nextOccurrence } from '@/services/recurrence'
-import type { DayKey, ID, Priority, Task, TaskStatus } from '@/types'
+import type { DayKey, ID, Priority, Task, TaskStatus, TimeEntry } from '@/types'
 import { nowISO, toDayKey, toISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -18,6 +18,14 @@ import { newId } from '@/utils/id'
  *  2. **Audit completeness.** Every meaningful mutation writes an activity row,
  *     because the review and analytics features read history, not just state.
  */
+
+export interface DeletedTaskSnapshot {
+  tasks: Task[]
+  attachments: DeletedAttachmentBackup[]
+  timeEntries: TimeEntry[]
+  focusSessionTaskLinks: { sessionId: ID; taskId: ID }[]
+  removedDependencyLinks: { dependentTaskId: ID; dependencyId: ID }[]
+}
 
 export interface TaskFilter {
   status?: TaskStatus[]
@@ -490,30 +498,59 @@ export const taskRepo = {
 
   /**
    * Delete a task and everything that only exists because of it. Returns a
-   * summary so the confirmation dialog can state the blast radius up front.
+   * summary (plus a full restore snapshot for Undo) so the confirmation dialog
+   * and Undo toast can restore subtasks, attachments, and time entries.
    */
-  async remove(id: ID): Promise<{ tasks: number; attachments: number; timeEntries: number }> {
+  async remove(
+    id: ID,
+  ): Promise<{
+    tasks: number
+    attachments: number
+    timeEntries: number
+    snapshot?: DeletedTaskSnapshot
+  }> {
     const task = await db.tasks.get(id)
     if (!task) return { tasks: 0, attachments: 0, timeEntries: 0 }
 
     const ids = await taskRepo.collectSubtree(task.workspaceId, id)
+    const deletedTasks = (await db.tasks.bulkGet(ids)).filter((t): t is Task => Boolean(t))
+    const deletedAttachments: DeletedAttachmentBackup[] = []
+    const deletedTimeEntries: TimeEntry[] = []
+    const focusSessionTaskLinks: { sessionId: ID; taskId: ID }[] = []
+    const removedDependencyLinks: { dependentTaskId: ID; dependencyId: ID }[] = []
+
     let attachments = 0
     let timeEntries = 0
 
     for (const tid of ids) {
+      const capturedAtts = await attachmentRepo.captureForTask(tid)
+      deletedAttachments.push(...capturedAtts)
       attachments += await attachmentRepo.removeForTask(tid)
+
+      const taskTimeEntries = await db.timeEntries.where('taskId').equals(tid).toArray()
+      deletedTimeEntries.push(...taskTimeEntries)
       timeEntries += await db.timeEntries.where('taskId').equals(tid).delete()
+
       // Focus sessions are historical facts about the user's day, not artefacts
       // of the task, so they survive with a null task reference.
+      const linkedSessions = await db.focusSessions.where('taskId').equals(tid).toArray()
+      for (const session of linkedSessions) {
+        focusSessionTaskLinks.push({ sessionId: session.id, taskId: tid })
+      }
       await db.focusSessions.where('taskId').equals(tid).modify({ taskId: null })
     }
     await db.tasks.bulkDelete(ids)
 
     // Drop dependency edges that now point at nothing.
+    const idSet = new Set(ids)
     const dependents = await db.tasks.where('workspaceId').equals(task.workspaceId).toArray()
     for (const dep of dependents) {
-      const filtered = dep.dependencies.filter((d) => !ids.includes(d))
-      if (filtered.length !== dep.dependencies.length) {
+      const removed = dep.dependencies.filter((d) => idSet.has(d))
+      if (removed.length > 0) {
+        for (const dependencyId of removed) {
+          removedDependencyLinks.push({ dependentTaskId: dep.id, dependencyId })
+        }
+        const filtered = dep.dependencies.filter((d) => !idSet.has(d))
         await db.tasks.update(dep.id, { dependencies: filtered, updatedAt: nowISO() })
       }
     }
@@ -525,18 +562,73 @@ export const taskRepo = {
       id,
       `Deleted “${task.title}”${ids.length > 1 ? ` and ${ids.length - 1} subtask(s)` : ''}`,
     )
-    return { tasks: ids.length, attachments, timeEntries }
+    return {
+      tasks: ids.length,
+      attachments,
+      timeEntries,
+      snapshot: {
+        tasks: deletedTasks,
+        attachments: deletedAttachments,
+        timeEntries: deletedTimeEntries,
+        focusSessionTaskLinks,
+        removedDependencyLinks,
+      },
+    }
   },
 
-  /** Re-insert a previously deleted task (for Undo actions). */
-  async restore(task: Task): Promise<void> {
-    await db.tasks.put(task)
+  /** Re-insert a previously deleted task bundle (subtasks, attachments, time entries) for Undo. */
+  async restore(target: Task | DeletedTaskSnapshot): Promise<void> {
+    const snapshot: DeletedTaskSnapshot =
+      'tasks' in target
+        ? target
+        : {
+            tasks: [target],
+            attachments: [],
+            timeEntries: [],
+            focusSessionTaskLinks: [],
+            removedDependencyLinks: [],
+          }
+
+    if (snapshot.tasks.length === 0) return
+
+    await db.tasks.bulkPut(snapshot.tasks)
+
+    if (snapshot.attachments.length > 0) {
+      await attachmentRepo.restoreBackups(snapshot.attachments)
+    }
+
+    if (snapshot.timeEntries.length > 0) {
+      await db.timeEntries.bulkPut(snapshot.timeEntries)
+    }
+
+    for (const link of snapshot.focusSessionTaskLinks) {
+      await db.focusSessions.update(link.sessionId, { taskId: link.taskId })
+    }
+
+    if (snapshot.removedDependencyLinks.length > 0) {
+      const linksByDependent = new Map<ID, ID[]>()
+      for (const link of snapshot.removedDependencyLinks) {
+        const list = linksByDependent.get(link.dependentTaskId) ?? []
+        list.push(link.dependencyId)
+        linksByDependent.set(link.dependentTaskId, list)
+      }
+      for (const [dependentId, depIds] of linksByDependent) {
+        const dependent = await db.tasks.get(dependentId)
+        if (!dependent) continue
+        const merged = Array.from(new Set([...dependent.dependencies, ...depIds]))
+        if (merged.length !== dependent.dependencies.length) {
+          await db.tasks.update(dependentId, { dependencies: merged, updatedAt: nowISO() })
+        }
+      }
+    }
+
+    const root = snapshot.tasks[0]
     await logActivity(
-      task.workspaceId,
+      root.workspaceId,
       'task_created',
       'task',
-      task.id,
-      `Restored task “${task.title}”`,
+      root.id,
+      `Restored task “${root.title}”${snapshot.tasks.length > 1 ? ` and ${snapshot.tasks.length - 1} subtask(s)` : ''}`,
     )
   },
 

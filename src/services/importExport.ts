@@ -6,9 +6,12 @@ import {
   createTask,
   createWorkspace,
 } from '@/database/factories'
-import { defaultWorkspaceSettings } from '@/config/constants'
+import { ACCENT_COLORS, defaultWorkspaceSettings, type AccentKey } from '@/config/constants'
+import { useI18n, type Language } from '@/i18n'
 import { logActivity } from '@/storage/activityRepo'
 import { computeRangeStats, loadSnapshot } from '@/services/analytics'
+import { useAppearance, type Density, type ThemeMode } from '@/stores/appearance'
+import { useNavigationModules, type NavModuleKey } from '@/stores/navigationModules'
 import type {
   ActivityRecord,
   Attachment,
@@ -55,6 +58,19 @@ import { newId } from '@/utils/id'
 export const EXPORT_FORMAT = 'flow-os.workspace'
 export const EXPORT_VERSION = 1
 
+export interface ExportPreferences {
+  language?: Language
+  appearance?: {
+    theme: ThemeMode
+    accent: AccentKey
+    density: Density
+    reducedMotion: boolean
+    highPerformance: boolean
+    fontSize: number
+  }
+  enabledModules?: Partial<Record<NavModuleKey, boolean>>
+}
+
 export interface ExportBundle {
   format: typeof EXPORT_FORMAT
   version: number
@@ -75,6 +91,10 @@ export interface ExportBundle {
   activity: ActivityRecord[]
   /** Attachment metadata; `data` is present only when bytes were included. */
   attachments: (Attachment & { data?: string })[]
+  /** Daily dashboard scratchpads keyed by DayKey (`yyyy-MM-dd`). */
+  scratchpads?: Record<string, string>
+  /** Global UI preferences (appearance, language, enabled sidebar modules). AI keys are never exported. */
+  preferences?: ExportPreferences
   /** Informational snapshot so an export is readable without importing it. */
   statistics: {
     tasks: number
@@ -110,6 +130,70 @@ function base64ToBlob(data: string, mimeType: string): Blob {
   return new Blob([bytes], { type: mimeType })
 }
 
+function sanitizeWorkspaceForBundle(workspace: Workspace): Workspace {
+  const defaults = defaultWorkspaceSettings()
+  const rawSettings = workspace.settings
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    description: workspace.description,
+    color: workspace.color,
+    icon: workspace.icon,
+    isDemo: workspace.isDemo,
+    // Pick only non-AI workspace settings so legacy AI/API key fields never leak into exports or snapshots.
+    settings: {
+      planning: rawSettings?.planning ?? defaults.planning,
+      scoring: rawSettings?.scoring ?? defaults.scoring,
+      pomodoro: rawSettings?.pomodoro ?? defaults.pomodoro,
+      activityRetentionDays:
+        typeof rawSettings?.activityRetentionDays === 'number' &&
+        Number.isFinite(rawSettings.activityRetentionDays)
+          ? rawSettings.activityRetentionDays
+          : defaults.activityRetentionDays,
+    },
+    createdAt: workspace.createdAt,
+    updatedAt: workspace.updatedAt,
+  }
+}
+
+function collectWorkspaceScratchpads(workspaceId: ID): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (typeof localStorage === 'undefined') return out
+  const prefix = `flowos_scratchpad_${workspaceId}_`
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key || !key.startsWith(prefix)) continue
+      const dayKey = key.slice(prefix.length)
+      const value = localStorage.getItem(key)
+      if (dayKey && typeof value === 'string' && value.length > 0) {
+        out[dayKey] = value
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return out
+}
+
+function collectAppPreferences(): ExportPreferences {
+  const appearance = useAppearance.getState()
+  const language = useI18n.getState().language
+  const enabledModules = useNavigationModules.getState().enabledModules
+  return {
+    language,
+    appearance: {
+      theme: appearance.theme,
+      accent: appearance.accent,
+      density: appearance.density,
+      reducedMotion: appearance.reducedMotion,
+      highPerformance: appearance.highPerformance,
+      fontSize: appearance.fontSize,
+    },
+    enabledModules: { ...enabledModules },
+  }
+}
+
 export interface ExportOptions {
   includeAttachments?: boolean
   includeActivity?: boolean
@@ -119,8 +203,9 @@ export async function exportWorkspace(
   workspaceId: ID,
   options: ExportOptions = {},
 ): Promise<ExportBundle> {
-  const workspace = await db.workspaces.get(workspaceId)
-  if (!workspace) throw new Error('Workspace not found.')
+  const rawWorkspace = await db.workspaces.get(workspaceId)
+  if (!rawWorkspace) throw new Error('Workspace not found.')
+  const workspace = sanitizeWorkspaceForBundle(rawWorkspace)
 
   const [
     projects,
@@ -189,6 +274,8 @@ export async function exportWorkspace(
     achievements,
     activity,
     attachments,
+    scratchpads: collectWorkspaceScratchpads(workspaceId),
+    preferences: collectAppPreferences(),
     statistics: {
       tasks: tasks.length,
       completedTasks: tasks.filter((t) => t.status === 'completed').length,
@@ -340,13 +427,69 @@ export function validateBundle(raw: unknown): ValidationResult {
     )
   }
 
+  const sanitizedWorkspace = sanitizeWorkspaceForBundle(workspaceRaw as unknown as Workspace)
+
+  const scratchpads: Record<string, string> = {}
+  if (isRecord(raw.scratchpads)) {
+    for (const [k, v] of Object.entries(raw.scratchpads)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'string') {
+        scratchpads[k] = v
+      }
+    }
+  }
+
+  let preferences: ExportPreferences | undefined
+  if (isRecord(raw.preferences)) {
+    preferences = {}
+    if (raw.preferences.language === 'en' || raw.preferences.language === 'fa') {
+      preferences.language = raw.preferences.language
+    }
+    if (isRecord(raw.preferences.appearance)) {
+      const a = raw.preferences.appearance
+      const validAccents = new Set<string>(ACCENT_COLORS.map((c) => c.key))
+      preferences.appearance = {
+        theme: a.theme === 'light' || a.theme === 'dark' || a.theme === 'system' ? a.theme : 'system',
+        accent: typeof a.accent === 'string' && validAccents.has(a.accent) ? (a.accent as AccentKey) : 'indigo',
+        density:
+          a.density === 'compact' || a.density === 'comfortable' || a.density === 'spacious'
+            ? a.density
+            : 'comfortable',
+        reducedMotion: Boolean(a.reducedMotion),
+        highPerformance: Boolean(a.highPerformance),
+        fontSize: typeof a.fontSize === 'number' && Number.isFinite(a.fontSize) ? a.fontSize : 16,
+      }
+    }
+    if (isRecord(raw.preferences.enabledModules)) {
+      const mods: Partial<Record<NavModuleKey, boolean>> = {}
+      const validKeys: NavModuleKey[] = [
+        'dashboard',
+        'tasks',
+        'planner',
+        'projects',
+        'focus',
+        'habits',
+        'goals',
+        'analytics',
+        'reviews',
+        'achievements',
+        'assistant',
+      ]
+      for (const key of validKeys) {
+        if (typeof raw.preferences.enabledModules[key] === 'boolean') {
+          mods[key] = raw.preferences.enabledModules[key] as boolean
+        }
+      }
+      preferences.enabledModules = mods
+    }
+  }
+
   const bundle: ExportBundle = {
     format: EXPORT_FORMAT,
     version: version ?? EXPORT_VERSION,
     schemaVersion: typeof raw.schemaVersion === 'number' ? raw.schemaVersion : SCHEMA_VERSION,
     exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : nowISO(),
     appName: typeof raw.appName === 'string' ? raw.appName : 'FlowOS',
-    workspace: workspaceRaw as unknown as Workspace,
+    workspace: sanitizedWorkspace,
     projects: projects.filter(isRecord) as unknown as Project[],
     tasks: tasks.filter(isRecord) as unknown as Task[],
     goals: goals.filter(isRecord) as unknown as Goal[],
@@ -359,6 +502,8 @@ export function validateBundle(raw: unknown): ValidationResult {
     achievements: asArray(raw.achievements).filter(isRecord) as unknown as EarnedAchievement[],
     activity: asArray(raw.activity).filter(isRecord) as unknown as ActivityRecord[],
     attachments: attachments.filter(isRecord) as unknown as (Attachment & { data?: string })[],
+    ...(Object.keys(scratchpads).length > 0 ? { scratchpads } : {}),
+    ...(preferences ? { preferences } : {}),
     statistics: (isRecord(raw.statistics) ? raw.statistics : {}) as ExportBundle['statistics'],
   }
 
@@ -443,10 +588,8 @@ export async function importBundle(
       icon: source.icon,
       isDemo: false,
       // Merge settings over defaults so a partial/old settings object cannot
-      // produce a workspace with missing configuration.
+      // produce a workspace with missing configuration, while ignoring any legacy AI keys.
       settings: {
-        ...defaultWorkspaceSettings(),
-        ...(source.settings ?? {}),
         planning: { ...defaultWorkspaceSettings().planning, ...(source.settings?.planning ?? {}) },
         scoring: {
           weights: { ...defaultWorkspaceSettings().scoring.weights, ...(source.settings?.scoring?.weights ?? {}) },
@@ -456,6 +599,11 @@ export async function importBundle(
           },
         },
         pomodoro: { ...defaultWorkspaceSettings().pomodoro, ...(source.settings?.pomodoro ?? {}) },
+        activityRetentionDays:
+          typeof source.settings?.activityRetentionDays === 'number' &&
+          Number.isFinite(source.settings.activityRetentionDays)
+            ? source.settings.activityRetentionDays
+            : defaultWorkspaceSettings().activityRetentionDays,
       },
     })
     await db.workspaces.add(workspace)
@@ -491,6 +639,18 @@ export async function importBundle(
     }),
   )
 
+  const habits: Habit[] = bundle.habits.map((h) =>
+    createHabit(workspaceId, {
+      ...h,
+      id: remap(h.id) ?? newId(),
+      workspaceId,
+      frequency: HABIT_FREQUENCIES.includes(h.frequency) ? h.frequency : 'daily',
+      target: Number.isFinite(h.target) && h.target > 0 ? h.target : 1,
+      weekDays: Array.isArray(h.weekDays) ? h.weekDays : [],
+    }),
+  )
+  const knownHabitIds = new Set(habits.map((h) => h.id))
+
   const knownProjectIds = new Set(projects.map((p) => p.id))
   const goals: Goal[] = bundle.goals.map((g) =>
     createGoal(workspaceId, {
@@ -503,6 +663,9 @@ export async function importBundle(
       linkedProjectIds: (Array.isArray(g.linkedProjectIds) ? g.linkedProjectIds : [])
         .map((id) => idMap.get(id))
         .filter((id): id is ID => Boolean(id) && knownProjectIds.has(id!)),
+      linkedHabitIds: (Array.isArray(g.linkedHabitIds) ? g.linkedHabitIds : [])
+        .map((id) => idMap.get(id))
+        .filter((id): id is ID => Boolean(id) && knownHabitIds.has(id!)),
     }),
   )
   const knownGoalIds = new Set(goals.map((g) => g.id))
@@ -538,18 +701,6 @@ export async function importBundle(
     if (task.parentTaskId && !knownTaskIds.has(task.parentTaskId)) task.parentTaskId = null
     task.dependencies = task.dependencies.filter((d) => knownTaskIds.has(d))
   }
-
-  const habits: Habit[] = bundle.habits.map((h) =>
-    createHabit(workspaceId, {
-      ...h,
-      id: remap(h.id) ?? newId(),
-      workspaceId,
-      frequency: HABIT_FREQUENCIES.includes(h.frequency) ? h.frequency : 'daily',
-      target: Number.isFinite(h.target) && h.target > 0 ? h.target : 1,
-      weekDays: Array.isArray(h.weekDays) ? h.weekDays : [],
-    }),
-  )
-  const knownHabitIds = new Set(habits.map((h) => h.id))
 
   const habitEntries: HabitEntry[] = bundle.habitEntries
     .map((e) => ({
@@ -774,6 +925,59 @@ export async function importBundle(
     `Imported ${tasks.length} task(s), ${projects.length} project(s) from a ${bundle.appName} export`,
     { mode, restoredBytes },
   )
+
+  // Restore workspace daily scratchpads in localStorage
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const prefix = `flowos_scratchpad_${workspaceId}_`
+      if (mode === 'replace') {
+        const toRemove: string[] = []
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (k && k.startsWith(prefix)) toRemove.push(k)
+        }
+        for (const k of toRemove) localStorage.removeItem(k)
+      }
+      if (bundle.scratchpads) {
+        for (const [dayKey, text] of Object.entries(bundle.scratchpads)) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || typeof text !== 'string') continue
+          const targetKey = `${prefix}${dayKey}`
+          if (mode === 'merge' && localStorage.getItem(targetKey)) continue
+          localStorage.setItem(targetKey, text)
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  // Restore UI preferences when creating a new workspace or replacing an existing one
+  if ((mode === 'new_workspace' || mode === 'replace') && bundle.preferences) {
+    const prefs = bundle.preferences
+    if (prefs.language === 'en' || prefs.language === 'fa') {
+      useI18n.getState().setLanguage(prefs.language)
+    }
+    if (prefs.appearance) {
+      const appStore = useAppearance.getState()
+      appStore.setTheme(prefs.appearance.theme)
+      appStore.setAccent(prefs.appearance.accent)
+      appStore.setDensity(prefs.appearance.density)
+      appStore.setReducedMotion(prefs.appearance.reducedMotion)
+      appStore.setHighPerformance(prefs.appearance.highPerformance)
+      appStore.setFontSize(prefs.appearance.fontSize)
+    }
+    if (prefs.enabledModules) {
+      const navStore = useNavigationModules.getState()
+      const entries = Object.entries(prefs.enabledModules) as [NavModuleKey, boolean][]
+      // Enable modules first so the "at least one enabled" guard never blocks disabling others.
+      for (const [key, enabled] of entries) {
+        if (enabled) navStore.setModuleEnabled(key, true)
+      }
+      for (const [key, enabled] of entries) {
+        if (!enabled) navStore.setModuleEnabled(key, false)
+      }
+    }
+  }
 
   return {
     workspaceId,

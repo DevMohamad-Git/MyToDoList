@@ -561,9 +561,14 @@ export function projectStatsMap(
 export function goalStatsMap(snapshot: WorkspaceSnapshot, now: Date = new Date()) {
   const projectProgress = new Map<ID, number>()
   for (const [id, stats] of projectStatsMap(snapshot, now)) projectProgress.set(id, stats.progress)
+  const habitConsistency = new Map<ID, number>()
+  for (const [id, stats] of habitStatsMap(snapshot, now)) habitConsistency.set(id, stats.consistency)
   const map = new Map<ID, ReturnType<typeof goalStats>>()
   for (const goal of snapshot.goals) {
-    map.set(goal.id, goalStats(goal, snapshot.projects, snapshot.tasks, projectProgress, now))
+    map.set(
+      goal.id,
+      goalStats(goal, snapshot.projects, snapshot.tasks, projectProgress, now, habitConsistency),
+    )
   }
   return map
 }

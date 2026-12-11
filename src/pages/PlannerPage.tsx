@@ -23,9 +23,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   createWorkerTicker,
   getNotificationPermission,
+  isPlannerNotificationsEnabled,
+  markTaskAlertedToday,
   playNotificationChime,
   requestNotificationPermission,
   sendDesktopNotification,
+  setPlannerNotificationsEnabled,
 } from '@/services/notifications'
 import { buildDayPlan, effectiveDuration } from '@/services/planner'
 import {
@@ -62,6 +65,7 @@ import { taskRepo } from '@/storage/taskRepo'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
 import type { Priority, Task } from '@/types'
 import { cn } from '@/utils/cn'
+import { usePageVisible } from '@/utils/visibility'
 import {
   addDays,
   dayAtMinutes,
@@ -95,6 +99,7 @@ export function PlannerPage() {
   const [applying, setApplying] = useState(false)
 
   // Interactive enhancements & performance states
+  const pageVisible = usePageVisible()
   const [now, setNow] = useState(() => new Date())
   const [bufferMinutes, setBufferMinutes] = useState<number>(0)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
@@ -120,27 +125,27 @@ export function PlannerPage() {
 
   const [activeTransition, setActiveTransition] = useState<TransitionAlert | null>(null)
   const alertedTaskIdsRef = useRef<Set<string>>(new Set())
-  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
-    if (typeof window === 'undefined') return true
-    const saved = localStorage.getItem('flow_planner_notifications')
-    return saved !== null ? saved === 'true' : true
-  })
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() =>
+    isPlannerNotificationsEnabled(),
+  )
   const [permission, setPermission] = useState(getNotificationPermission())
 
-  // Live ticker: updates "now" every 20s using unthrottled worker so it stays accurate in background
+  // Live ticker: updates "now" every 20s only while visible; global background reminders stay active via useTaskReminders
   useEffect(() => {
+    if (!pageVisible) return
+    setNow(new Date())
     const stopTicker = createWorkerTicker(() => {
       setNow(new Date())
     }, 20_000)
     return () => stopTicker()
-  }, [])
+  }, [pageVisible])
 
   async function handleGrantPermission() {
     const res = await requestNotificationPermission()
     setPermission(res)
     if (res === 'granted') {
       setNotificationsEnabled(true)
-      localStorage.setItem('flow_planner_notifications', 'true')
+      setPlannerNotificationsEnabled(true)
       toast.success(t('focusNotifGranted'))
     } else {
       toast.info(t('plannerNotifBlockedAlert'))
@@ -155,22 +160,22 @@ export function PlannerPage() {
         toast.info(t('plannerNotifBlockedAlert'))
       }
       setNotificationsEnabled(true)
-      localStorage.setItem('flow_planner_notifications', 'true')
+      setPlannerNotificationsEnabled(true)
       toast.success(t('plannerNotificationsEnabled'))
     } else {
       setNotificationsEnabled(false)
-      localStorage.setItem('flow_planner_notifications', 'false')
+      setPlannerNotificationsEnabled(false)
       toast.info(t('plannerNotificationsDisabled'))
     }
   }
 
-  async function triggerDesktopNotification(title: string, body: string) {
+  async function triggerDesktopNotification(title: string, body: string, tag?: string) {
     if (!notificationsEnabled) return
     playNotificationChime()
     await sendDesktopNotification({
       title,
       body,
-      tag: 'flow-task-transition',
+      tag: tag ?? 'flow-task-transition',
     })
   }
 
@@ -277,14 +282,14 @@ export function PlannerPage() {
         endTime: activeBlock.end,
       })
 
-      if (notificationsEnabled) {
-        playNotificationChime()
+      if (notificationsEnabled && markTaskAlertedToday(day, activeBlock.task.id)) {
         const body = previousIncompleteBlock
           ? `${t('plannerPrevTaskPending', { title: previousIncompleteBlock.task.title })} ${t('plannerTransitionDesc', { title: activeBlock.task.title })}`
           : t('plannerTransitionDesc', { title: activeBlock.task.title })
         triggerDesktopNotification(
           t('plannerTransitionTitle', { title: activeBlock.task.title }),
           body,
+          `task-${activeBlock.task.id}`,
         )
       }
     }

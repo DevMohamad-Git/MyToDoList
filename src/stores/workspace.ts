@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { openDatabase } from '@/database/db'
+import { activityRepo } from '@/storage/activityRepo'
 import { workspaceRepo } from '@/storage/workspaceRepo'
 import type { ID, Workspace, WorkspaceSettings } from '@/types'
 import type { DeepPartial } from '@/storage/workspaceRepo'
@@ -59,6 +60,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       if (activeId !== storedId) await workspaceRepo.setActiveId(activeId)
 
       set({ phase: 'ready', error: null, workspaces, activeId })
+
+      const activeWorkspace = workspaces.find((w) => w.id === activeId)
+      const retentionDays = activeWorkspace?.settings.activityRetentionDays ?? 0
+      if (retentionDays > 0) {
+        void activityRepo.pruneOlderThan(activeId, retentionDays).catch(() => {})
+      }
     } catch (error) {
       set({
         phase: 'error',
@@ -79,6 +86,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   async setActive(id) {
     await workspaceRepo.setActiveId(id)
     set({ activeId: id })
+    const ws = get().workspaces.find((w) => w.id === id)
+    const retentionDays = ws?.settings.activityRetentionDays ?? 0
+    if (retentionDays > 0) {
+      void activityRepo.pruneOlderThan(id, retentionDays).catch(() => {})
+    }
   },
 
   async createWorkspace(input = {}) {

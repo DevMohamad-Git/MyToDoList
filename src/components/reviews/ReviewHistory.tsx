@@ -59,8 +59,6 @@ export function ReviewHistory({
   const [deletingRow, setDeletingRow] = useState<ReviewHistoryRow | null>(null)
   const [busyDelete, setBusyDelete] = useState(false)
 
-  if (daily.length === 0 && weekly.length === 0) return null
-
   // Normalize all rows with month grouping
   const allRows: ReviewHistoryRow[] = useMemo(() => {
     return [
@@ -139,6 +137,8 @@ export function ReviewHistory({
     }
     return Array.from(map.entries())
   }, [visibleRows])
+
+  if (daily.length === 0 && weekly.length === 0) return null
 
   const handleConfirmDelete = async () => {
     if (!deletingRow) return
@@ -328,7 +328,7 @@ export function ReviewHistory({
                                   {isWeekly ? 'هفتگی' : 'روزانه'}
                                 </Badge>
                                 <span className="text-xs font-semibold shrink-0 group-hover:text-accent transition-colors">
-                                  {formatDayLabel(row.when, { short: true })}
+                                  {formatDayLabel(row.when)}
                                 </span>
                                 {row.excerpt && (
                                   <span className="text-xs text-muted-foreground truncate hidden sm:inline max-w-md">

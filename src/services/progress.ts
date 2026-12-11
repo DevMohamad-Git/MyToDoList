@@ -206,7 +206,8 @@ export interface GoalStats {
 
 /**
  * Goal progress combines its own milestones with the real work linked to it —
- * linked projects' progress and linked tasks' completion, or financial/metric amount.
+ * linked projects' progress, linked tasks' completion, linked habits' consistency,
+ * or financial/metric amount.
  */
 export function goalStats(
   goal: Goal,
@@ -214,6 +215,7 @@ export function goalStats(
   linkedTasks: Task[],
   projectProgressById: Map<string, number>,
   now: Date = new Date(),
+  habitConsistencyById?: Map<string, number>,
 ): GoalStats {
   const totalMilestones = goal.milestones.length
   const completedMilestones = goal.milestones.filter((m) => m.completed).length
@@ -227,6 +229,16 @@ export function goalStats(
   const ownTasks = linkedTasks.filter((t) => t.goalId === goal.id && !t.archived && t.status !== 'cancelled')
   const completedLinkedTasks = ownTasks.filter((t) => t.status === 'completed').length
   const taskPct = ownTasks.length ? ratio(completedLinkedTasks, ownTasks.length) * 100 : null
+
+  const linkedHabitIds = goal.linkedHabitIds ?? []
+  const relevantHabitIds = habitConsistencyById
+    ? linkedHabitIds.filter((id) => habitConsistencyById.has(id))
+    : []
+  const habitPct =
+    relevantHabitIds.length > 0
+      ? relevantHabitIds.reduce((acc, id) => acc + (habitConsistencyById!.get(id) ?? 0), 0) /
+        relevantHabitIds.length
+      : null
 
   let progress: number
   if (goal.manualProgress != null) {
@@ -244,7 +256,9 @@ export function goalStats(
   } else {
     // Average whichever signals actually exist, so an unused dimension does not
     // drag the number toward zero.
-    const parts = [milestonePct, projectPct, taskPct].filter((p): p is number => p !== null)
+    const parts = [milestonePct, projectPct, taskPct, habitPct].filter(
+      (p): p is number => p !== null,
+    )
     progress = parts.length === 0 ? 0 : toPercent(parts.reduce((a, b) => a + b, 0) / parts.length)
   }
 
@@ -273,7 +287,7 @@ export function goalStats(
     linkedProjects: relevantProjects.length,
     linkedTasks: ownTasks.length,
     completedLinkedTasks,
-    linkedHabits: goal.linkedHabitIds?.length ?? 0,
+    linkedHabits: habitConsistencyById ? relevantHabitIds.length : linkedHabitIds.length,
     daysRemaining,
     onTrack,
   }

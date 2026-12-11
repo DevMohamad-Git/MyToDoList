@@ -47,7 +47,7 @@ import { PRIORITIES, type ID, type Priority, type Task } from '@/types'
 import { cn } from '@/utils/cn'
 
 /**
- * Tasks Page â€” The centralized task management hub of FlowOS.
+ * Tasks Page — The centralized task management hub of FlowOS.
  * Incorporates three modular phases:
  *  - Phase 1: Quick wins (Debounced search, '/' focus shortcut, workspace stats, counts, undo toasts)
  *  - Phase 2: Performance (Indexed compound query optimization, smooth Virtual List)
@@ -113,7 +113,7 @@ export function TasksPage() {
     }
   }, [searchParams, setSearchParams])
 
-  // Phase 1: Global keyboard shortcuts ('/' to search, 'Escape' to clear, 'n' to add task)
+  // Phase 1: Page keyboard shortcuts ('/' to search, 'Escape' to clear; 'n' is handled globally in AppShell)
   useEffect(() => {
     if (!TASKS_PAGE_CONFIG.phase1QuickWins) return
 
@@ -128,13 +128,6 @@ export function TasksPage() {
         e.preventDefault()
         searchInputRef.current?.focus()
         searchInputRef.current?.select()
-      } else if (
-        (e.key === 'n' || e.key === 'N') &&
-        !isInputActive &&
-        TASKS_PAGE_CONFIG.phase3PowerFeatures
-      ) {
-        e.preventDefault()
-        setQuickAddOpen(true)
       } else if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
         if (search) {
           setSearch('')
@@ -267,8 +260,9 @@ export function TasksPage() {
       {
         label: t('toastUndo'),
         onClick: () => {
-          void taskRepo.restore(target)
-          toast.success(t('toastRestored', { title: target.title }))
+          void taskRepo.restore(impact.snapshot ?? target).then(() => {
+            toast.success(t('toastRestored', { title: target.title }))
+          })
         },
       },
     )
@@ -401,7 +395,7 @@ export function TasksPage() {
                 type="button"
                 onClick={() => setSearch('')}
                 className="absolute top-1/2 end-2.5 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer transition-colors"
-                title="Ù¾Ø§Ú© Ú©Ø±Ø¯Ù†"
+                title="پاک کردن"
               >
                 <X className="size-4" />
               </button>
@@ -454,7 +448,7 @@ export function TasksPage() {
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
             <span className="text-xl font-bold tabular-nums text-foreground" dir="ltr">
-              {sortedTasks?.length ?? 'â€¦'}
+              {sortedTasks?.length ?? '…'}
             </span>
             <div className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500 dark:bg-blue-400/15 dark:text-blue-400">
               <ListFilter className="size-4" />
@@ -730,6 +724,7 @@ export function TasksPage() {
                   {!isGroupCollapsed ? (
                     <VirtualTaskList
                       items={group.tasks}
+                      getItemKey={(task) => task.id}
                       enabled={TASKS_PAGE_CONFIG.phase2Performance}
                       renderItem={(task) => {
                         const subInfo = metadataCounts?.subtasks.get(task.id)
@@ -866,8 +861,8 @@ export function TasksPage() {
         message={
           bulkDeleting
             ? t('toastBulkDeleted', { n: bulkDeleting.length }) +
-              ' â€” ' +
-              t('tasksDeleteMsg', { title: 'â€¦' })
+              ' — ' +
+              t('tasksDeleteMsg', { title: '…' })
             : null
         }
       />

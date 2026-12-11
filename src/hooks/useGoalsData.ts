@@ -2,7 +2,9 @@ import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/database/db'
 import { goalStats, projectStats, type GoalStats } from '@/services/progress'
-import type { Goal, Habit, ID, Project, Task } from '@/types'
+import { habitStreak } from '@/services/streaks'
+import { useSettings } from '@/stores/workspace'
+import type { Goal, Habit, HabitEntry, ID, Project, Task } from '@/types'
 import { byOrderThenCreated } from '@/utils/math'
 
 export interface GoalsPortfolioSummary {
@@ -42,14 +44,17 @@ export function useGoalsData(workspaceId: ID): {
   loading: boolean
   data: GoalsData | null
 } {
+  const weekStartsOn = useSettings().planning.weekStartsOn
+
   const raw = useLiveQuery(
     async () => {
       if (!workspaceId) return null
-      const [goals, projects, tasks, habits] = await Promise.all([
+      const [goals, projects, tasks, habits, habitEntries] = await Promise.all([
         db.goals.where('workspaceId').equals(workspaceId).toArray(),
         db.projects.where('workspaceId').equals(workspaceId).toArray(),
         db.tasks.where('workspaceId').equals(workspaceId).toArray(),
         db.habits.where('workspaceId').equals(workspaceId).toArray(),
+        db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
       ])
 
       return {
@@ -57,6 +62,7 @@ export function useGoalsData(workspaceId: ID): {
         projects: projects.sort(byOrderThenCreated),
         tasks,
         habits: habits.filter((h) => !h.archived).sort(byOrderThenCreated),
+        habitEntries,
       }
     },
     [workspaceId],
@@ -101,6 +107,28 @@ export function useGoalsData(workspaceId: ID): {
       projectProgressById.set(project.id, pStats.progress)
     }
 
+    // 3b. Precompute habit consistency in O(Habits + Entries)
+    const entriesByHabitId = new Map<ID, HabitEntry[]>()
+    for (const entry of raw.habitEntries) {
+      let list = entriesByHabitId.get(entry.habitId)
+      if (!list) {
+        list = []
+        entriesByHabitId.set(entry.habitId, list)
+      }
+      list.push(entry)
+    }
+
+    const habitsById = new Map<ID, Habit>()
+    const habitConsistencyById = new Map<ID, number>()
+    for (const habit of raw.habits) {
+      habitsById.set(habit.id, habit)
+      const hEntries = entriesByHabitId.get(habit.id) ?? []
+      habitConsistencyById.set(
+        habit.id,
+        habitStreak(habit, hEntries, now, weekStartsOn).consistency,
+      )
+    }
+
     // 4. Derive stats and portfolio rollup per goal in O(Goals)
     const statsById = new Map<ID, GoalStats>()
     let onTrack = 0
@@ -112,7 +140,14 @@ export function useGoalsData(workspaceId: ID): {
     let completedTasks = 0
 
     for (const goal of raw.goals) {
-      const stats = goalStats(goal, raw.projects, raw.tasks, projectProgressById, now)
+      const stats = goalStats(
+        goal,
+        raw.projects,
+        raw.tasks,
+        projectProgressById,
+        now,
+        habitConsistencyById,
+      )
       statsById.set(goal.id, stats)
 
       totalMilestones += stats.totalMilestones
@@ -125,11 +160,6 @@ export function useGoalsData(workspaceId: ID): {
         else offTrack++
         totalProgress += stats.progress
       }
-    }
-
-    const habitsById = new Map<ID, Habit>()
-    for (const habit of raw.habits) {
-      habitsById.set(habit.id, habit)
     }
 
     const activeCount = raw.goals.filter((g) => g.status === 'active').length
@@ -157,7 +187,7 @@ export function useGoalsData(workspaceId: ID): {
         completedTasks,
       },
     }
-  }, [raw])
+  }, [raw, weekStartsOn])
 
   return {
     loading: raw === undefined,

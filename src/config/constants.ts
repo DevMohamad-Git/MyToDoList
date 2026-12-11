@@ -69,6 +69,7 @@ export function defaultWorkspaceSettings(): WorkspaceSettings {
       thresholds: { ...DEFAULT_RATING_THRESHOLDS },
     },
     pomodoro: { ...DEFAULT_POMODORO },
+    activityRetentionDays: 0,
   }
 }
 

@@ -333,8 +333,7 @@ export function SettingsPage() {
   const [diagnostics, setDiagnostics] = useState<DatabaseDiagnostics | null>(null)
   const [diagLoading, setDiagLoading] = useState(false)
   const [optimizing, setOptimizing] = useState(false)
-  const [activityRetentionDays, setActivityRetentionDays] = useState<number>(30)
-  const [autoArchiveCompleted, setAutoArchiveCompleted] = useState<boolean>(true)
+  const activityRetentionDays = workspace.settings.activityRetentionDays ?? 0
   const [pruningLogs, setPruningLogs] = useState(false)
   const [showAdvancedScoring, setShowAdvancedScoring] = useState(false)
 
@@ -389,7 +388,7 @@ export function SettingsPage() {
         fixDanglingReferences: true,
         resyncDurations: true,
         pruneActivityDays: activityRetentionDays > 0 ? activityRetentionDays : null,
-        archiveCompletedDays: autoArchiveCompleted ? 30 : null,
+        archiveCompletedDays: null,
       })
       await runDiagnostics()
       void estimateStorage().then(setStorage)
@@ -476,10 +475,10 @@ export function SettingsPage() {
   }
 
   async function handlePruneLogs() {
+    if (activityRetentionDays <= 0) return
     setPruningLogs(true)
     try {
-      const days = activityRetentionDays > 0 ? activityRetentionDays : 30
-      const count = await activityRepo.pruneOlderThan(workspace.id, days)
+      const count = await activityRepo.pruneOlderThan(workspace.id, activityRetentionDays)
       await runDiagnostics()
       toast.success(t('setPrunedLogsToast', { count }))
     } catch (error) {
@@ -1352,42 +1351,30 @@ export function SettingsPage() {
             icon={<Clock className="size-4" />}
           />
           <CardBody className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-foreground">{t('setActivityRetention')}</span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={pruningLogs}
-                    onClick={() => void handlePruneLogs()}
-                  >
-                    <Trash2 className="size-3" />
-                    {t('setPruneActivityNow')}
-                  </Button>
-                </div>
-                <p className="text-2xs text-muted-foreground">{t('setActivityRetentionDesc')}</p>
-                <SegmentedControl
-                  value={String(activityRetentionDays)}
+            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-foreground">{t('setActivityRetention')}</span>
+                <Button
+                  variant="ghost"
                   size="sm"
-                  options={[
-                    { value: '30', label: t('setKeep30Days') },
-                    { value: '90', label: t('setKeep90Days') },
-                    { value: '0', label: t('setKeepAll') },
-                  ]}
-                  onChange={(v) => setActivityRetentionDays(Number(v))}
-                />
+                  disabled={pruningLogs || activityRetentionDays <= 0}
+                  onClick={() => void handlePruneLogs()}
+                >
+                  <Trash2 className="size-3" />
+                  {t('setPruneActivityNow')}
+                </Button>
               </div>
-
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs flex flex-col justify-center">
-                <Toggle
-                  checked={autoArchiveCompleted}
-                  onChange={setAutoArchiveCompleted}
-                  label={t('setAutoArchiveCompleted')}
-                  description={t('setAutoArchiveDesc')}
-                  icon={<History className="size-4 text-accent" />}
-                />
-              </div>
+              <p className="text-2xs text-muted-foreground">{t('setActivityRetentionDesc')}</p>
+              <SegmentedControl
+                value={String(activityRetentionDays)}
+                size="sm"
+                options={[
+                  { value: '30', label: t('setKeep30Days') },
+                  { value: '90', label: t('setKeep90Days') },
+                  { value: '0', label: t('setKeepAll') },
+                ]}
+                onChange={(v) => void patchSettings({ activityRetentionDays: Number(v) })}
+              />
             </div>
           </CardBody>
         </Card>

@@ -23,6 +23,7 @@ import { useT } from '@/i18n'
 import type { DailyReview, DayKey } from '@/types'
 import { cn } from '@/utils/cn'
 import { formatDayLabel, formatDuration } from '@/utils/date'
+import { usePageVisible } from '@/utils/visibility'
 import { DayNav } from './DayNav'
 import { MoodInsightCard } from './MoodInsightCard'
 import { ScoreBreakdownModal } from './ScoreBreakdownModal'
@@ -45,12 +46,15 @@ export function DailyReviewPanel({
   const t = useT()
   const workspaceId = useWorkspaceId()
 
+  const pageVisible = usePageVisible()
   const [currentTime, setCurrentTime] = useState(() => new Date())
   useEffect(() => {
-    // Keep reference time fresh if page stays open
+    if (!pageVisible) return
+    setCurrentTime(new Date())
+    // Keep reference time fresh while visible
     const interval = setInterval(() => setCurrentTime(new Date()), 60000)
     return () => clearInterval(interval)
-  }, [])
+  }, [pageVisible])
 
   const dayStats = useMemo(
     () => computeDayStats(snapshot, day, currentTime),

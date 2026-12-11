@@ -7,6 +7,24 @@ import { nowISO } from '@/utils/date'
 
 const ACTIVE_WORKSPACE_KEY = 'activeWorkspaceId'
 
+async function deleteWorkspaceMeta(id: ID): Promise<void> {
+  const snapPrefix = `snapshot_${id}_`
+  const legacySnapKey = `snapshot_workspace_${id}`
+  const convPrefix = `assistant_conv_${id}_`
+  const allMeta = await db.meta.toArray()
+  const keysToDelete = allMeta
+    .filter(
+      (row) =>
+        row.key === legacySnapKey ||
+        row.key.startsWith(snapPrefix) ||
+        row.key.startsWith(convPrefix),
+    )
+    .map((row) => row.key)
+  if (keysToDelete.length > 0) {
+    await db.meta.bulkDelete(keysToDelete)
+  }
+}
+
 /**
  * Workspaces are the isolation boundary: every other table carries a
  * `workspaceId`, so switching workspaces changes every query's scope rather
@@ -60,6 +78,10 @@ export const workspaceRepo = {
         thresholds: { ...before.settings.scoring.thresholds, ...patch.scoring?.thresholds },
       },
       pomodoro: { ...before.settings.pomodoro, ...patch.pomodoro },
+      activityRetentionDays:
+        patch.activityRetentionDays !== undefined
+          ? patch.activityRetentionDays
+          : (before.settings.activityRetentionDays ?? 0),
     }
     const next = { ...before, settings, updatedAt: nowISO() }
     await db.workspaces.put(next)
@@ -92,6 +114,7 @@ export const workspaceRepo = {
         db.weeklyReviews,
         db.achievements,
         db.activity,
+        db.meta,
       ],
       async () => {
         await db.projects.where('workspaceId').equals(id).delete()
@@ -107,6 +130,7 @@ export const workspaceRepo = {
         await db.weeklyReviews.where('workspaceId').equals(id).delete()
         await db.achievements.where('workspaceId').equals(id).delete()
         await db.activity.where('workspaceId').equals(id).delete()
+        await deleteWorkspaceMeta(id)
         await db.workspaces.delete(id)
       },
     )
@@ -132,6 +156,7 @@ export const workspaceRepo = {
         db.weeklyReviews,
         db.achievements,
         db.activity,
+        db.meta,
       ],
       async () => {
         await db.projects.where('workspaceId').equals(id).delete()
@@ -147,6 +172,7 @@ export const workspaceRepo = {
         await db.weeklyReviews.where('workspaceId').equals(id).delete()
         await db.achievements.where('workspaceId').equals(id).delete()
         await db.activity.where('workspaceId').equals(id).delete()
+        await deleteWorkspaceMeta(id)
       },
     )
   },

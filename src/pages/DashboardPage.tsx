@@ -21,7 +21,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { addDays, subDays } from 'date-fns'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
@@ -107,14 +107,28 @@ export function DashboardPage() {
     if (typeof window === 'undefined') return false
     return sessionStorage.getItem('flowos_dismissed_assistant_banner') === '1'
   })
-  const [scratchpad, setScratchpad] = useState(() => {
-    if (typeof window === 'undefined') return ''
-    return localStorage.getItem(scratchpadKey) ?? ''
-  })
+  const [scratchpadState, setScratchpadState] = useState(() => ({
+    key: scratchpadKey,
+    text: typeof window === 'undefined' ? '' : (localStorage.getItem(scratchpadKey) ?? ''),
+  }))
+
+  useEffect(() => {
+    setScratchpadState({
+      key: scratchpadKey,
+      text: typeof window === 'undefined' ? '' : (localStorage.getItem(scratchpadKey) ?? ''),
+    })
+  }, [scratchpadKey])
+
+  const scratchpad =
+    scratchpadState.key === scratchpadKey
+      ? scratchpadState.text
+      : typeof window === 'undefined'
+        ? ''
+        : (localStorage.getItem(scratchpadKey) ?? '')
 
   const handleScratchpadChange = useCallback(
     (text: string) => {
-      setScratchpad(text)
+      setScratchpadState({ key: scratchpadKey, text })
       if (typeof window !== 'undefined') {
         localStorage.setItem(scratchpadKey, text)
       }
@@ -964,6 +978,7 @@ export function DashboardPage() {
         />
         <CardBody className="p-3.5">
           <textarea
+            key={scratchpadKey}
             value={scratchpad}
             onChange={(e) => handleScratchpadChange(e.target.value)}
             placeholder={t('dashQuickNotesPlaceholder')}
