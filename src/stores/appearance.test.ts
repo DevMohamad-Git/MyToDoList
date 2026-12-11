@@ -31,7 +31,6 @@ describe('appearance store & font size customization', () => {
     mod.useAppearance.setState({
       theme: 'system',
       accent: 'indigo',
-      density: 'comfortable',
       reducedMotion: false,
       highPerformance: false,
       fontSize: mod.DEFAULT_FONT_SIZE,
@@ -63,7 +62,6 @@ describe('appearance store & font size customization', () => {
     mod.applyAppearance({
       theme: 'dark',
       accent: 'indigo',
-      density: 'comfortable',
       reducedMotion: false,
       highPerformance: false,
       fontSize: 18,
@@ -77,7 +75,6 @@ describe('appearance store & font size customization', () => {
     mod.applyAppearance({
       theme: 'light',
       accent: 'emerald',
-      density: 'compact',
       reducedMotion: false,
       highPerformance: false,
       // @ts-expect-error test undefined case

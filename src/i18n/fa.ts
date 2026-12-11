@@ -49,6 +49,7 @@ export const fa: Dictionary = {
   wsNewDesc: 'هر فضای کاری پروژه‌ها، کارها و تاریخچهٔ جداگانه‌ای دارد.',
   wsNamePlaceholder: 'نام فضای کاری',
   wsCreated: 'فضای کاری «{name}» ساخته شد',
+  wsDemoName: 'فضای کاری نمونه',
   wsDemoCreated: 'فضای کاری نمایشی با ۳۰ روز تاریخچهٔ نمونه ساخته شد',
   wsDemoFailed: 'ساخت فضای کاری نمایشی ممکن نشد',
 
@@ -456,6 +457,11 @@ export const fa: Dictionary = {
   /* ------------------------------------------------------------- settings -- */
   setTitle: 'تنظیمات',
   setDesc: 'همه‌چیز به‌صورت محلی در همین مرورگر ذخیره می‌شود. آن را با شیوهٔ کار خودتان هماهنگ کنید.',
+  setTabGeneral: 'عمومی و ظاهر',
+  setTabPlanning: 'برنامه‌ریزی و تمرکز',
+  setTabScoring: 'امتیازدهی',
+  setTabAssistant: 'دستیار هوشمند',
+  setTabData: 'داده و نگهداری',
   setWorkspace: 'فضای کاری',
   setIdentityDesc: 'هویت فضای کاری فعال',
   setName: 'نام',
@@ -594,7 +600,16 @@ export const fa: Dictionary = {
     'تمامی تنظیمات برنامه‌ریزی، اوزان امتیازدهی و تایمر تمرکز به مقادیر اولیه بازگردانده می‌شوند.',
   setWorkingHoursInvalid: 'ساعت پایان کار باید بعد از ساعت شروع باشد',
   setScoreTotal: 'مجموع وزن‌ها: {total}٪ (به‌طور خودکار به ۱۰۰٪ نرمالیزه می‌شود)',
+  setScoreTotalExact: 'مجموع وزن‌ها: {total}٪',
+  setScoreWeightWarning:
+    'مجموع وزن‌ها {total}٪ است (باید ۱۰۰٪ باشد). می‌توانید دکمهٔ نرمال‌سازی را بزنید یا اسلایدرها را تنظیم کنید.',
+  setNormalizeWeights: 'نرمال‌سازی به ۱۰۰٪',
+  toastWeightsNormalized: 'وزن‌های امتیازدهی به ۱۰۰٪ نرمال شد',
   setResetWeights: 'بازنشانی وزن‌ها',
+  setSampleWsTitle: 'فضای کاری نمونه',
+  setSampleWsDesc:
+    'یک فضای کاری جدید و جداگانه با داده‌های نمونه می‌سازد و هیچ تغییری روی فضای کاری فعلی شما نمی‌دهد.',
+  setCreateSampleWs: 'ساخت فضای کاری نمونه',
   setDbHealth: 'سلامت، پالایش و بهینه‌سازی دیتابیس',
   setDbHealthDesc: 'اسکن سلامت، پاکسازی رکوردهای زائد و تعمیر ارجاعات برای دستیابی به نهایت سرعت',
   setHealthScore: 'امتیاز سلامت داده',

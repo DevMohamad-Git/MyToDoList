@@ -10,8 +10,8 @@ import {
   Textarea,
   toast,
 } from '@/components/ui'
-import { computeRangeStats } from '@/services/analytics'
-import type { ScoreResult } from '@/services/scoring'
+import { computeRangeStats, toScoredTask } from '@/services/analytics'
+import { computeScore, type ScoreResult } from '@/services/scoring'
 import { reviewRepo } from '@/storage/reviewRepo'
 import type { useSnapshot } from '@/hooks/useSnapshot'
 import { useWorkspaceId } from '@/stores/workspace'
@@ -103,68 +103,36 @@ export function WeeklyReviewPanel({
     return (snapshot.focusSessions ?? []).filter((s) => dayKeySet.has(s.day))
   }, [snapshot.focusSessions, all7DayKeys])
 
-  // Weekly Score Breakdown Synthesis
+  // Weekly Score Breakdown Synthesis using user's configured scoring weights
   const weeklyScoreResult = useMemo<ScoreResult>(() => {
     const noData = weekStats.days.every((d) => d.noData)
-    const targetMinutes = (snapshot.settings.planning.dailyFocusTarget || 120) * all7DayKeys.length
-    const focusRatio = Math.min(100, Math.round((weekStats.focusMinutes / targetMinutes) * 100))
+    const activeDaysCount = Math.max(1, activeDayKeys.length)
+    const computed = computeScore({
+      tasks: allWeekTasks.filter((t) => !t.parentTaskId).map(toScoredTask),
+      metDeadlines: weekStats.metDeadlines,
+      missedDeadlines: weekStats.missedDeadlines,
+      focusMinutes: weekStats.focusMinutes,
+      focusTarget: (snapshot.settings.planning.dailyFocusTarget || 0) * activeDaysCount,
+      plannedMinutes: weekStats.estimatedMinutes,
+      actualMinutes: weekStats.actualMinutes,
+      activeDaysInWindow: weekStats.activeDays,
+      consistencyWindow: activeDaysCount,
+      weights: snapshot.settings.scoring.weights,
+    })
 
     return {
       score: weekStats.score,
       rating: weekStats.rating,
       noData,
-      components: [
-        {
-          key: 'taskCompletion',
-          label: 'Task completion',
-          value: weekStats.completionRate,
-          weight: 25,
-          effectiveWeight: 25,
-          explanation: `${weekStats.completedTasks} از ${weekStats.plannedTasks} کار برنامه‌ریزی‌شده در طول هفته انجام شد.`,
-        },
-        {
-          key: 'deadlineDiscipline',
-          label: 'Deadline discipline',
-          value: weekStats.deadlineDiscipline,
-          weight: 20,
-          effectiveWeight: 20,
-          explanation: `${weekStats.metDeadlines} سررسید رعایت شد و ${weekStats.missedDeadlines} مورد موعد گذشته بود.`,
-        },
-        {
-          key: 'focusTime',
-          label: 'Focus time',
-          value: focusRatio,
-          weight: 20,
-          effectiveWeight: 20,
-          explanation: `${formatDuration(weekStats.focusMinutes)} کار عمیق در قالب ${weekStats.focusSessions} جلسه تمرکز.`,
-        },
-        {
-          key: 'consistency',
-          label: 'Consistency',
-          value: weekStats.consistency,
-          weight: 15,
-          effectiveWeight: 15,
-          explanation: `${weekStats.activeDays} روز کاری فعال از مجموع ایام هفته.`,
-        },
-        {
-          key: 'priorityCompletion',
-          label: 'Priority-weighted completion',
-          value: weekStats.completionRate,
-          weight: 10,
-          effectiveWeight: 10,
-          explanation: 'ضریب تحقق اولویت‌های کلیدی پروژه‌های هفته.',
-        },
-        {
-          key: 'timeEfficiency',
-          label: 'Time efficiency',
-          value: weekStats.actualMinutes > 0 ? 80 : null,
-          weight: 10,
-          effectiveWeight: 10,
-          explanation: 'دقت تخمین زمانی در کارهای انجام‌شده.',
-        },
-      ],
+      components: computed.components,
     }
-  }, [weekStats, all7DayKeys.length, snapshot.settings.planning.dailyFocusTarget])
+  }, [
+    weekStats,
+    allWeekTasks,
+    activeDayKeys.length,
+    snapshot.settings.planning.dailyFocusTarget,
+    snapshot.settings.scoring.weights,
+  ])
 
   // Form states
   const [highlights, setHighlights] = useState(existing?.highlights ?? '')

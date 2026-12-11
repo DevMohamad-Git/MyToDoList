@@ -22,7 +22,6 @@
           (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', dark)
         if (state.accent) document.documentElement.dataset.accent = state.accent
-        if (state.density) document.documentElement.dataset.density = state.density
         if (typeof state.fontSize === 'number' && !isNaN(state.fontSize)) {
           document.documentElement.style.fontSize = state.fontSize + 'px'
           document.documentElement.style.setProperty('--font-scale', state.fontSize / 16)

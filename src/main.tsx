@@ -11,7 +11,7 @@ import '@/index.css'
  * Entry point.
  *
  * Appearance and language are applied before React mounts so the first paint
- * already has the right theme, accent, density *and* text direction — the
+ * already has the right theme, accent, font size *and* text direction — the
  * inline script in `index.html` covers the pre-JS window, and these calls take
  * over once the stores hydrate.
  */

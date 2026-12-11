@@ -46,8 +46,6 @@
 :root {
   /* Default accent; overridden by `data-accent` below. */
   --accent-hue: 243 75% 59%;
-  --density-row: 2.5rem;
-  --density-gap: 1rem;
 }
 
 /* Persian typography using Vazirmatn */
@@ -102,11 +100,6 @@ html[lang='fa'] button {
 [data-accent='emerald']{ --accent-hue: 160 84% 39%; }
 [data-accent='amber']  { --accent-hue: 38 92% 50%; }
 [data-accent='rose']   { --accent-hue: 347 77% 50%; }
-
-/* -------------------------------------------------------------- density -- */
-[data-density='compact']     { --density-row: 2rem;    --density-gap: 0.625rem; }
-[data-density='comfortable'] { --density-row: 2.5rem;  --density-gap: 1rem; }
-[data-density='spacious']    { --density-row: 3rem;    --density-gap: 1.375rem; }
 
 @layer base {
   * {

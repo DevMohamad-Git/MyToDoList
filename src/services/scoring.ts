@@ -1,6 +1,36 @@
-import { PRIORITY_WEIGHT } from '@/config/constants'
+import { DEFAULT_SCORING_WEIGHTS, PRIORITY_WEIGHT } from '@/config/constants'
 import type { DayKey, Priority, RatingThresholds, ScoringWeights } from '@/types'
 import { clamp, ratio, round, sum, toPercent } from '@/utils/math'
+
+/**
+ * Normalize a set of scoring weights into non-negative integers summing to 100
+ * using largest-remainder apportionment. Falls back to defaults if all weights are 0.
+ */
+export function normalizeScoringWeights(weights: ScoringWeights): ScoringWeights {
+  const keys = Object.keys(DEFAULT_SCORING_WEIGHTS) as (keyof ScoringWeights)[]
+  const clean = keys.map((k) => Math.max(0, Number.isFinite(weights[k]) ? weights[k] : 0))
+  const total = clean.reduce((a, b) => a + b, 0)
+  if (total <= 0) return { ...DEFAULT_SCORING_WEIGHTS }
+
+  const exact = clean.map((v) => (v / total) * 100)
+  const floored = exact.map((v) => Math.floor(v))
+  let remainder = 100 - floored.reduce((a, b) => a + b, 0)
+
+  const order = exact
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac)
+
+  for (let i = 0; i < order.length && remainder > 0; i++) {
+    floored[order[i].idx] += 1
+    remainder -= 1
+  }
+
+  const out = { ...weights }
+  keys.forEach((k, idx) => {
+    out[k] = floored[idx]
+  })
+  return out
+}
 
 /**
  * Productivity scoring engine.

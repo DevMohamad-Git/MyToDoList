@@ -6,6 +6,7 @@ import { ambientAudio, type AmbientSoundType } from '@/services/ambientAudio'
 import { pipTimer } from '@/services/pipTimer'
 import { DEFAULT_POMODORO } from '@/config/constants'
 import { focusRepo } from '@/storage/timeRepo'
+import { useWorkspaceStore } from '@/stores/workspace'
 import type { FocusMode, PomodoroSettings, WorkspaceSettings } from '@/types'
 import { formatTimer } from '@/utils/date'
 
@@ -135,7 +136,11 @@ export const useFocusStore = create<FocusState>()(
       currentSettings: null,
 
       syncContext(workspaceId, settings) {
-        set({ currentWorkspaceId: workspaceId, currentSettings: settings })
+        set({
+          currentWorkspaceId: workspaceId,
+          currentSettings: settings,
+          sound: settings.pomodoro.soundEnabled,
+        })
       },
 
       setMode(mode) {
@@ -160,6 +165,21 @@ export const useFocusStore = create<FocusState>()(
 
       setSound(sound) {
         set({ sound })
+        const { currentWorkspaceId, currentSettings } = get()
+        if (currentSettings && currentSettings.pomodoro.soundEnabled !== sound) {
+          set({
+            currentSettings: {
+              ...currentSettings,
+              pomodoro: { ...currentSettings.pomodoro, soundEnabled: sound },
+            },
+          })
+        }
+        if (currentWorkspaceId) {
+          const wsStore = useWorkspaceStore.getState()
+          if (wsStore.activeId === currentWorkspaceId) {
+            void wsStore.updateSettings({ pomodoro: { soundEnabled: sound } })
+          }
+        }
       },
 
       setAmbientType(ambientType) {
@@ -421,7 +441,7 @@ export const useFocusStore = create<FocusState>()(
           }
         }
 
-        if (sound) chime()
+        if (pomodoro.soundEnabled ?? sound) chime()
 
         if (phase === 'work') {
           triggerNotification(t('focusNotifWorkDone'), t('focusNotifWorkDoneBody'))
@@ -526,7 +546,7 @@ export const useFocusStore = create<FocusState>()(
               })
             }
 
-            if (sound) chime()
+            if (pomodoro.soundEnabled ?? sound) chime()
             triggerNotification(t('focusNotifCountdownDone'), t('focusNotifCountdownDoneBody'))
 
             if (focusedMinutes >= 1) {
@@ -566,7 +586,6 @@ export const useFocusStore = create<FocusState>()(
         taskId: s.taskId,
         taskTitle: s.taskTitle,
         countdownMinutes: s.countdownMinutes,
-        sound: s.sound,
         ambientType: s.ambientType,
         ambientVolume: s.ambientVolume,
         ambientWhileRunningOnly: s.ambientWhileRunningOnly,

@@ -119,7 +119,7 @@ export function dayWorkload(snapshot: WorkspaceSnapshot, day: DayKey): Task[] {
   return out
 }
 
-function toScoredTask(task: Task): ScoredTask {
+export function toScoredTask(task: Task): ScoredTask {
   return {
     priority: task.priority,
     scoreWeight: task.scoreWeight,

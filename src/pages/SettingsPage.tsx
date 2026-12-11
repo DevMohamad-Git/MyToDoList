@@ -17,9 +17,6 @@ import {
   Hourglass,
   Languages,
   Laptop,
-  LayoutGrid,
-  Maximize2,
-  Minimize2,
   Moon,
   Palette,
   Paperclip,
@@ -61,6 +58,7 @@ import {
 } from '@/config/constants'
 import { LANGUAGES, t, useI18n, useT, type TranslationKey } from '@/i18n'
 import { estimateStorage, SCHEMA_VERSION } from '@/database/db'
+import { seedDemoWorkspace } from '@/database/seed'
 import {
   exportFilename,
   exportWorkspace,
@@ -69,6 +67,7 @@ import {
   serializeBundle,
   type ExportOptions,
 } from '@/services/importExport'
+import { normalizeScoringWeights } from '@/services/scoring'
 import {
   diagnoseWorkspace,
   optimizeAndVacuumWorkspace,
@@ -86,7 +85,13 @@ import { runAutoBackup, useAutoBackupStore } from '@/services/autoBackup'
 import { workspaceRepo, type DeepPartial } from '@/storage/workspaceRepo'
 import { achievementRepo } from '@/storage/reviewRepo'
 import { AssistantSettingsCard } from '@/components/assistant/AssistantSettingsCard'
-import { useAppearance } from '@/stores/appearance'
+import {
+  DEFAULT_FONT_SIZE,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+  useAppearance,
+} from '@/stores/appearance'
+import { useFocusStore } from '@/stores/focusStore'
 import { useWorkspace, useWorkspaceStore } from '@/stores/workspace'
 import type { ScoringWeights, WeekDay, WorkspaceSettings } from '@/types'
 import { cn } from '@/utils/cn'
@@ -207,6 +212,15 @@ function isPresetActive(current: ScoringWeights, target: ScoringWeights): boolea
  * Settings: workspace identity, planning and scoring configuration, appearance,
  * database health & vacuum, performance & retention policy, and data lifecycle.
  */
+type SettingsTab = 'general' | 'planning' | 'scoring' | 'assistant' | 'data'
+
+const FONT_SIZE_PRESETS = [
+  { value: 14, labelKey: 'setFontSmall' as const },
+  { value: 16, labelKey: 'setFontStandard' as const },
+  { value: 18, labelKey: 'setFontLarge' as const },
+  { value: 20, labelKey: 'setFontHuge' as const },
+]
+
 export function SettingsPage() {
   const t = useT()
   const language = useI18n((s) => s.language)
@@ -214,11 +228,14 @@ export function SettingsPage() {
   const workspace = useWorkspace()
   const updateActive = useWorkspaceStore((s) => s.updateActive)
   const updateSettings = useWorkspaceStore((s) => s.updateSettings)
+  const setActiveWorkspace = useWorkspaceStore((s) => s.setActive)
   const refresh = useWorkspaceStore((s) => s.refresh)
 
+  const [activeTab, setActiveTab] = useState<SettingsTab>('general')
   const [name, setName] = useState(workspace.name)
   const [description, setDescription] = useState(workspace.description)
   const [busy, setBusy] = useState(false)
+  const [creatingDemo, setCreatingDemo] = useState(false)
 
   useEffect(() => {
     setName(workspace.name)
@@ -457,6 +474,20 @@ export function SettingsPage() {
     }
   }
 
+  async function handleCreateSampleWorkspace() {
+    setCreatingDemo(true)
+    try {
+      const demo = await seedDemoWorkspace(t('wsDemoName'))
+      await refresh()
+      await setActiveWorkspace(demo.id)
+      toast.success(t('wsDemoCreated'))
+    } catch (error) {
+      toast.error((error as Error).message || t('wsDemoFailed'))
+    } finally {
+      setCreatingDemo(false)
+    }
+  }
+
   const breakdownTotal = diagnostics
     ? (diagnostics.breakdown.tasksCount +
         diagnostics.breakdown.projectsCount +
@@ -499,982 +530,1098 @@ export function SettingsPage() {
       diagnostics.anomalies.orphanedTimeEntriesCount
     : 0
 
+  const settingsTabs: { id: SettingsTab; label: string; icon: typeof SettingsIcon }[] = [
+    { id: 'general', label: t('setTabGeneral'), icon: Palette },
+    { id: 'planning', label: t('setTabPlanning'), icon: Timer },
+    { id: 'scoring', label: t('setTabScoring'), icon: Award },
+    { id: 'assistant', label: t('setTabAssistant'), icon: Sparkles },
+    { id: 'data', label: t('setTabData'), icon: Database },
+  ]
+
   return (
     <>
       <PageHeader title={t('setTitle')} description={t('setDesc')} />
 
-      <div className="flex flex-col gap-4">
-        {/* ------------------------------------------------------- identity -- */}
-        <Card>
-          <CardHeader
-            title={t('setWorkspace')}
-            description={t('setIdentityDesc')}
-            icon={<SettingsIcon className="size-4" />}
-          />
-          <CardBody className="flex flex-col gap-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t('setName')} required htmlFor="ws-name">
-                <Input id="ws-name" value={name} onChange={(e) => setName(e.target.value)} />
-              </Field>
-              <Field label={t('setDescription')} htmlFor="ws-desc">
-                <Input
-                  id="ws-desc"
-                  value={description}
-                  placeholder={t('setOptional')}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </Field>
-            </div>
-            <div>
-              <Button variant="primary" size="sm" onClick={() => void saveIdentity()}>
-                <Save className="size-3.5" />
-                {t('setSaveWorkspace')}
-              </Button>
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* ------------------------------------------------------- assistant -- */}
-        <AssistantSettingsCard workspaceId={workspace.id} />
-
-        {/* -------------------------------------------------------- planning -- */}
-        <Card>
-          <CardHeader
-            title={t('setPlanning')}
-            description={t('setPlanningDesc')}
-            icon={<Timer className="size-4" />}
-          />
-          <CardBody className="flex flex-col gap-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label={t('setWorkStarts')}>
-                <JalaliTimePicker
-                  className="w-full"
-                  value={minutesToTime(workspace.settings.planning.workingHours.start)}
-                  onChange={(v) =>
-                    void patchSettings({
-                      planning: { workingHours: { start: timeToMinutes(v) } },
-                    })
-                  }
-                />
-              </Field>
-              <Field label={t('setWorkEnds')}>
-                <JalaliTimePicker
-                  className="w-full"
-                  value={minutesToTime(workspace.settings.planning.workingHours.end)}
-                  onChange={(v) =>
-                    void patchSettings({
-                      planning: { workingHours: { end: timeToMinutes(v) } },
-                    })
-                  }
-                />
-              </Field>
-              <Field label={t('setWeekStartsOn')}>
-                <Select
-                  value={String(workspace.settings.planning.weekStartsOn)}
-                  onChange={(e) =>
-                    void patchSettings({
-                      planning: { weekStartsOn: Number(e.target.value) as WeekDay },
-                    })
-                  }
-                >
-                  <option value="0">{t('setSunday')}</option>
-                  <option value="1">{t('setMonday')}</option>
-                  <option value="6">{t('setSaturday')}</option>
-                </Select>
-              </Field>
-              <Field label={t('setWorkdays')}>
-                <WorkdayPicker
-                  days={workspace.settings.planning.workingHours.days}
-                  onChange={(days) => void patchSettings({ planning: { workingHours: { days } } })}
-                  weekStartsOn={workspace.settings.planning.weekStartsOn}
-                  language={language}
-                />
-              </Field>
-            </div>
-            {workspace.settings.planning.workingHours.start >= workspace.settings.planning.workingHours.end && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
-                <span>⚠️</span>
-                <span>{t('setWorkingHoursInvalid')}</span>
-              </div>
-            )}
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Slider
-                label={t('setDailyCapacity')}
-                suffix={t('unitMinutes')}
-                min={60}
-                max={720}
-                step={30}
-                value={workspace.settings.planning.dailyCapacityMinutes}
-                onChange={(v) => void patchSettings({ planning: { dailyCapacityMinutes: v } })}
-              />
-              <Slider
-                label={t('setDailyFocusTarget')}
-                suffix={t('unitMinutes')}
-                min={0}
-                max={480}
-                step={15}
-                value={workspace.settings.planning.dailyFocusTarget}
-                onChange={(v) => void patchSettings({ planning: { dailyFocusTarget: v } })}
-              />
-              <Slider
-                label={t('setDefaultDuration')}
-                suffix={t('unitMinutes')}
-                min={5}
-                max={240}
-                step={5}
-                value={workspace.settings.planning.defaultTaskDuration}
-                onChange={(v) => void patchSettings({ planning: { defaultTaskDuration: v } })}
-              />
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* --------------------------------------------------------- scoring -- */}
-        {(() => {
-          const activeScoringPreset = SCORING_PRESETS.find((p) =>
-            isPresetActive(workspace.settings.scoring.weights, p.weights),
-          )
+      <div className="mb-4 flex flex-wrap gap-1 rounded-lg border border-border bg-muted/40 p-1">
+        {settingsTabs.map((item) => {
+          const Icon = item.icon
+          const selected = activeTab === item.id
           return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(item.id)}
+              className={cn(
+                'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer',
+                selected
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Icon className="size-3.5 shrink-0" />
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="flex flex-col gap-4">
+        {activeTab === 'general' && (
+          <>
+            {/* ------------------------------------------------------- identity -- */}
             <Card>
               <CardHeader
-                title={t('setDailyScore')}
-                description={t('setScoreDesc')}
-                icon={<Award className="size-4 text-accent" />}
-                actions={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      void patchSettings(
-                        { scoring: { weights: { ...DEFAULT_SCORING_WEIGHTS } } },
-                        t('toastWsUpdated'),
-                      )
-                    }
-                  >
-                    <RotateCcw className="size-3.5" />
-                    {t('setResetWeights')}
+                title={t('setWorkspace')}
+                description={t('setIdentityDesc')}
+                icon={<SettingsIcon className="size-4" />}
+              />
+              <CardBody className="flex flex-col gap-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label={t('setName')} required htmlFor="ws-name">
+                    <Input id="ws-name" value={name} onChange={(e) => setName(e.target.value)} />
+                  </Field>
+                  <Field label={t('setDescription')} htmlFor="ws-desc">
+                    <Input
+                      id="ws-desc"
+                      value={description}
+                      placeholder={t('setOptional')}
+                      onChange={(e) => setDescription(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div>
+                  <Button variant="primary" size="sm" onClick={() => void saveIdentity()}>
+                    <Save className="size-3.5" />
+                    {t('setSaveWorkspace')}
                   </Button>
-                }
+                </div>
+              </CardBody>
+            </Card>
+
+            {/* ------------------------------------------------------ appearance & perf -- */}
+            <Card>
+              <CardHeader
+                title={t('setAppearance')}
+                description={t('setAppearanceDesc')}
+                icon={<Palette className="size-4" />}
               />
               <CardBody className="flex flex-col gap-4">
-                {/* Presets Grid */}
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground">
-                      {t('setScorePresetsTitle')}
-                    </span>
-                    {activeScoringPreset ? (
-                      <span className="text-[11px] text-muted-foreground">
-                        {t('setActive')}:{' '}
-                        <strong className="text-foreground">{t(activeScoringPreset.titleKey)}</strong>
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
-                        {t('setPresetCustom')}
-                      </span>
+                <div className="flex flex-wrap items-center gap-6">
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('setTheme')}</p>
+                    <SegmentedControl
+                      value={appearance.theme}
+                      size="md"
+                      options={[
+                        {
+                          value: 'system',
+                          label: (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Laptop className="size-3.5" />
+                              {t('setSystem')}
+                            </span>
+                          ),
+                        },
+                        {
+                          value: 'light',
+                          label: (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Sun className="size-3.5" />
+                              {t('setLight')}
+                            </span>
+                          ),
+                        },
+                        {
+                          value: 'dark',
+                          label: (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Moon className="size-3.5" />
+                              {t('setDark')}
+                            </span>
+                          ),
+                        },
+                      ]}
+                      onChange={appearance.setTheme}
+                    />
+                  </div>
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('setAccent')}</p>
+                    <div className="flex gap-1.5">
+                      {ACCENT_COLORS.map((a) => (
+                        <button
+                          key={a.key}
+                          type="button"
+                          title={a.label}
+                          aria-label={`Accent ${a.label}`}
+                          aria-pressed={appearance.accent === a.key}
+                          onClick={() => appearance.setAccent(a.key)}
+                          className="flex size-7 items-center justify-center rounded-full border-2 transition-transform hover:scale-110"
+                          style={{
+                            backgroundColor: `hsl(${a.hue})`,
+                            borderColor:
+                              appearance.accent === a.key ? 'var(--color-foreground)' : 'transparent',
+                          }}
+                        >
+                          {appearance.accent === a.key ? <Check className="size-3.5 text-white stroke-[2.5]" /> : null}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Font Size Control */}
+                <div className="flex flex-col gap-3 border-t border-border/40 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">{t('setFontSize')}</p>
+                      <p className="text-2xs text-muted-foreground">{t('setFontSizeDesc')}</p>
+                    </div>
+                    {appearance.fontSize !== DEFAULT_FONT_SIZE && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => appearance.setFontSize(DEFAULT_FONT_SIZE)}
+                      >
+                        <RotateCcw className="size-3.5" />
+                        {t('setFontReset')}
+                      </Button>
                     )}
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {SCORING_PRESETS.map((preset) => {
-                      const isSelected = activeScoringPreset?.id === preset.id
-                      const PresetIcon = preset.icon
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {FONT_SIZE_PRESETS.map((preset) => {
+                      const active = appearance.fontSize === preset.value
                       return (
                         <button
-                          key={preset.id}
+                          key={preset.value}
                           type="button"
-                          onClick={() => {
-                            void patchSettings(
-                              { scoring: { weights: { ...preset.weights } } },
-                              t('toastWsUpdated'),
-                            )
-                          }}
+                          aria-pressed={active}
+                          onClick={() => appearance.setFontSize(preset.value)}
                           className={cn(
-                            'group flex flex-col justify-between rounded-xl border p-3.5 text-start transition-all cursor-pointer',
-                            'hover:border-accent/60 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            isSelected
-                              ? 'border-accent bg-accent/10 shadow-xs ring-1 ring-accent/30'
-                              : 'border-border/60 bg-card/40',
+                            'rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                            active
+                              ? 'border-accent bg-accent/15 text-accent'
+                              : 'border-border bg-card text-muted-foreground hover:text-foreground',
                           )}
                         >
-                          <div className="flex w-full items-center justify-between mb-2">
-                            <div
-                              className={cn(
-                                'flex size-7 items-center justify-center rounded-lg transition-colors',
-                                isSelected
-                                  ? 'bg-accent text-accent-foreground'
-                                  : 'bg-muted text-muted-foreground group-hover:text-foreground',
-                              )}
-                            >
-                              <PresetIcon className="size-3.5" />
-                            </div>
-                            {isSelected ? (
-                              <span className="flex items-center gap-1 rounded-full bg-accent/20 px-2 py-0.5 text-[10px] font-semibold text-accent">
-                                <Check className="size-2.5" />
-                                {t('setActive')}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div>
-                            <div className="text-xs font-semibold text-foreground">
-                              {t(preset.titleKey)}
-                            </div>
-                            <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                              {t(preset.descKey)}
-                            </div>
-                          </div>
+                          {t(preset.labelKey)} ({preset.value}
+                          {t('unitPixels')})
                         </button>
                       )
                     })}
                   </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 items-center">
+                    <div>
+                      <Slider
+                        label={t('setFontManual')}
+                        suffix={t('unitPixels')}
+                        min={MIN_FONT_SIZE}
+                        max={MAX_FONT_SIZE}
+                        step={1}
+                        value={appearance.fontSize}
+                        onChange={appearance.setFontSize}
+                      />
+                      <p className="mt-1 text-2xs text-muted-foreground">{t('setFontManualHint')}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
+                      <p className="text-[10px] font-medium text-muted-foreground mb-1">{t('setFontPreview')}</p>
+                      <p className="font-semibold text-foreground" style={{ fontSize: `${appearance.fontSize}px` }}>
+                        {t('setFontPreviewTitle')}
+                      </p>
+                      <p className="text-muted-foreground mt-0.5" style={{ fontSize: `${Math.max(11, appearance.fontSize - 2)}px` }}>
+                        {t('setFontPreviewText')}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Collapsible Accordion Toggle */}
-                <div className="border-t border-border/40 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedScoring((prev) => !prev)}
-                    className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3.5 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50 cursor-pointer"
+                {/* Performance and Motion Options */}
+                <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/40">
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={appearance.reducedMotion}
+                      onChange={appearance.setReducedMotion}
+                      label={t('setReducedMotion')}
+                      description={t('setReducedMotionDesc')}
+                      icon={<Zap className="size-4 text-accent" />}
+                    />
+                  </div>
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={appearance.highPerformance}
+                      onChange={appearance.setHighPerformance}
+                      label={t('setHighPerfMode')}
+                      description={t('setHighPerfModeDesc')}
+                      icon={<ShieldCheck className="size-4 text-accent" />}
+                    />
+                  </div>
+                </div>
+              </CardBody>
+            </Card>
+
+            {/* -------------------------------------------------------- language -- */}
+            <Card>
+              <CardHeader
+                title={t('setLanguage')}
+                description={t('setLanguageDesc')}
+                icon={<Languages className="size-4" />}
+              />
+              <CardBody>
+                <SegmentedControl
+                  value={language}
+                  size="md"
+                  options={LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
+                  onChange={setLanguage}
+                />
+              </CardBody>
+            </Card>
+          </>
+        )}
+
+        {activeTab === 'assistant' && <AssistantSettingsCard workspaceId={workspace.id} />}
+
+        {activeTab === 'planning' && (
+          <>
+            {/* -------------------------------------------------------- planning -- */}
+            <Card>
+              <CardHeader
+                title={t('setPlanning')}
+                description={t('setPlanningDesc')}
+                icon={<Timer className="size-4" />}
+              />
+              <CardBody className="flex flex-col gap-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label={t('setWorkStarts')}>
+                    <JalaliTimePicker
+                      className="w-full"
+                      value={minutesToTime(workspace.settings.planning.workingHours.start)}
+                      onChange={(v) =>
+                        void patchSettings({
+                          planning: { workingHours: { start: timeToMinutes(v) } },
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label={t('setWorkEnds')}>
+                    <JalaliTimePicker
+                      className="w-full"
+                      value={minutesToTime(workspace.settings.planning.workingHours.end)}
+                      onChange={(v) =>
+                        void patchSettings({
+                          planning: { workingHours: { end: timeToMinutes(v) } },
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label={t('setWeekStartsOn')}>
+                    <Select
+                      value={String(workspace.settings.planning.weekStartsOn)}
+                      onChange={(e) =>
+                        void patchSettings({
+                          planning: { weekStartsOn: Number(e.target.value) as WeekDay },
+                        })
+                      }
+                    >
+                      <option value="0">{t('setSunday')}</option>
+                      <option value="1">{t('setMonday')}</option>
+                      <option value="6">{t('setSaturday')}</option>
+                    </Select>
+                  </Field>
+                  <Field label={t('setWorkdays')}>
+                    <WorkdayPicker
+                      days={workspace.settings.planning.workingHours.days}
+                      onChange={(days) => void patchSettings({ planning: { workingHours: { days } } })}
+                      weekStartsOn={workspace.settings.planning.weekStartsOn}
+                      language={language}
+                    />
+                  </Field>
+                </div>
+                {workspace.settings.planning.workingHours.start >= workspace.settings.planning.workingHours.end && (
+                  <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
+                    <span>⚠️</span>
+                    <span>{t('setWorkingHoursInvalid')}</span>
+                  </div>
+                )}
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Slider
+                    label={t('setDailyCapacity')}
+                    suffix={t('unitMinutes')}
+                    min={60}
+                    max={720}
+                    step={30}
+                    value={workspace.settings.planning.dailyCapacityMinutes}
+                    onChange={(v) => void patchSettings({ planning: { dailyCapacityMinutes: v } })}
+                  />
+                  <Slider
+                    label={t('setDailyFocusTarget')}
+                    suffix={t('unitMinutes')}
+                    min={0}
+                    max={480}
+                    step={15}
+                    value={workspace.settings.planning.dailyFocusTarget}
+                    onChange={(v) => void patchSettings({ planning: { dailyFocusTarget: v } })}
+                  />
+                  <Slider
+                    label={t('setDefaultDuration')}
+                    suffix={t('unitMinutes')}
+                    min={5}
+                    max={240}
+                    step={5}
+                    value={workspace.settings.planning.defaultTaskDuration}
+                    onChange={(v) => void patchSettings({ planning: { defaultTaskDuration: v } })}
+                  />
+                </div>
+              </CardBody>
+            </Card>
+
+            {/* -------------------------------------------------------- pomodoro -- */}
+            <Card>
+              <CardHeader
+                title={t('setFocusTimer')}
+                description={t('setFocusTimerDesc')}
+                icon={<Hourglass className="size-4 text-accent" />}
+              />
+              <CardBody className="flex flex-col gap-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Slider
+                    label={t('setWork')}
+                    suffix={t('unitMinutes')}
+                    min={5}
+                    max={90}
+                    step={5}
+                    value={workspace.settings.pomodoro.workMinutes}
+                    onChange={(v) => void patchSettings({ pomodoro: { workMinutes: v } })}
+                  />
+                  <Slider
+                    label={t('setShortBreak')}
+                    suffix={t('unitMinutes')}
+                    min={1}
+                    max={30}
+                    value={workspace.settings.pomodoro.shortBreakMinutes}
+                    onChange={(v) => void patchSettings({ pomodoro: { shortBreakMinutes: v } })}
+                  />
+                  <Slider
+                    label={t('setLongBreak')}
+                    suffix={t('unitMinutes')}
+                    min={5}
+                    max={60}
+                    step={5}
+                    value={workspace.settings.pomodoro.longBreakMinutes}
+                    onChange={(v) => void patchSettings({ pomodoro: { longBreakMinutes: v } })}
+                  />
+                  <Slider
+                    label={t('setCycles')}
+                    min={2}
+                    max={8}
+                    value={workspace.settings.pomodoro.cyclesBeforeLongBreak}
+                    onChange={(v) => void patchSettings({ pomodoro: { cyclesBeforeLongBreak: v } })}
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={workspace.settings.pomodoro.autoStartBreaks}
+                      onChange={(v) => void patchSettings({ pomodoro: { autoStartBreaks: v } })}
+                      label={t('setAutoBreaks')}
+                      icon={<Coffee className="size-4 text-accent" />}
+                    />
+                  </div>
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={workspace.settings.pomodoro.autoStartNextWork}
+                      onChange={(v) => void patchSettings({ pomodoro: { autoStartNextWork: v } })}
+                      label={t('setAutoNext')}
+                      icon={<Zap className="size-4 text-accent" />}
+                    />
+                  </div>
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={workspace.settings.pomodoro.soundEnabled}
+                      onChange={(v) => {
+                        useFocusStore.setState({ sound: v })
+                        void patchSettings({ pomodoro: { soundEnabled: v } })
+                      }}
+                      label={t('setChime')}
+                      icon={<Bell className="size-4 text-accent" />}
+                    />
+                  </div>
+                </div>
+              </CardBody>
+            </Card>
+          </>
+        )}
+
+        {activeTab === 'scoring' &&
+          (() => {
+            const activeScoringPreset = SCORING_PRESETS.find((p) =>
+              isPresetActive(workspace.settings.scoring.weights, p.weights),
+            )
+            const totalWeights = Object.values(workspace.settings.scoring.weights).reduce(
+              (a, b) => a + b,
+              0,
+            )
+            return (
+              <Card>
+                <CardHeader
+                  title={t('setDailyScore')}
+                  description={t('setScoreDesc')}
+                  icon={<Award className="size-4 text-accent" />}
+                  actions={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        void patchSettings(
+                          { scoring: { weights: { ...DEFAULT_SCORING_WEIGHTS } } },
+                          t('toastWsUpdated'),
+                        )
+                      }
+                    >
+                      <RotateCcw className="size-3.5" />
+                      {t('setResetWeights')}
+                    </Button>
+                  }
+                />
+                <CardBody className="flex flex-col gap-4">
+                  {/* Weight Sum Status & Normalize Action */}
+                  <div
+                    className={cn(
+                      'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs',
+                      totalWeights === 100
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-500',
+                    )}
                   >
-                    <div className="flex items-center gap-2">
-                      <SlidersHorizontal className="size-3.5 text-accent" />
-                      <span>{t('setManualWeightsTitle')}</span>
-                      {!activeScoringPreset && (
-                        <span className="rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-semibold tabular-nums">
+                        {t('setScoreTotalExact', { total: totalWeights })}
+                      </span>
+                      {totalWeights !== 100 && (
+                        <span className="text-[11px]">{t('setScoreWeightWarning', { total: totalWeights })}</span>
+                      )}
+                    </div>
+                    {totalWeights !== 100 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const normalized = normalizeScoringWeights(workspace.settings.scoring.weights)
+                          void patchSettings(
+                            { scoring: { weights: normalized } },
+                            t('toastWeightsNormalized'),
+                          )
+                        }}
+                      >
+                        <Scale className="size-3.5" />
+                        {t('setNormalizeWeights')}
+                      </Button>
+                    )}
+                  </div>
+
+                  {/* Presets Grid */}
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-foreground">
+                        {t('setScorePresetsTitle')}
+                      </span>
+                      {activeScoringPreset ? (
+                        <span className="text-[11px] text-muted-foreground">
+                          {t('setActive')}:{' '}
+                          <strong className="text-foreground">{t(activeScoringPreset.titleKey)}</strong>
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
                           {t('setPresetCustom')}
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
-                      <span>{showAdvancedScoring ? t('setHideDetails') : t('setShowDetails')}</span>
-                      {showAdvancedScoring ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-                    </div>
-                  </button>
-                </div>
-
-                {/* Collapsible Sliders Content */}
-                {showAdvancedScoring && (
-                  <div className="flex flex-col gap-3 pt-1">
-                    <div className="flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                      <span>
-                        {t('setScoreTotal', {
-                          total: Object.values(workspace.settings.scoring.weights).reduce((a, b) => a + b, 0),
-                        })}
-                      </span>
-                      <span className="font-semibold text-foreground tabular-nums">
-                        {Object.values(workspace.settings.scoring.weights).reduce((a, b) => a + b, 0)}%
-                      </span>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {SCORING_COMPONENTS.map(({ key, labelKey, descKey }) => (
-                        <div
-                          key={key}
-                          className="flex flex-col justify-between rounded-lg border border-border/50 bg-card/60 p-3 shadow-2xs"
-                        >
-                          <Slider
-                            label={t(labelKey)}
-                            suffix="%"
-                            min={0}
-                            max={100}
-                            value={workspace.settings.scoring.weights[key]}
-                            onChange={(v) =>
-                              void patchSettings({
-                                scoring: {
-                                  weights: {
-                                    ...workspace.settings.scoring.weights,
-                                    [key]: v,
-                                  },
-                                },
-                              })
-                            }
-                          />
-                          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                            {t(descKey)}
-                          </p>
-                        </div>
-                      ))}
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      {SCORING_PRESETS.map((preset) => {
+                        const isSelected = activeScoringPreset?.id === preset.id
+                        const PresetIcon = preset.icon
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              void patchSettings(
+                                { scoring: { weights: { ...preset.weights } } },
+                                t('toastWsUpdated'),
+                              )
+                            }}
+                            className={cn(
+                              'group flex flex-col justify-between rounded-xl border p-3.5 text-start transition-all cursor-pointer',
+                              'hover:border-accent/60 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              isSelected
+                                ? 'border-accent bg-accent/10 shadow-xs ring-1 ring-accent/30'
+                                : 'border-border/60 bg-card/40',
+                            )}
+                          >
+                            <div className="flex w-full items-center justify-between mb-2">
+                              <div
+                                className={cn(
+                                  'flex size-7 items-center justify-center rounded-lg transition-colors',
+                                  isSelected
+                                    ? 'bg-accent text-accent-foreground'
+                                    : 'bg-muted text-muted-foreground group-hover:text-foreground',
+                                )}
+                              >
+                                <PresetIcon className="size-3.5" />
+                              </div>
+                              {isSelected ? (
+                                <span className="flex items-center gap-1 rounded-full bg-accent/20 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                                  <Check className="size-2.5" />
+                                  {t('setActive')}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div>
+                              <div className="text-xs font-semibold text-foreground">
+                                {t(preset.titleKey)}
+                              </div>
+                              <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                                {t(preset.descKey)}
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
-                )}
-              </CardBody>
-            </Card>
-          )
-        })()}
 
-        {/* -------------------------------------------------------- pomodoro -- */}
-        <Card>
-          <CardHeader
-            title={t('setFocusTimer')}
-            description={t('setFocusTimerDesc')}
-            icon={<Hourglass className="size-4 text-accent" />}
-          />
-          <CardBody className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Slider
-                label={t('setWork')}
-                suffix={t('unitMinutes')}
-                min={5}
-                max={90}
-                step={5}
-                value={workspace.settings.pomodoro.workMinutes}
-                onChange={(v) => void patchSettings({ pomodoro: { workMinutes: v } })}
-              />
-              <Slider
-                label={t('setShortBreak')}
-                suffix={t('unitMinutes')}
-                min={1}
-                max={30}
-                value={workspace.settings.pomodoro.shortBreakMinutes}
-                onChange={(v) => void patchSettings({ pomodoro: { shortBreakMinutes: v } })}
-              />
-              <Slider
-                label={t('setLongBreak')}
-                suffix={t('unitMinutes')}
-                min={5}
-                max={60}
-                step={5}
-                value={workspace.settings.pomodoro.longBreakMinutes}
-                onChange={(v) => void patchSettings({ pomodoro: { longBreakMinutes: v } })}
-              />
-              <Slider
-                label={t('setCycles')}
-                min={2}
-                max={8}
-                value={workspace.settings.pomodoro.cyclesBeforeLongBreak}
-                onChange={(v) => void patchSettings({ pomodoro: { cyclesBeforeLongBreak: v } })}
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={workspace.settings.pomodoro.autoStartBreaks}
-                  onChange={(v) => void patchSettings({ pomodoro: { autoStartBreaks: v } })}
-                  label={t('setAutoBreaks')}
-                  icon={<Coffee className="size-4 text-accent" />}
-                />
-              </div>
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={workspace.settings.pomodoro.autoStartNextWork}
-                  onChange={(v) => void patchSettings({ pomodoro: { autoStartNextWork: v } })}
-                  label={t('setAutoNext')}
-                  icon={<Zap className="size-4 text-accent" />}
-                />
-              </div>
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={workspace.settings.pomodoro.soundEnabled}
-                  onChange={(v) => void patchSettings({ pomodoro: { soundEnabled: v } })}
-                  label={t('setChime')}
-                  icon={<Bell className="size-4 text-accent" />}
-                />
-              </div>
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* ------------------------------------------------------ appearance & perf -- */}
-        <Card>
-          <CardHeader
-            title={t('setAppearance')}
-            description={t('setAppearanceDesc')}
-            icon={<Palette className="size-4" />}
-          />
-          <CardBody className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-6">
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('setTheme')}</p>
-                <SegmentedControl
-                  value={appearance.theme}
-                  size="md"
-                  options={[
-                    {
-                      value: 'system',
-                      label: (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Laptop className="size-3.5" />
-                          {t('setSystem')}
-                        </span>
-                      ),
-                    },
-                    {
-                      value: 'light',
-                      label: (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Sun className="size-3.5" />
-                          {t('setLight')}
-                        </span>
-                      ),
-                    },
-                    {
-                      value: 'dark',
-                      label: (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Moon className="size-3.5" />
-                          {t('setDark')}
-                        </span>
-                      ),
-                    },
-                  ]}
-                  onChange={appearance.setTheme}
-                />
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('setDensity')}</p>
-                <SegmentedControl
-                  value={appearance.density}
-                  size="md"
-                  options={[
-                    {
-                      value: 'compact',
-                      label: (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Minimize2 className="size-3.5" />
-                          {t('setCompact')}
-                        </span>
-                      ),
-                    },
-                    {
-                      value: 'comfortable',
-                      label: (
-                        <span className="inline-flex items-center gap-1.5">
-                          <LayoutGrid className="size-3.5" />
-                          {t('setComfortable')}
-                        </span>
-                      ),
-                    },
-                    {
-                      value: 'spacious',
-                      label: (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Maximize2 className="size-3.5" />
-                          {t('setSpacious')}
-                        </span>
-                      ),
-                    },
-                  ]}
-                  onChange={appearance.setDensity}
-                />
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t('setAccent')}</p>
-                <div className="flex gap-1.5">
-                  {ACCENT_COLORS.map((a) => (
+                  {/* Collapsible Accordion Toggle */}
+                  <div className="border-t border-border/40 pt-1">
                     <button
-                      key={a.key}
                       type="button"
-                      title={a.label}
-                      aria-label={`Accent ${a.label}`}
-                      aria-pressed={appearance.accent === a.key}
-                      onClick={() => appearance.setAccent(a.key)}
-                      className="flex size-7 items-center justify-center rounded-full border-2 transition-transform hover:scale-110"
-                      style={{
-                        backgroundColor: `hsl(${a.hue})`,
-                        borderColor:
-                          appearance.accent === a.key ? 'var(--color-foreground)' : 'transparent',
-                      }}
+                      onClick={() => setShowAdvancedScoring((prev) => !prev)}
+                      className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3.5 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50 cursor-pointer"
                     >
-                      {appearance.accent === a.key ? <Check className="size-3.5 text-white stroke-[2.5]" /> : null}
+                      <div className="flex items-center gap-2">
+                        <SlidersHorizontal className="size-3.5 text-accent" />
+                        <span>{t('setManualWeightsTitle')}</span>
+                        {!activeScoringPreset && (
+                          <span className="rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                            {t('setPresetCustom')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
+                        <span>{showAdvancedScoring ? t('setHideDetails') : t('setShowDetails')}</span>
+                        {showAdvancedScoring ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                      </div>
                     </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Performance and Motion Options */}
-            <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/40">
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={appearance.reducedMotion}
-                  onChange={appearance.setReducedMotion}
-                  label={t('setReducedMotion')}
-                  description={t('setReducedMotionDesc')}
-                  icon={<Zap className="size-4 text-accent" />}
-                />
-              </div>
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={appearance.highPerformance}
-                  onChange={appearance.setHighPerformance}
-                  label={t('setHighPerfMode')}
-                  description={t('setHighPerfModeDesc')}
-                  icon={<ShieldCheck className="size-4 text-accent" />}
-                />
-              </div>
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* -------------------------------------------------------- language -- */}
-        <Card>
-          <CardHeader
-            title={t('setLanguage')}
-            description={t('setLanguageDesc')}
-            icon={<Languages className="size-4" />}
-          />
-          <CardBody>
-            <SegmentedControl
-              value={language}
-              size="md"
-              options={LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
-              onChange={setLanguage}
-            />
-          </CardBody>
-        </Card>
-
-        {/* ------------------------------ database health & optimization -- */}
-        <Card className="border-accent/30 shadow-xs">
-          <CardHeader
-            title={t('setDbHealth')}
-            description={t('setDbHealthDesc')}
-            icon={<Sparkles className="size-4 text-accent" />}
-            actions={
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={diagLoading}
-                  onClick={() => void runDiagnostics()}
-                >
-                  <RotateCcw className={`size-3.5 ${diagLoading ? 'animate-spin' : ''}`} />
-                  {t('setScanDb')}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={optimizing}
-                  onClick={() => void handleOptimize()}
-                >
-                  <Sparkles className="size-3.5" />
-                  {optimizing ? t('setOptimizing') : t('setOptimizeDb')}
-                </Button>
-              </div>
-            }
-          />
-          <CardBody className="flex flex-col gap-4">
-            {/* Health Score Overview */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-border/60 bg-muted/30 p-4">
-              <div className="flex items-center gap-3.5">
-                <div
-                  className={`flex size-13 shrink-0 items-center justify-center rounded-2xl font-bold text-lg tabular-nums border ${
-                    diagnostics && diagnostics.healthScore >= 90
-                      ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-500'
-                      : diagnostics && diagnostics.healthScore >= 75
-                        ? 'border-amber-500/30 bg-amber-500/15 text-amber-500'
-                        : 'border-rose-500/30 bg-rose-500/15 text-rose-500'
-                  }`}
-                >
-                  {diagnostics ? `${diagnostics.healthScore}%` : '—'}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-semibold text-foreground text-sm">{t('setHealthScore')}</h4>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                        diagnostics && diagnostics.healthScore >= 90
-                          ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
-                          : diagnostics && diagnostics.healthScore >= 75
-                            ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
-                            : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
-                      }`}
-                    >
-                      {diagnostics && diagnostics.healthScore >= 90
-                        ? t('setHealthOptimal')
-                        : diagnostics && diagnostics.healthScore >= 75
-                          ? t('setHealthGood')
-                          : t('setHealthNeedsAttention')}
-                    </span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {totalAnomalies === 0
-                      ? t('setNoAnomalies')
-                      : t('setAnomaliesDetected', { count: totalAnomalies })}
-                  </p>
-                </div>
-              </div>
 
-              {/* Quick Anomaly Badges */}
-              <div className="flex flex-wrap gap-1.5 sm:justify-end">
-                {diagnostics && diagnostics.anomalies.orphanedBlobsCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-2xs font-medium text-amber-500 border border-amber-500/20">
-                    <span>{diagnostics.anomalies.orphanedBlobsCount}</span>
-                    <span>{t('setOrphanBlobs')}</span>
-                  </span>
-                ) : null}
-                {diagnostics &&
-                diagnostics.anomalies.danglingParentTasksCount + diagnostics.anomalies.brokenDependenciesCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-1 text-2xs font-medium text-rose-500 border border-rose-500/20">
-                    <span>
-                      {diagnostics.anomalies.danglingParentTasksCount + diagnostics.anomalies.brokenDependenciesCount}
-                    </span>
-                    <span>{t('setBrokenRefs')}</span>
-                  </span>
-                ) : null}
-                {diagnostics && diagnostics.anomalies.desyncedDurationsCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-2xs font-medium text-amber-500 border border-amber-500/20">
-                    <span>{diagnostics.anomalies.desyncedDurationsCount}</span>
-                    <span>{t('setDesyncedDurations')}</span>
-                  </span>
-                ) : null}
-                {totalAnomalies === 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-500 border border-emerald-500/20">
-                    <CheckCircle2 className="size-3.5" />
-                    <span>100% OK</span>
-                  </span>
-                )}
-              </div>
-            </div>
+                  {/* Collapsible Sliders Content */}
+                  {showAdvancedScoring && (
+                    <div className="flex flex-col gap-3 pt-1">
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {SCORING_COMPONENTS.map(({ key, labelKey, descKey }) => (
+                          <div
+                            key={key}
+                            className="flex flex-col justify-between rounded-lg border border-border/50 bg-card/60 p-3 shadow-2xs"
+                          >
+                            <Slider
+                              label={t(labelKey)}
+                              suffix="%"
+                              min={0}
+                              max={100}
+                              value={workspace.settings.scoring.weights[key]}
+                              onChange={(v) =>
+                                void patchSettings({
+                                  scoring: {
+                                    weights: {
+                                      ...workspace.settings.scoring.weights,
+                                      [key]: v,
+                                    },
+                                  },
+                                })
+                              }
+                            />
+                            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                              {t(descKey)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+            )
+          })()}
 
-            {/* Storage Breakdown Multi-segment bar */}
-            <div>
-              <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-                <span className="font-medium text-foreground">{t('setStorageBreakdown')}</span>
-                <span>{storage ? formatBytes(storage.usage) : '—'}</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/60 flex gap-0.5">
-                <div
-                  style={{ width: `${tasksPct}%` }}
-                  className="bg-indigo-500 h-full transition-all rounded-s-full"
-                  title={`${t('setTasksAndProjects')}: ${diagnostics?.breakdown.tasksCount ?? 0}`}
-                />
-                <div
-                  style={{ width: `${filesPct}%` }}
-                  className="bg-emerald-500 h-full transition-all"
-                  title={`${t('setFilesAndBlobs')}: ${diagnostics?.breakdown.attachmentsCount ?? 0}`}
-                />
-                <div
-                  style={{ width: `${timePct}%` }}
-                  className="bg-amber-500 h-full transition-all"
-                  title={`${t('setTimeAndHabits')}: ${diagnostics?.breakdown.timeEntriesCount ?? 0}`}
-                />
-                <div
-                  style={{ width: `${actPct}%` }}
-                  className="bg-sky-500 h-full transition-all rounded-e-full"
-                  title={`${t('setActivityLogs')}: ${diagnostics?.breakdown.activityLogsCount ?? 0}`}
-                />
-              </div>
-
-              {/* Legend Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-3 text-xs">
-                <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
-                  <span className="size-2 rounded-full bg-indigo-500 shrink-0" />
-                  <div className="truncate">
-                    <p className="text-2xs text-muted-foreground truncate">{t('setTasksAndProjects')}</p>
-                    <p className="font-semibold text-foreground tabular-nums">
-                      {(diagnostics?.breakdown.tasksCount ?? 0) + (diagnostics?.breakdown.projectsCount ?? 0)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
-                  <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
-                  <div className="truncate">
-                    <p className="text-2xs text-muted-foreground truncate">{t('setFilesAndBlobs')}</p>
-                    <p className="font-semibold text-foreground tabular-nums">
-                      {diagnostics?.breakdown.attachmentsCount ?? 0} (
-                      {diagnostics ? formatBytes(diagnostics.breakdown.blobsTotalBytes) : '0'})
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
-                  <span className="size-2 rounded-full bg-amber-500 shrink-0" />
-                  <div className="truncate">
-                    <p className="text-2xs text-muted-foreground truncate">{t('setTimeAndHabits')}</p>
-                    <p className="font-semibold text-foreground tabular-nums">
-                      {(diagnostics?.breakdown.timeEntriesCount ?? 0) + (diagnostics?.breakdown.habitsCount ?? 0)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
-                  <span className="size-2 rounded-full bg-sky-500 shrink-0" />
-                  <div className="truncate">
-                    <p className="text-2xs text-muted-foreground truncate">{t('setActivityLogs')}</p>
-                    <p className="font-semibold text-foreground tabular-nums">
-                      {diagnostics?.breakdown.activityLogsCount ?? 0}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* ------------------------- performance & retention policy -- */}
-        <Card>
-          <CardHeader
-            title={t('setRetentionAndPerformance')}
-            description={t('setRetentionDesc')}
-            icon={<Clock className="size-4" />}
-          />
-          <CardBody className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-foreground">{t('setActivityRetention')}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={pruningLogs || activityRetentionDays <= 0}
-                  onClick={() => void handlePruneLogs()}
-                >
-                  <Trash2 className="size-3" />
-                  {t('setPruneActivityNow')}
-                </Button>
-              </div>
-              <p className="text-2xs text-muted-foreground">{t('setActivityRetentionDesc')}</p>
-              <SegmentedControl
-                value={String(activityRetentionDays)}
-                size="sm"
-                options={[
-                  { value: '30', label: t('setKeep30Days') },
-                  { value: '90', label: t('setKeep90Days') },
-                  { value: '0', label: t('setKeepAll') },
-                ]}
-                onChange={(v) => void patchSettings({ activityRetentionDays: Number(v) })}
-              />
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* ------------------------------------------------------------ data -- */}
-        <Card>
-          <CardHeader
-            title={t('setData')}
-            description={t('setDataDesc')}
-            icon={<Database className="size-4" />}
-          />
-          <CardBody className="flex flex-col gap-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <StatTile
-                label={t('setStorageUsed')}
-                value={storage ? formatBytes(storage.usage) : '—'}
-                hint={
-                  storage
-                    ? t('setOfQuota', { q: formatBytes(storage.quota) })
-                    : t('setEstUnavailable')
-                }
-                icon={<HardDrive className="size-4" />}
-              />
-              <StatTile
-                label={t('setSchemaVersion')}
-                value={`v${SCHEMA_VERSION}`}
-                hint={t('setLocalDb')}
+        {activeTab === 'data' && (
+          <>
+            {/* ------------------------------------------------------------ data & backup -- */}
+            <Card>
+              <CardHeader
+                title={t('setData')}
+                description={t('setDataDesc')}
                 icon={<Database className="size-4" />}
               />
-              <StatTile
-                label={t('setLastExport')}
-                value={lastExportName ? t('setDone') : '—'}
-                hint={lastExportName ?? t('setNoExportYet')}
-                icon={<Download className="size-4" />}
-              />
-            </div>
-
-            {/* Local Snapshot / Restore Point */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-              <div className="flex items-center gap-3">
-                <Clock className="size-4 text-accent shrink-0" />
-                <div>
-                  <p className="text-xs font-medium text-foreground">{t('setLocalSnapshot')}</p>
-                  <p className="text-2xs text-muted-foreground">
-                    {snapshots.length > 0
-                      ? `${t('setSnapshotsCount', { count: snapshots.length })} (${formatBytes(snapshots.reduce((acc, s) => acc + s.sizeBytes, 0))})`
-                      : t('setNoSnapshot')}
-                  </p>
+              <CardBody className="flex flex-col gap-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <StatTile
+                    label={t('setStorageUsed')}
+                    value={storage ? formatBytes(storage.usage) : '—'}
+                    hint={
+                      storage
+                        ? t('setOfQuota', { q: formatBytes(storage.quota) })
+                        : t('setEstUnavailable')
+                    }
+                    icon={<HardDrive className="size-4" />}
+                  />
+                  <StatTile
+                    label={t('setSchemaVersion')}
+                    value={`v${SCHEMA_VERSION}`}
+                    hint={t('setLocalDb')}
+                    icon={<Database className="size-4" />}
+                  />
+                  <StatTile
+                    label={t('setLastExport')}
+                    value={lastExportName ? t('setDone') : '—'}
+                    hint={lastExportName ?? t('setNoExportYet')}
+                    icon={<Download className="size-4" />}
+                  />
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => void handleCreateSnapshot()} disabled={busy}>
-                  <Save className="size-3.5" />
-                  {t('setCreateSnapshot')}
-                </Button>
-                {snapshots.length > 0 && (
-                  <>
+
+                {/* Local Snapshot / Restore Point */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                  <div className="flex items-center gap-3">
+                    <Clock className="size-4 text-accent shrink-0" />
+                    <div>
+                      <p className="text-xs font-medium text-foreground">{t('setLocalSnapshot')}</p>
+                      <p className="text-2xs text-muted-foreground">
+                        {snapshots.length > 0
+                          ? `${t('setSnapshotsCount', { count: snapshots.length })} (${formatBytes(snapshots.reduce((acc, s) => acc + s.sizeBytes, 0))})`
+                          : t('setNoSnapshot')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => void handleCreateSnapshot()} disabled={busy}>
+                      <Save className="size-3.5" />
+                      {t('setCreateSnapshot')}
+                    </Button>
+                    {snapshots.length > 0 && (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setSnapshotsModalOpen(true)}
+                        >
+                          <History className="size-3.5" />
+                          {t('setViewSnapshots')}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => setClearAllSnapshotsOpen(true)}
+                          disabled={busy}
+                        >
+                          <Trash2 className="size-3.5" />
+                          {t('setClearAllSnapshots')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-3">
+                  <Button variant="primary" onClick={() => void doExport()} disabled={busy}>
+                    <Download className="size-4" />
+                    {t('setExportWs')}
+                  </Button>
+                  <Button variant="secondary" onClick={() => void doImport()} disabled={busy}>
+                    <Upload className="size-4" />
+                    {t('setImportFile')}
+                  </Button>
+                  {capabilities.directoryPicker ? (
                     <Button
                       variant="secondary"
-                      size="sm"
-                      onClick={() => setSnapshotsModalOpen(true)}
-                    >
-                      <History className="size-3.5" />
-                      {t('setViewSnapshots')}
-                    </Button>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => setClearAllSnapshotsOpen(true)}
-                      disabled={busy}
-                    >
-                      <Trash2 className="size-3.5" />
-                      {t('setClearAllSnapshots')}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-end gap-3">
-              <Button variant="primary" onClick={() => void doExport()} disabled={busy}>
-                <Download className="size-4" />
-                {t('setExportWs')}
-              </Button>
-              <Button variant="secondary" onClick={() => void doImport()} disabled={busy}>
-                <Upload className="size-4" />
-                {t('setImportFile')}
-              </Button>
-              {capabilities.directoryPicker ? (
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    const result = await linkFolder(workspace.id)
-                    if (result.ok) {
-                      await refreshFolderState(workspace.id)
-                      toast.success(t('toastLinkedFolder', { name: result.value.name }))
-                    } else {
-                      toast.error(result.error)
-                    }
-                  }}
-                >
-                  <FolderOpen className="size-4" />
-                  {linkedFolderName ? t('setChangeFolder') : t('setLinkFolder')}
-                </Button>
-              ) : (
-                <p className="text-xs text-muted-foreground">{t('setNoFolderLink')}</p>
-              )}
-            </div>
-
-            {capabilities.directoryPicker && (
-              <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={autoBackupEnabled}
-                  disabled={!linkedFolderName}
-                  onChange={(v) => setAutoBackupEnabled(workspace.id, v)}
-                  label={t('setAutoBackupTitle')}
-                  description={t('setAutoBackupDesc')}
-                  icon={<HardDrive className="size-4 text-accent" />}
-                />
-                <p className="text-2xs text-muted-foreground">{t('setAutoBackupCloudTip')}</p>
-
-                {linkedFolderName && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-foreground">
-                        {t('setLinkedFolderLabel', { name: linkedFolderName })}
-                      </span>
-                      {folderPermission === 'granted' ? (
-                        <span className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-500">
-                          {t('setAccessGranted')}
-                        </span>
-                      ) : folderPermission === 'prompt' || folderPermission === 'denied' ? (
-                        <span className="rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-500">
-                          {t('setAccessSuspended')}
-                        </span>
-                      ) : null}
-                      <span className="text-2xs text-muted-foreground">
-                        {lastBackupAt
-                          ? t('setLastAutoBackup', { time: new Date(lastBackupAt).toLocaleString() })
-                          : t('setNoAutoBackupYet')}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(folderPermission === 'prompt' || folderPermission === 'denied') && (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={async () => {
-                            const ok = await renewPermission(workspace.id)
-                            if (ok) toast.success(t('toastAccessRenewed'))
-                            else toast.error(useAutoBackupStore.getState().lastError ?? t('setAccessSuspended'))
-                          }}
-                        >
-                          <RotateCcw className="size-3.5" />
-                          {t('setRenewAccess')}
-                        </Button>
-                      )}
-                      {folderPermission === 'granted' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isBackingUp}
-                          onClick={async () => {
-                            const res = await runAutoBackup(workspace.id, { force: true })
-                            if (res.status === 'written') toast.success(t('toastBackupWritten'))
-                            else if (res.status === 'unchanged') toast.info(t('toastBackupUnchanged'))
-                            else if (res.status === 'error') toast.error(res.error)
-                          }}
-                        >
-                          <Save className="size-3.5" />
-                          {t('setBackupNow')}
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={async () => {
-                          setAutoBackupEnabled(workspace.id, false)
-                          await unlinkFolder(workspace.id)
+                      onClick={async () => {
+                        const result = await linkFolder(workspace.id)
+                        if (result.ok) {
                           await refreshFolderState(workspace.id)
-                          toast.info(t('toastFolderUnlinked'))
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                        {t('setUnlinkFolder')}
-                      </Button>
-                    </div>
+                          toast.success(t('toastLinkedFolder', { name: result.value.name }))
+                        } else {
+                          toast.error(result.error)
+                        }
+                      }}
+                    >
+                      <FolderOpen className="size-4" />
+                      {linkedFolderName ? t('setChangeFolder') : t('setLinkFolder')}
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{t('setNoFolderLink')}</p>
+                  )}
+                </div>
+
+                {capabilities.directoryPicker && (
+                  <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={autoBackupEnabled}
+                      disabled={!linkedFolderName}
+                      onChange={(v) => setAutoBackupEnabled(workspace.id, v)}
+                      label={t('setAutoBackupTitle')}
+                      description={t('setAutoBackupDesc')}
+                      icon={<HardDrive className="size-4 text-accent" />}
+                    />
+                    <p className="text-2xs text-muted-foreground">{t('setAutoBackupCloudTip')}</p>
+
+                    {linkedFolderName && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-foreground">
+                            {t('setLinkedFolderLabel', { name: linkedFolderName })}
+                          </span>
+                          {folderPermission === 'granted' ? (
+                            <span className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-500">
+                              {t('setAccessGranted')}
+                            </span>
+                          ) : folderPermission === 'prompt' || folderPermission === 'denied' ? (
+                            <span className="rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-500">
+                              {t('setAccessSuspended')}
+                            </span>
+                          ) : null}
+                          <span className="text-2xs text-muted-foreground">
+                            {lastBackupAt
+                              ? t('setLastAutoBackup', { time: new Date(lastBackupAt).toLocaleString() })
+                              : t('setNoAutoBackupYet')}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(folderPermission === 'prompt' || folderPermission === 'denied') && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={async () => {
+                                const ok = await renewPermission(workspace.id)
+                                if (ok) toast.success(t('toastAccessRenewed'))
+                                else toast.error(useAutoBackupStore.getState().lastError ?? t('setAccessSuspended'))
+                              }}
+                            >
+                              <RotateCcw className="size-3.5" />
+                              {t('setRenewAccess')}
+                            </Button>
+                          )}
+                          {folderPermission === 'granted' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={isBackingUp}
+                              onClick={async () => {
+                                const res = await runAutoBackup(workspace.id, { force: true })
+                                if (res.status === 'written') toast.success(t('toastBackupWritten'))
+                                else if (res.status === 'unchanged') toast.info(t('toastBackupUnchanged'))
+                                else if (res.status === 'error') toast.error(res.error)
+                              }}
+                            >
+                              <Save className="size-3.5" />
+                              {t('setBackupNow')}
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={async () => {
+                              setAutoBackupEnabled(workspace.id, false)
+                              await unlinkFolder(workspace.id)
+                              await refreshFolderState(workspace.id)
+                              toast.info(t('toastFolderUnlinked'))
+                            }}
+                          >
+                            <Trash2 className="size-3.5" />
+                            {t('setUnlinkFolder')}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {autoBackupError && (
+                      <p className="text-2xs text-rose-500">{autoBackupError}</p>
+                    )}
                   </div>
                 )}
 
-                {autoBackupError && (
-                  <p className="text-2xs text-rose-500">{autoBackupError}</p>
-                )}
-              </div>
-            )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={exportOptions.includeAttachments}
+                      onChange={(v) => setExportOptions((o) => ({ ...o, includeAttachments: v }))}
+                      label={t('setIncludeAttachments')}
+                      description={t('setAttachDesc')}
+                      icon={<Paperclip className="size-4 text-accent" />}
+                    />
+                  </div>
+                  <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                    <Toggle
+                      checked={exportOptions.includeActivity}
+                      onChange={(v) => setExportOptions((o) => ({ ...o, includeActivity: v }))}
+                      label={t('setIncludeActivity')}
+                      icon={<History className="size-4 text-accent" />}
+                    />
+                  </div>
+                </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={exportOptions.includeAttachments}
-                  onChange={(v) => setExportOptions((o) => ({ ...o, includeAttachments: v }))}
-                  label={t('setIncludeAttachments')}
-                  description={t('setAttachDesc')}
-                  icon={<Paperclip className="size-4 text-accent" />}
-                />
-              </div>
-              <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                <Toggle
-                  checked={exportOptions.includeActivity}
-                  onChange={(v) => setExportOptions((o) => ({ ...o, includeActivity: v }))}
-                  label={t('setIncludeActivity')}
-                  icon={<History className="size-4 text-accent" />}
-                />
-              </div>
-            </div>
-          </CardBody>
-        </Card>
+                {/* Create Sample Workspace */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                  <div className="flex items-center gap-3">
+                    <Sparkles className="size-4 text-accent shrink-0" />
+                    <div>
+                      <p className="text-xs font-medium text-foreground">{t('setSampleWsTitle')}</p>
+                      <p className="text-2xs text-muted-foreground">{t('setSampleWsDesc')}</p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={creatingDemo}
+                    onClick={() => void handleCreateSampleWorkspace()}
+                  >
+                    <Sparkles className="size-3.5" />
+                    {t('setCreateSampleWs')}
+                  </Button>
+                </div>
+              </CardBody>
+            </Card>
 
-        {/* ------------------------------------------------------ danger zone -- */}
-        <Card className="border-rose-500/30">
-          <CardHeader
-            title={t('setDangerZone')}
-            description={t('setDangerDesc')}
-            icon={<Trash2 className="size-4 text-rose-400" />}
-          />
-          <CardBody className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setResetSettingsOpen(true)}>
-              <RotateCcw className="size-4" />
-              {t('setResetSettings')}
-            </Button>
-            <Button variant="outline" onClick={() => setResetAchievementsOpen(true)}>
-              <Award className="size-4 text-amber-500" />
-              {t('setResetAchievements')}
-            </Button>
-            <Button variant="outline" onClick={() => setClearOpen(true)}>
-              <Trash2 className="size-4" />
-              {t('setClearContent')}
-            </Button>
-            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-              <Trash2 className="size-4" />
-              {t('setDeleteWorkspace')}
-            </Button>
-          </CardBody>
-        </Card>
+            {/* ------------------------------ database health & maintenance -- */}
+            <Card className="border-accent/30 shadow-xs">
+              <CardHeader
+                title={t('setDbHealth')}
+                description={t('setDbHealthDesc')}
+                icon={<Sparkles className="size-4 text-accent" />}
+                actions={
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={diagLoading}
+                      onClick={() => void runDiagnostics()}
+                    >
+                      <RotateCcw className={`size-3.5 ${diagLoading ? 'animate-spin' : ''}`} />
+                      {t('setScanDb')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={optimizing}
+                      onClick={() => void handleOptimize()}
+                    >
+                      <Sparkles className="size-3.5" />
+                      {optimizing ? t('setOptimizing') : t('setOptimizeDb')}
+                    </Button>
+                  </div>
+                }
+              />
+              <CardBody className="flex flex-col gap-4">
+                {/* Health Score Overview */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-border/60 bg-muted/30 p-4">
+                  <div className="flex items-center gap-3.5">
+                    <div
+                      className={`flex size-13 shrink-0 items-center justify-center rounded-2xl font-bold text-lg tabular-nums border ${
+                        diagnostics && diagnostics.healthScore >= 90
+                          ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-500'
+                          : diagnostics && diagnostics.healthScore >= 75
+                            ? 'border-amber-500/30 bg-amber-500/15 text-amber-500'
+                            : 'border-rose-500/30 bg-rose-500/15 text-rose-500'
+                      }`}
+                    >
+                      {diagnostics ? `${diagnostics.healthScore}%` : '—'}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-semibold text-foreground text-sm">{t('setHealthScore')}</h4>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                            diagnostics && diagnostics.healthScore >= 90
+                              ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                              : diagnostics && diagnostics.healthScore >= 75
+                                ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                                : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                          }`}
+                        >
+                          {diagnostics && diagnostics.healthScore >= 90
+                            ? t('setHealthOptimal')
+                            : diagnostics && diagnostics.healthScore >= 75
+                              ? t('setHealthGood')
+                              : t('setHealthNeedsAttention')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {totalAnomalies === 0
+                          ? t('setNoAnomalies')
+                          : t('setAnomaliesDetected', { count: totalAnomalies })}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Quick Anomaly Badges */}
+                  <div className="flex flex-wrap gap-1.5 sm:justify-end">
+                    {diagnostics && diagnostics.anomalies.orphanedBlobsCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-2xs font-medium text-amber-500 border border-amber-500/20">
+                        <span>{diagnostics.anomalies.orphanedBlobsCount}</span>
+                        <span>{t('setOrphanBlobs')}</span>
+                      </span>
+                    ) : null}
+                    {diagnostics &&
+                    diagnostics.anomalies.danglingParentTasksCount + diagnostics.anomalies.brokenDependenciesCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-1 text-2xs font-medium text-rose-500 border border-rose-500/20">
+                        <span>
+                          {diagnostics.anomalies.danglingParentTasksCount + diagnostics.anomalies.brokenDependenciesCount}
+                        </span>
+                        <span>{t('setBrokenRefs')}</span>
+                      </span>
+                    ) : null}
+                    {diagnostics && diagnostics.anomalies.desyncedDurationsCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-2xs font-medium text-amber-500 border border-amber-500/20">
+                        <span>{diagnostics.anomalies.desyncedDurationsCount}</span>
+                        <span>{t('setDesyncedDurations')}</span>
+                      </span>
+                    ) : null}
+                    {totalAnomalies === 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-500 border border-emerald-500/20">
+                        <CheckCircle2 className="size-3.5" />
+                        <span>100% OK</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Storage Breakdown Multi-segment bar */}
+                <div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
+                    <span className="font-medium text-foreground">{t('setStorageBreakdown')}</span>
+                    <span>{storage ? formatBytes(storage.usage) : '—'}</span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/60 flex gap-0.5">
+                    <div
+                      style={{ width: `${tasksPct}%` }}
+                      className="bg-indigo-500 h-full transition-all rounded-s-full"
+                      title={`${t('setTasksAndProjects')}: ${diagnostics?.breakdown.tasksCount ?? 0}`}
+                    />
+                    <div
+                      style={{ width: `${filesPct}%` }}
+                      className="bg-emerald-500 h-full transition-all"
+                      title={`${t('setFilesAndBlobs')}: ${diagnostics?.breakdown.attachmentsCount ?? 0}`}
+                    />
+                    <div
+                      style={{ width: `${timePct}%` }}
+                      className="bg-amber-500 h-full transition-all"
+                      title={`${t('setTimeAndHabits')}: ${diagnostics?.breakdown.timeEntriesCount ?? 0}`}
+                    />
+                    <div
+                      style={{ width: `${actPct}%` }}
+                      className="bg-sky-500 h-full transition-all rounded-e-full"
+                      title={`${t('setActivityLogs')}: ${diagnostics?.breakdown.activityLogsCount ?? 0}`}
+                    />
+                  </div>
+
+                  {/* Legend Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-3 text-xs">
+                    <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
+                      <span className="size-2 rounded-full bg-indigo-500 shrink-0" />
+                      <div className="truncate">
+                        <p className="text-2xs text-muted-foreground truncate">{t('setTasksAndProjects')}</p>
+                        <p className="font-semibold text-foreground tabular-nums">
+                          {(diagnostics?.breakdown.tasksCount ?? 0) + (diagnostics?.breakdown.projectsCount ?? 0)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
+                      <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                      <div className="truncate">
+                        <p className="text-2xs text-muted-foreground truncate">{t('setFilesAndBlobs')}</p>
+                        <p className="font-semibold text-foreground tabular-nums">
+                          {diagnostics?.breakdown.attachmentsCount ?? 0} (
+                          {diagnostics ? formatBytes(diagnostics.breakdown.blobsTotalBytes) : '0'})
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
+                      <span className="size-2 rounded-full bg-amber-500 shrink-0" />
+                      <div className="truncate">
+                        <p className="text-2xs text-muted-foreground truncate">{t('setTimeAndHabits')}</p>
+                        <p className="font-semibold text-foreground tabular-nums">
+                          {(diagnostics?.breakdown.timeEntriesCount ?? 0) + (diagnostics?.breakdown.habitsCount ?? 0)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5">
+                      <span className="size-2 rounded-full bg-sky-500 shrink-0" />
+                      <div className="truncate">
+                        <p className="text-2xs text-muted-foreground truncate">{t('setActivityLogs')}</p>
+                        <p className="font-semibold text-foreground tabular-nums">
+                          {diagnostics?.breakdown.activityLogsCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Activity Log Retention merged inside Maintenance */}
+                <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-foreground">{t('setActivityRetention')}</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={pruningLogs || activityRetentionDays <= 0}
+                      onClick={() => void handlePruneLogs()}
+                    >
+                      <Trash2 className="size-3" />
+                      {t('setPruneActivityNow')}
+                    </Button>
+                  </div>
+                  <p className="text-2xs text-muted-foreground">{t('setActivityRetentionDesc')}</p>
+                  <SegmentedControl
+                    value={String(activityRetentionDays)}
+                    size="sm"
+                    options={[
+                      { value: '30', label: t('setKeep30Days') },
+                      { value: '90', label: t('setKeep90Days') },
+                      { value: '0', label: t('setKeepAll') },
+                    ]}
+                    onChange={(v) => void patchSettings({ activityRetentionDays: Number(v) })}
+                  />
+                </div>
+              </CardBody>
+            </Card>
+
+            {/* ------------------------------------------------------ danger zone -- */}
+            <Card className="border-rose-500/30">
+              <CardHeader
+                title={t('setDangerZone')}
+                description={t('setDangerDesc')}
+                icon={<Trash2 className="size-4 text-rose-400" />}
+              />
+              <CardBody className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setResetSettingsOpen(true)}>
+                  <RotateCcw className="size-4" />
+                  {t('setResetSettings')}
+                </Button>
+                <Button variant="outline" onClick={() => setResetAchievementsOpen(true)}>
+                  <Award className="size-4 text-amber-500" />
+                  {t('setResetAchievements')}
+                </Button>
+                <Button variant="outline" onClick={() => setClearOpen(true)}>
+                  <Trash2 className="size-4" />
+                  {t('setClearContent')}
+                </Button>
+                <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                  <Trash2 className="size-4" />
+                  {t('setDeleteWorkspace')}
+                </Button>
+              </CardBody>
+            </Card>
+          </>
+        )}
       </div>
 
       {/* Snapshots Management Modal */}

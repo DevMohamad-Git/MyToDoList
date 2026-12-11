@@ -10,7 +10,7 @@ import { ACCENT_COLORS, defaultWorkspaceSettings, type AccentKey } from '@/confi
 import { useI18n, type Language } from '@/i18n'
 import { logActivity } from '@/storage/activityRepo'
 import { computeRangeStats, loadSnapshot } from '@/services/analytics'
-import { useAppearance, type Density, type ThemeMode } from '@/stores/appearance'
+import { useAppearance, type ThemeMode } from '@/stores/appearance'
 import type {
   ActivityRecord,
   Attachment,
@@ -62,7 +62,6 @@ export interface ExportPreferences {
   appearance?: {
     theme: ThemeMode
     accent: AccentKey
-    density: Density
     reducedMotion: boolean
     highPerformance: boolean
     fontSize: number
@@ -184,7 +183,6 @@ function collectAppPreferences(): ExportPreferences {
     appearance: {
       theme: appearance.theme,
       accent: appearance.accent,
-      density: appearance.density,
       reducedMotion: appearance.reducedMotion,
       highPerformance: appearance.highPerformance,
       fontSize: appearance.fontSize,
@@ -448,10 +446,6 @@ export function validateBundle(raw: unknown): ValidationResult {
       preferences.appearance = {
         theme: a.theme === 'light' || a.theme === 'dark' || a.theme === 'system' ? a.theme : 'system',
         accent: typeof a.accent === 'string' && validAccents.has(a.accent) ? (a.accent as AccentKey) : 'indigo',
-        density:
-          a.density === 'compact' || a.density === 'comfortable' || a.density === 'spacious'
-            ? a.density
-            : 'comfortable',
         reducedMotion: Boolean(a.reducedMotion),
         highPerformance: Boolean(a.highPerformance),
         fontSize: typeof a.fontSize === 'number' && Number.isFinite(a.fontSize) ? a.fontSize : 16,
@@ -937,7 +931,6 @@ export async function importBundle(
       const appStore = useAppearance.getState()
       appStore.setTheme(prefs.appearance.theme)
       appStore.setAccent(prefs.appearance.accent)
-      appStore.setDensity(prefs.appearance.density)
       appStore.setReducedMotion(prefs.appearance.reducedMotion)
       appStore.setHighPerformance(prefs.appearance.highPerformance)
       appStore.setFontSize(prefs.appearance.fontSize)

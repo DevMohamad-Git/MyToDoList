@@ -49,6 +49,7 @@ export const en = {
   wsNewDesc: 'Workspaces keep separate projects, tasks and history.',
   wsNamePlaceholder: 'Workspace name',
   wsCreated: 'Workspace “{name}” created',
+  wsDemoName: 'Sample Workspace',
   wsDemoCreated: 'Demo workspace created with 30 days of sample history',
   wsDemoFailed: 'Could not create the demo workspace',
 
@@ -457,6 +458,11 @@ export const en = {
   /* ------------------------------------------------------------- settings -- */
   setTitle: 'Settings',
   setDesc: 'Everything is stored locally in this browser. Tune it to fit how you work.',
+  setTabGeneral: 'General & Appearance',
+  setTabPlanning: 'Planning & Focus',
+  setTabScoring: 'Scoring',
+  setTabAssistant: 'AI Assistant',
+  setTabData: 'Data & Maintenance',
   setWorkspace: 'Workspace',
   setIdentityDesc: 'Identity for the active workspace',
   setName: 'Name',
@@ -595,7 +601,16 @@ export const en = {
     'This will restore all planning, scoring and focus timer settings to their default values.',
   setWorkingHoursInvalid: 'Work end time should be after start time',
   setScoreTotal: 'Total weights: {total}% (auto-normalized to 100%)',
+  setScoreTotalExact: 'Total weights: {total}%',
+  setScoreWeightWarning:
+    'Weights sum to {total}% instead of 100%. You can normalize them to 100% or adjust the sliders.',
+  setNormalizeWeights: 'Normalize to 100%',
+  toastWeightsNormalized: 'Scoring weights normalized to 100%',
   setResetWeights: 'Reset weights',
+  setSampleWsTitle: 'Sample Workspace',
+  setSampleWsDesc:
+    'Creates a separate new workspace populated with ~30 days of sample data without touching your current workspace.',
+  setCreateSampleWs: 'Create sample workspace',
   setDbHealth: 'Database Health & Optimization',
   setDbHealthDesc: 'Scan, vacuum, and fix broken references to maximize local app speed',
   setHealthScore: 'Health Score',
