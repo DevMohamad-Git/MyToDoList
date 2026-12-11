@@ -1,0 +1,1972 @@
+import crypto from 'node:crypto'
+import { deleteBlob, deleteWorkspaceBlobs, readBlob, writeBlob } from '../storage/blobs.mjs'
+import { runTransaction } from './database.mjs'
+
+function nowISO() {
+  return new Date().toISOString()
+}
+
+function toDayKey(iso) {
+  return String(iso || nowISO()).slice(0, 10)
+}
+
+function newId() {
+  return crypto.randomUUID()
+}
+
+function parseJson(raw, fallback) {
+  if (raw === null || raw === undefined || raw === '') return fallback
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return fallback
+  }
+}
+
+function stringifyJson(val, fallback) {
+  return JSON.stringify(val !== undefined ? val : fallback)
+}
+
+function mapWorkspace(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    color: row.color,
+    icon: row.icon,
+    isDemo: Boolean(row.isDemo),
+    settings: parseJson(row.settings, {}),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapProject(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    description: row.description,
+    color: row.color,
+    icon: row.icon,
+    status: row.status,
+    priority: row.priority,
+    startDate: row.startDate ?? null,
+    deadline: row.deadline ?? null,
+    manualProgress: row.manualProgress ?? null,
+    tags: parseJson(row.tags, []),
+    milestones: parseJson(row.milestones, []),
+    order: Number(row.order ?? 0),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    completedAt: row.completedAt ?? null,
+  }
+}
+
+function mapTask(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId ?? null,
+    parentTaskId: row.parentTaskId ?? null,
+    goalId: row.goalId ?? null,
+    title: row.title,
+    description: row.description,
+    status: row.status,
+    priority: row.priority,
+    tags: parseJson(row.tags, []),
+    startDate: row.startDate ?? null,
+    dueDate: row.dueDate ?? null,
+    estimatedDuration: row.estimatedDuration ?? null,
+    actualDuration: Number(row.actualDuration ?? 0),
+    manualProgress: row.manualProgress ?? null,
+    scoreWeight: Number(row.scoreWeight ?? 1),
+    recurrence: row.recurrence ? parseJson(row.recurrence, null) : null,
+    dependencies: parseJson(row.dependencies, []),
+    links: parseJson(row.links, []),
+    notes: row.notes,
+    order: Number(row.order ?? 0),
+    archived: Boolean(row.archived),
+    recurrenceSourceId: row.recurrenceSourceId ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    completedAt: row.completedAt ?? null,
+  }
+}
+
+function mapAttachment(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    taskId: row.taskId ?? null,
+    projectId: row.projectId ?? null,
+    filename: row.filename,
+    mimeType: row.mimeType,
+    size: Number(row.size ?? 0),
+    storage: row.storage,
+    blobKey: row.blobKey ?? null,
+    filePath: row.filePath ?? null,
+    createdAt: row.createdAt,
+  }
+}
+
+function mapTimeEntry(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    taskId: row.taskId ?? null,
+    projectId: row.projectId ?? null,
+    startTime: row.startTime,
+    endTime: row.endTime,
+    duration: Number(row.duration ?? 0),
+    sessionType: row.sessionType,
+    note: row.note,
+    day: row.day,
+    createdAt: row.createdAt,
+  }
+}
+
+function mapFocusSession(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    taskId: row.taskId ?? null,
+    projectId: row.projectId ?? null,
+    startTime: row.startTime,
+    endTime: row.endTime,
+    duration: Number(row.duration ?? 0),
+    mode: row.mode,
+    pomodoroCycle: row.pomodoroCycle ?? null,
+    plannedDuration: Number(row.plannedDuration ?? 25),
+    completed: Boolean(row.completed),
+    interruptions: Number(row.interruptions ?? 0),
+    reflection: row.reflection ?? null,
+    day: row.day,
+    createdAt: row.createdAt,
+  }
+}
+
+function mapGoal(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    title: row.title,
+    description: row.description,
+    status: row.status,
+    priority: row.priority,
+    deadline: row.deadline ?? null,
+    milestones: parseJson(row.milestones, []),
+    linkedProjectIds: parseJson(row.linkedProjectIds, []),
+    linkedHabitIds: parseJson(row.linkedHabitIds, []),
+    targetType: row.targetType ?? 'standard',
+    targetAmount: row.targetAmount ?? null,
+    currentAmount: row.currentAmount ?? null,
+    unit: row.unit ?? '',
+    financialTransactions: parseJson(row.financialTransactions, []),
+    manualProgress: row.manualProgress ?? null,
+    notes: row.notes,
+    color: row.color,
+    order: Number(row.order ?? 0),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    achievedAt: row.achievedAt ?? null,
+  }
+}
+
+function mapHabit(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    title: row.title,
+    description: row.description,
+    frequency: row.frequency,
+    target: Number(row.target ?? 1),
+    unit: row.unit ?? '',
+    weekDays: parseJson(row.weekDays, []),
+    color: row.color,
+    icon: row.icon,
+    archived: Boolean(row.archived),
+    order: Number(row.order ?? 0),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapHabitEntry(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    habitId: row.habitId,
+    day: row.day,
+    count: Number(row.count ?? 0),
+    note: row.note,
+    createdAt: row.createdAt,
+  }
+}
+
+function mapDailyReview(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    day: row.day,
+    score: Number(row.score ?? 0),
+    completedTaskIds: parseJson(row.completedTaskIds, []),
+    incompleteTaskIds: parseJson(row.incompleteTaskIds, []),
+    selfRating: row.selfRating ?? null,
+    wentWell: row.wentWell,
+    blockers: row.blockers,
+    improve: row.improve,
+    notes: row.notes,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapWeeklyReview(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    weekStart: row.weekStart,
+    score: Number(row.score ?? 0),
+    completionRate: Number(row.completionRate ?? 0),
+    focusMinutes: Number(row.focusMinutes ?? 0),
+    bestDay: row.bestDay ?? null,
+    weakestDay: row.weakestDay ?? null,
+    highlights: row.highlights,
+    challenges: row.challenges,
+    nextWeekFocus: row.nextWeekFocus,
+    notes: row.notes,
+    aiAnalysis: row.aiAnalysis ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapAchievement(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    achievementKey: row.achievementKey,
+    earnedAt: row.earnedAt,
+    value: Number(row.value ?? 0),
+  }
+}
+
+function mapActivity(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    type: row.type,
+    entityKind: row.entityKind,
+    entityId: row.entityId,
+    summary: row.summary,
+    meta: parseJson(row.meta, {}),
+    createdAt: row.createdAt,
+    day: row.day,
+  }
+}
+
+/**
+ * Create the SQLite-backed store covering all 16 FlowOS tables + blob disk files.
+ */
+export function createFlowStore(db, dataDir) {
+  function insertActivity(workspaceId, type, entityKind, entityId, summary, meta = {}) {
+    const createdAt = nowISO()
+    const record = {
+      id: newId(),
+      workspaceId,
+      type,
+      entityKind,
+      entityId,
+      summary,
+      meta,
+      createdAt,
+      day: toDayKey(createdAt),
+    }
+    db.prepare(
+      `INSERT INTO activity (id, workspaceId, type, entityKind, entityId, summary, meta, createdAt, day)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      record.id,
+      record.workspaceId,
+      record.type,
+      record.entityKind,
+      record.entityId,
+      record.summary,
+      stringifyJson(record.meta, {}),
+      record.createdAt,
+      record.day,
+    )
+    return record
+  }
+
+  function recalculateTaskActualDuration(taskId) {
+    if (!taskId) return
+    const sumRow = db
+      .prepare('SELECT COALESCE(SUM(duration), 0) AS total FROM timeEntries WHERE taskId = ?')
+      .get(taskId)
+    const total = Number(sumRow?.total ?? 0)
+    db.prepare('UPDATE tasks SET actualDuration = ?, updatedAt = ? WHERE id = ?').run(total, nowISO(), taskId)
+  }
+
+  function collectTaskSubtreeIds(workspaceId, rootId) {
+    const rows = db.prepare('SELECT id, parentTaskId FROM tasks WHERE workspaceId = ?').all(workspaceId)
+    const byParent = new Map()
+    for (const r of rows) {
+      if (!r.parentTaskId) continue
+      const list = byParent.get(r.parentTaskId) ?? []
+      list.push(r.id)
+      byParent.set(r.parentTaskId, list)
+    }
+
+    const collected = []
+    const visited = new Set()
+    const queue = [rootId]
+    while (queue.length > 0) {
+      const current = queue.shift()
+      if (visited.has(current)) continue
+      visited.add(current)
+      collected.push(current)
+      const children = byParent.get(current) ?? []
+      for (const childId of children) queue.push(childId)
+    }
+    return collected
+  }
+
+  function deleteAttachmentsForTaskIds(taskIds) {
+    if (taskIds.length === 0) return []
+    const removed = []
+    const selectAtt = db.prepare('SELECT id, workspaceId, blobKey FROM attachments WHERE taskId = ?')
+    const delBlobRow = db.prepare('DELETE FROM blobs WHERE key = ? OR attachmentId = ?')
+    const delAtt = db.prepare('DELETE FROM attachments WHERE id = ?')
+
+    for (const tid of taskIds) {
+      const atts = selectAtt.all(tid)
+      for (const att of atts) {
+        delBlobRow.run(att.blobKey ?? '', att.id)
+        delAtt.run(att.id)
+        removed.push({ id: att.id, workspaceId: att.workspaceId })
+      }
+    }
+    return removed
+  }
+
+  const workspaces = {
+    list() {
+      return db.prepare('SELECT * FROM workspaces ORDER BY createdAt ASC').all().map(mapWorkspace)
+    },
+    get(id) {
+      return mapWorkspace(db.prepare('SELECT * FROM workspaces WHERE id = ?').get(id))
+    },
+    create(input) {
+      const now = nowISO()
+      const ws = {
+        id: input.id || newId(),
+        name: input.name,
+        description: input.description ?? '',
+        color: input.color ?? '#3b82f6',
+        icon: input.icon ?? 'briefcase',
+        isDemo: Boolean(input.isDemo),
+        settings: input.settings ?? {},
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+      }
+      db.prepare(
+        `INSERT INTO workspaces (id, name, description, color, icon, isDemo, settings, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        ws.id,
+        ws.name,
+        ws.description,
+        ws.color,
+        ws.icon,
+        ws.isDemo ? 1 : 0,
+        stringifyJson(ws.settings, {}),
+        ws.createdAt,
+        ws.updatedAt,
+      )
+      return ws
+    },
+    update(id, patch) {
+      const before = workspaces.get(id)
+      if (!before) return null
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        updatedAt: nowISO(),
+      }
+      db.prepare(
+        `UPDATE workspaces
+         SET name = ?, description = ?, color = ?, icon = ?, isDemo = ?, settings = ?, updatedAt = ?
+         WHERE id = ?`,
+      ).run(
+        next.name,
+        next.description,
+        next.color,
+        next.icon,
+        next.isDemo ? 1 : 0,
+        stringifyJson(next.settings, {}),
+        next.updatedAt,
+        id,
+      )
+      return next
+    },
+    remove(id) {
+      const existing = workspaces.get(id)
+      if (!existing) return false
+
+      runTransaction(db, () => {
+        const snapPrefix = `snapshot_${id}_`
+        const legacyKey = `snapshot_workspace_${id}`
+        const convPrefix = `assistant_conv_${id}_`
+        db.prepare('DELETE FROM meta WHERE key = ? OR key LIKE ? OR key LIKE ?').run(
+          legacyKey,
+          `${snapPrefix}%`,
+          `${convPrefix}%`,
+        )
+        db.prepare('DELETE FROM workspaces WHERE id = ?').run(id)
+      })
+      deleteWorkspaceBlobs(dataDir, id)
+      return true
+    },
+    stats(id) {
+      const count = (table) =>
+        Number(db.prepare(`SELECT COUNT(*) AS cnt FROM ${table} WHERE workspaceId = ?`).get(id)?.cnt ?? 0)
+      return {
+        projects: count('projects'),
+        tasks: count('tasks'),
+        goals: count('goals'),
+        habits: count('habits'),
+        attachments: count('attachments'),
+        focusSessions: count('focusSessions'),
+        timeEntries: count('timeEntries'),
+      }
+    },
+  }
+
+  const projects = {
+    list(workspaceId, statuses) {
+      const rows = db
+        .prepare('SELECT * FROM projects WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC')
+        .all(workspaceId)
+        .map(mapProject)
+      if (statuses?.length) {
+        const set = new Set(statuses)
+        return rows.filter((p) => set.has(p.status))
+      }
+      return rows
+    },
+    get(id) {
+      return mapProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(id))
+    },
+    create(workspaceId, input) {
+      const now = nowISO()
+      const project = {
+        id: input.id || newId(),
+        workspaceId,
+        name: input.name,
+        description: input.description ?? '',
+        color: input.color ?? '#3b82f6',
+        icon: input.icon ?? 'folder',
+        status: input.status ?? 'active',
+        priority: input.priority ?? 'medium',
+        startDate: input.startDate ?? null,
+        deadline: input.deadline ?? null,
+        manualProgress: input.manualProgress ?? null,
+        tags: input.tags ?? [],
+        milestones: input.milestones ?? [],
+        order: input.order ?? 0,
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+        completedAt: input.completedAt ?? null,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO projects (
+            id, workspaceId, name, description, color, icon, status, priority,
+            startDate, deadline, manualProgress, tags, milestones, "order", createdAt, updatedAt, completedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          project.id,
+          project.workspaceId,
+          project.name,
+          project.description,
+          project.color,
+          project.icon,
+          project.status,
+          project.priority,
+          project.startDate,
+          project.deadline,
+          project.manualProgress,
+          stringifyJson(project.tags, []),
+          stringifyJson(project.milestones, []),
+          project.order,
+          project.createdAt,
+          project.updatedAt,
+          project.completedAt,
+        )
+        insertActivity(workspaceId, 'project_created', 'project', project.id, `Created project “${project.name}”`)
+      })
+      return project
+    },
+    update(id, patch) {
+      const before = projects.get(id)
+      if (!before) return null
+      const completing = patch.status === 'completed' && before.status !== 'completed'
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        completedAt: completing
+          ? nowISO()
+          : patch.status && patch.status !== 'completed'
+            ? null
+            : before.completedAt,
+        updatedAt: nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE projects
+           SET name = ?, description = ?, color = ?, icon = ?, status = ?, priority = ?,
+               startDate = ?, deadline = ?, manualProgress = ?, tags = ?, milestones = ?,
+               "order" = ?, updatedAt = ?, completedAt = ?
+           WHERE id = ?`,
+        ).run(
+          next.name,
+          next.description,
+          next.color,
+          next.icon,
+          next.status,
+          next.priority,
+          next.startDate,
+          next.deadline,
+          next.manualProgress,
+          stringifyJson(next.tags, []),
+          stringifyJson(next.milestones, []),
+          next.order,
+          next.updatedAt,
+          next.completedAt,
+          id,
+        )
+        insertActivity(
+          next.workspaceId,
+          completing ? 'project_completed' : 'project_updated',
+          'project',
+          id,
+          completing ? `Completed project “${next.name}”` : `Updated project “${next.name}”`,
+        )
+      })
+      return next
+    },
+    reorder(workspaceId, ids) {
+      runTransaction(db, () => {
+        const stmt = db.prepare('UPDATE projects SET "order" = ?, updatedAt = ? WHERE id = ? AND workspaceId = ?')
+        const now = nowISO()
+        for (let i = 0; i < ids.length; i++) {
+          stmt.run(i, now, ids[i], workspaceId)
+        }
+      })
+    },
+    remove(id, taskStrategy = 'detach') {
+      const project = projects.get(id)
+      if (!project) return null
+
+      let removedBlobs = []
+      let summary = { tasks: 0, attachments: 0, timeEntries: 0 }
+
+      runTransaction(db, () => {
+        const projectTasks = db
+          .prepare('SELECT id FROM tasks WHERE workspaceId = ? AND projectId = ?')
+          .all(project.workspaceId, id)
+        const rootTaskIds = projectTasks.map((t) => t.id)
+
+        if (taskStrategy === 'delete') {
+          const allTaskIds = []
+          const seen = new Set()
+          for (const rootTid of rootTaskIds) {
+            for (const subId of collectTaskSubtreeIds(project.workspaceId, rootTid)) {
+              if (!seen.has(subId)) {
+                seen.add(subId)
+                allTaskIds.push(subId)
+              }
+            }
+          }
+
+          removedBlobs = removedBlobs.concat(deleteAttachmentsForTaskIds(allTaskIds))
+
+          const delTime = db.prepare('DELETE FROM timeEntries WHERE taskId = ?')
+          const clearFocus = db.prepare('UPDATE focusSessions SET taskId = NULL WHERE taskId = ?')
+          const delTask = db.prepare('DELETE FROM tasks WHERE id = ?')
+          for (const tid of allTaskIds) {
+            const tr = delTime.run(tid)
+            summary.timeEntries += Number(tr.changes ?? 0)
+            clearFocus.run(tid)
+            delTask.run(tid)
+          }
+          summary.tasks = allTaskIds.length
+        } else {
+          db.prepare('UPDATE tasks SET projectId = NULL, updatedAt = ? WHERE workspaceId = ? AND projectId = ?').run(
+            nowISO(),
+            project.workspaceId,
+            id,
+          )
+          summary.tasks = rootTaskIds.length
+        }
+
+        const projectAtts = db.prepare('SELECT id, workspaceId, blobKey FROM attachments WHERE projectId = ?').all(id)
+        const delBlobRow = db.prepare('DELETE FROM blobs WHERE key = ? OR attachmentId = ?')
+        const delAtt = db.prepare('DELETE FROM attachments WHERE id = ?')
+        for (const att of projectAtts) {
+          delBlobRow.run(att.blobKey ?? '', att.id)
+          delAtt.run(att.id)
+          removedBlobs.push({ id: att.id, workspaceId: att.workspaceId })
+        }
+        summary.attachments = removedBlobs.length
+
+        db.prepare('UPDATE timeEntries SET projectId = NULL WHERE projectId = ?').run(id)
+        db.prepare('UPDATE focusSessions SET projectId = NULL WHERE projectId = ?').run(id)
+
+        const wsGoals = db.prepare('SELECT id, linkedProjectIds FROM goals WHERE workspaceId = ?').all(project.workspaceId)
+        const updateGoal = db.prepare('UPDATE goals SET linkedProjectIds = ?, updatedAt = ? WHERE id = ?')
+        for (const g of wsGoals) {
+          const linked = parseJson(g.linkedProjectIds, [])
+          if (linked.includes(id)) {
+            updateGoal.run(
+              stringifyJson(
+                linked.filter((pid) => pid !== id),
+                [],
+              ),
+              nowISO(),
+              g.id,
+            )
+          }
+        }
+
+        db.prepare('DELETE FROM projects WHERE id = ?').run(id)
+        insertActivity(
+          project.workspaceId,
+          'project_deleted',
+          'project',
+          id,
+          `Deleted project “${project.name}” (${taskStrategy === 'delete' ? `${summary.tasks} task(s) deleted` : `${summary.tasks} task(s) moved to Inbox`})`,
+        )
+      })
+
+      for (const blob of removedBlobs) {
+        deleteBlob(dataDir, blob.workspaceId, blob.id)
+      }
+      return summary
+    },
+  }
+
+  const tasks = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.status) {
+        clauses.push('status = ?')
+        params.push(filters.status)
+      }
+      if (filters.projectId) {
+        clauses.push('projectId = ?')
+        params.push(filters.projectId)
+      }
+      if (filters.goalId) {
+        clauses.push('goalId = ?')
+        params.push(filters.goalId)
+      }
+      if (filters.parentTaskId !== undefined) {
+        if (filters.parentTaskId === null || filters.parentTaskId === 'null') {
+          clauses.push('parentTaskId IS NULL')
+        } else {
+          clauses.push('parentTaskId = ?')
+          params.push(filters.parentTaskId)
+        }
+      }
+      if (filters.archived !== undefined) {
+        clauses.push('archived = ?')
+        params.push(filters.archived ? 1 : 0)
+      }
+      const sql = `SELECT * FROM tasks WHERE ${clauses.join(' AND ')} ORDER BY "order" ASC, createdAt ASC`
+      return db.prepare(sql).all(...params).map(mapTask)
+    },
+    get(id) {
+      return mapTask(db.prepare('SELECT * FROM tasks WHERE id = ?').get(id))
+    },
+    create(workspaceId, input) {
+      const now = nowISO()
+      const task = {
+        id: input.id || newId(),
+        workspaceId,
+        projectId: input.projectId ?? null,
+        parentTaskId: input.parentTaskId ?? null,
+        goalId: input.goalId ?? null,
+        title: input.title,
+        description: input.description ?? '',
+        status: input.status ?? 'inbox',
+        priority: input.priority ?? 'medium',
+        tags: input.tags ?? [],
+        startDate: input.startDate ?? null,
+        dueDate: input.dueDate ?? null,
+        estimatedDuration: input.estimatedDuration ?? null,
+        actualDuration: input.actualDuration ?? 0,
+        manualProgress: input.manualProgress ?? null,
+        scoreWeight: input.scoreWeight ?? 1,
+        recurrence: input.recurrence ?? null,
+        dependencies: input.dependencies ?? [],
+        links: input.links ?? [],
+        notes: input.notes ?? '',
+        order: input.order ?? 0,
+        archived: Boolean(input.archived),
+        recurrenceSourceId: input.recurrenceSourceId ?? null,
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+        completedAt: input.completedAt ?? null,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO tasks (
+            id, workspaceId, projectId, parentTaskId, goalId, title, description, status, priority,
+            tags, startDate, dueDate, estimatedDuration, actualDuration, manualProgress, scoreWeight,
+            recurrence, dependencies, links, notes, "order", archived, recurrenceSourceId,
+            createdAt, updatedAt, completedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          task.id,
+          task.workspaceId,
+          task.projectId,
+          task.parentTaskId,
+          task.goalId,
+          task.title,
+          task.description,
+          task.status,
+          task.priority,
+          stringifyJson(task.tags, []),
+          task.startDate,
+          task.dueDate,
+          task.estimatedDuration,
+          task.actualDuration,
+          task.manualProgress,
+          task.scoreWeight,
+          task.recurrence ? stringifyJson(task.recurrence, null) : null,
+          stringifyJson(task.dependencies, []),
+          stringifyJson(task.links, []),
+          task.notes,
+          task.order,
+          task.archived ? 1 : 0,
+          task.recurrenceSourceId,
+          task.createdAt,
+          task.updatedAt,
+          task.completedAt,
+        )
+        insertActivity(
+          workspaceId,
+          task.parentTaskId ? 'subtask_created' : 'task_created',
+          'task',
+          task.id,
+          `Created ${task.parentTaskId ? 'subtask' : 'task'} “${task.title}”`,
+          { priority: task.priority, projectId: task.projectId },
+        )
+      })
+      return task
+    },
+    update(id, patch) {
+      const before = tasks.get(id)
+      if (!before) return null
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        updatedAt: nowISO(),
+      }
+      if (patch.status !== undefined) {
+        if (patch.status === 'completed' && !next.completedAt) {
+          next.completedAt = nowISO()
+        } else if (patch.status !== 'completed' && patch.completedAt === undefined) {
+          next.completedAt = null
+        }
+      }
+
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE tasks
+           SET projectId = ?, parentTaskId = ?, goalId = ?, title = ?, description = ?, status = ?, priority = ?,
+               tags = ?, startDate = ?, dueDate = ?, estimatedDuration = ?, actualDuration = ?, manualProgress = ?,
+               scoreWeight = ?, recurrence = ?, dependencies = ?, links = ?, notes = ?, "order" = ?, archived = ?,
+               recurrenceSourceId = ?, updatedAt = ?, completedAt = ?
+           WHERE id = ?`,
+        ).run(
+          next.projectId,
+          next.parentTaskId,
+          next.goalId,
+          next.title,
+          next.description,
+          next.status,
+          next.priority,
+          stringifyJson(next.tags, []),
+          next.startDate,
+          next.dueDate,
+          next.estimatedDuration,
+          next.actualDuration,
+          next.manualProgress,
+          next.scoreWeight,
+          next.recurrence ? stringifyJson(next.recurrence, null) : null,
+          stringifyJson(next.dependencies, []),
+          stringifyJson(next.links, []),
+          next.notes,
+          next.order,
+          next.archived ? 1 : 0,
+          next.recurrenceSourceId,
+          next.updatedAt,
+          next.completedAt,
+          id,
+        )
+
+        if (patch.status === 'completed' && before.status !== 'completed') {
+          insertActivity(next.workspaceId, 'task_completed', 'task', id, `Completed “${next.title}”`, {
+            priority: next.priority,
+          })
+        } else if (patch.startDate !== undefined && patch.startDate !== before.startDate) {
+          insertActivity(
+            next.workspaceId,
+            'task_rescheduled',
+            'task',
+            id,
+            patch.startDate
+              ? `Scheduled “${next.title}” for ${toDayKey(patch.startDate)}`
+              : `Unscheduled “${next.title}”`,
+            { from: before.startDate, to: patch.startDate },
+          )
+        } else if (patch.dueDate !== undefined && patch.dueDate !== before.dueDate) {
+          insertActivity(
+            next.workspaceId,
+            'task_deadline_changed',
+            'task',
+            id,
+            patch.dueDate
+              ? `Deadline for “${next.title}” set to ${toDayKey(patch.dueDate)}`
+              : `Deadline removed from “${next.title}”`,
+            { from: before.dueDate, to: patch.dueDate },
+          )
+        } else if (patch.archived !== undefined && patch.archived !== before.archived) {
+          insertActivity(
+            next.workspaceId,
+            'task_archived',
+            'task',
+            id,
+            `${patch.archived ? 'Archived' : 'Restored'} “${next.title}”`,
+          )
+        } else {
+          insertActivity(next.workspaceId, 'task_updated', 'task', id, `Updated “${next.title}”`)
+        }
+      })
+      return next
+    },
+    bulkUpdateSchedule(workspaceId, patches) {
+      if (!Array.isArray(patches) || patches.length === 0) return []
+      return runTransaction(db, () => {
+        const now = nowISO()
+        const updated = []
+        for (const p of patches) {
+          const before = tasks.get(p.id)
+          if (!before || before.workspaceId !== workspaceId) continue
+          const nextStart = p.startDate !== undefined ? p.startDate : before.startDate
+          const nextStatus = p.status !== undefined ? p.status : before.status
+          const nextEst = p.estimatedDuration !== undefined ? p.estimatedDuration : before.estimatedDuration
+          db.prepare('UPDATE tasks SET startDate = ?, status = ?, estimatedDuration = ?, updatedAt = ? WHERE id = ?').run(
+            nextStart,
+            nextStatus,
+            nextEst,
+            now,
+            p.id,
+          )
+          if (p.startDate !== undefined && p.startDate !== before.startDate) {
+            insertActivity(
+              workspaceId,
+              'task_rescheduled',
+              'task',
+              p.id,
+              p.startDate ? `Scheduled “${before.title}” for ${toDayKey(p.startDate)}` : `Unscheduled “${before.title}”`,
+              { from: before.startDate, to: p.startDate },
+            )
+          }
+          updated.push({ ...before, startDate: nextStart, status: nextStatus, estimatedDuration: nextEst, updatedAt: now })
+        }
+        return updated
+      })
+    },
+    remove(id) {
+      const root = tasks.get(id)
+      if (!root) return null
+
+      let removedBlobs = []
+      let summary = { tasks: 0, attachments: 0, timeEntries: 0, deletedIds: [] }
+
+      runTransaction(db, () => {
+        const ids = collectTaskSubtreeIds(root.workspaceId, id)
+        const idSet = new Set(ids)
+        removedBlobs = deleteAttachmentsForTaskIds(ids)
+
+        const delTime = db.prepare('DELETE FROM timeEntries WHERE taskId = ?')
+        const clearFocus = db.prepare('UPDATE focusSessions SET taskId = NULL WHERE taskId = ?')
+        const delTask = db.prepare('DELETE FROM tasks WHERE id = ?')
+
+        for (const tid of ids) {
+          const tr = delTime.run(tid)
+          summary.timeEntries += Number(tr.changes ?? 0)
+          clearFocus.run(tid)
+          delTask.run(tid)
+        }
+
+        const wsTasks = db.prepare('SELECT id, dependencies FROM tasks WHERE workspaceId = ?').all(root.workspaceId)
+        const updateDeps = db.prepare('UPDATE tasks SET dependencies = ?, updatedAt = ? WHERE id = ?')
+        for (const row of wsTasks) {
+          const deps = parseJson(row.dependencies, [])
+          if (deps.some((d) => idSet.has(d))) {
+            updateDeps.run(
+              stringifyJson(
+                deps.filter((d) => !idSet.has(d)),
+                [],
+              ),
+              nowISO(),
+              row.id,
+            )
+          }
+        }
+
+        insertActivity(
+          root.workspaceId,
+          'task_deleted',
+          'task',
+          id,
+          `Deleted “${root.title}”${ids.length > 1 ? ` and ${ids.length - 1} subtask(s)` : ''}`,
+        )
+
+        summary.tasks = ids.length
+        summary.attachments = removedBlobs.length
+        summary.deletedIds = ids
+      })
+
+      for (const blob of removedBlobs) {
+        deleteBlob(dataDir, blob.workspaceId, blob.id)
+      }
+      return summary
+    },
+  }
+
+  const attachments = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.taskId) {
+        clauses.push('taskId = ?')
+        params.push(filters.taskId)
+      }
+      if (filters.projectId) {
+        clauses.push('projectId = ?')
+        params.push(filters.projectId)
+      }
+      return db
+        .prepare(`SELECT * FROM attachments WHERE ${clauses.join(' AND ')} ORDER BY createdAt ASC`)
+        .all(...params)
+        .map(mapAttachment)
+    },
+    get(id) {
+      return mapAttachment(db.prepare('SELECT * FROM attachments WHERE id = ?').get(id))
+    },
+    createWithBlob(workspaceId, { id, taskId = null, projectId = null, filename, mimeType, buffer }) {
+      const attachmentId = id || newId()
+      const blobKey = `blob-${attachmentId}`
+      const createdAt = nowISO()
+
+      const written = writeBlob(dataDir, workspaceId, attachmentId, buffer)
+      const record = {
+        id: attachmentId,
+        workspaceId,
+        taskId: taskId ?? null,
+        projectId: projectId ?? null,
+        filename: filename || 'attachment.bin',
+        mimeType: mimeType || 'application/octet-stream',
+        size: written.size,
+        storage: 'filesystem',
+        blobKey,
+        filePath: written.relativePath,
+        createdAt,
+      }
+
+      try {
+        runTransaction(db, () => {
+          db.prepare(
+            `INSERT INTO attachments (
+              id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            record.id,
+            record.workspaceId,
+            record.taskId,
+            record.projectId,
+            record.filename,
+            record.mimeType,
+            record.size,
+            record.storage,
+            record.blobKey,
+            record.filePath,
+            record.createdAt,
+          )
+          db.prepare(
+            `INSERT INTO blobs (key, workspaceId, attachmentId, filePath, mimeType, size, createdAt)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ).run(blobKey, workspaceId, record.id, written.relativePath, record.mimeType, record.size, createdAt)
+
+          insertActivity(
+            workspaceId,
+            'attachment_added',
+            record.taskId ? 'task' : 'project',
+            record.taskId ?? record.projectId ?? record.id,
+            `Attached “${record.filename}”`,
+            { size: record.size, storage: record.storage },
+          )
+        })
+      } catch (err) {
+        deleteBlob(dataDir, workspaceId, attachmentId)
+        throw err
+      }
+
+      return record
+    },
+    readContent(id) {
+      const att = attachments.get(id)
+      if (!att) return null
+      const buffer = readBlob(dataDir, att.workspaceId, att.id)
+      if (!buffer) return null
+      return { attachment: att, buffer }
+    },
+    remove(id) {
+      const att = attachments.get(id)
+      if (!att) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM blobs WHERE key = ? OR attachmentId = ?').run(att.blobKey ?? '', id)
+        db.prepare('DELETE FROM attachments WHERE id = ?').run(id)
+        insertActivity(
+          att.workspaceId,
+          'attachment_removed',
+          att.taskId ? 'task' : 'project',
+          att.taskId ?? att.projectId ?? id,
+          `Removed attachment “${att.filename}”`,
+        )
+      })
+      deleteBlob(dataDir, att.workspaceId, att.id)
+      return true
+    },
+  }
+
+  const timeEntries = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.taskId) {
+        clauses.push('taskId = ?')
+        params.push(filters.taskId)
+      }
+      if (filters.day) {
+        clauses.push('day = ?')
+        params.push(filters.day)
+      }
+      if (filters.startDay && filters.endDay) {
+        clauses.push('day >= ? AND day <= ?')
+        params.push(filters.startDay, filters.endDay)
+      }
+      return db
+        .prepare(`SELECT * FROM timeEntries WHERE ${clauses.join(' AND ')} ORDER BY startTime ASC`)
+        .all(...params)
+        .map(mapTimeEntry)
+    },
+    get(id) {
+      return mapTimeEntry(db.prepare('SELECT * FROM timeEntries WHERE id = ?').get(id))
+    },
+    create(workspaceId, input) {
+      const now = nowISO()
+      const startTime = input.startTime || now
+      const endTime = input.endTime || startTime
+      const duration =
+        input.duration !== undefined
+          ? Number(input.duration)
+          : Math.max(0, Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 60_000))
+
+      const entry = {
+        id: input.id || newId(),
+        workspaceId,
+        taskId: input.taskId ?? null,
+        projectId: input.projectId ?? null,
+        startTime,
+        endTime,
+        duration,
+        sessionType: input.sessionType ?? 'focus',
+        note: input.note ?? '',
+        day: input.day || toDayKey(startTime),
+        createdAt: input.createdAt || now,
+      }
+
+      runTransaction(db, () => {
+        if (!entry.projectId && entry.taskId) {
+          const t = tasks.get(entry.taskId)
+          if (t) entry.projectId = t.projectId
+        }
+        db.prepare(
+          `INSERT INTO timeEntries (id, workspaceId, taskId, projectId, startTime, endTime, duration, sessionType, note, day, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          entry.id,
+          entry.workspaceId,
+          entry.taskId,
+          entry.projectId,
+          entry.startTime,
+          entry.endTime,
+          entry.duration,
+          entry.sessionType,
+          entry.note,
+          entry.day,
+          entry.createdAt,
+        )
+        if (entry.taskId) recalculateTaskActualDuration(entry.taskId)
+        insertActivity(
+          workspaceId,
+          'time_logged',
+          'task',
+          entry.taskId ?? entry.id,
+          `Logged ${entry.duration}m of work`,
+          { duration: entry.duration, sessionType: entry.sessionType },
+        )
+      })
+      return entry
+    },
+    update(id, patch) {
+      const before = timeEntries.get(id)
+      if (!before) return null
+      const next = { ...before, ...patch, id: before.id, workspaceId: before.workspaceId }
+      if (patch.startTime || patch.endTime) {
+        if (patch.duration === undefined) {
+          next.duration = Math.max(
+            0,
+            Math.round((new Date(next.endTime).getTime() - new Date(next.startTime).getTime()) / 60_000),
+          )
+        }
+        next.day = toDayKey(next.startTime)
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE timeEntries
+           SET taskId = ?, projectId = ?, startTime = ?, endTime = ?, duration = ?, sessionType = ?, note = ?, day = ?
+           WHERE id = ?`,
+        ).run(
+          next.taskId,
+          next.projectId,
+          next.startTime,
+          next.endTime,
+          next.duration,
+          next.sessionType,
+          next.note,
+          next.day,
+          id,
+        )
+        if (next.taskId) recalculateTaskActualDuration(next.taskId)
+        if (before.taskId && before.taskId !== next.taskId) recalculateTaskActualDuration(before.taskId)
+      })
+      return next
+    },
+    remove(id) {
+      const existing = timeEntries.get(id)
+      if (!existing) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM timeEntries WHERE id = ?').run(id)
+        if (existing.taskId) recalculateTaskActualDuration(existing.taskId)
+      })
+      return true
+    },
+  }
+
+  const focusSessions = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.taskId) {
+        clauses.push('taskId = ?')
+        params.push(filters.taskId)
+      }
+      if (filters.day) {
+        clauses.push('day = ?')
+        params.push(filters.day)
+      }
+      if (filters.startDay && filters.endDay) {
+        clauses.push('day >= ? AND day <= ?')
+        params.push(filters.startDay, filters.endDay)
+      }
+      return db
+        .prepare(`SELECT * FROM focusSessions WHERE ${clauses.join(' AND ')} ORDER BY startTime DESC`)
+        .all(...params)
+        .map(mapFocusSession)
+    },
+    get(id) {
+      return mapFocusSession(db.prepare('SELECT * FROM focusSessions WHERE id = ?').get(id))
+    },
+    create(workspaceId, input) {
+      const now = nowISO()
+      const startTime = input.startTime || now
+      const session = {
+        id: input.id || newId(),
+        workspaceId,
+        taskId: input.taskId ?? null,
+        projectId: input.projectId ?? null,
+        startTime,
+        endTime: input.endTime || startTime,
+        duration: Math.max(0, Number(input.duration ?? 0)),
+        mode: input.mode ?? 'pomodoro',
+        pomodoroCycle: input.pomodoroCycle ?? null,
+        plannedDuration: Number(input.plannedDuration ?? 25),
+        completed: Boolean(input.completed),
+        interruptions: Number(input.interruptions ?? 0),
+        reflection: input.reflection ?? null,
+        day: input.day || toDayKey(startTime),
+        createdAt: input.createdAt || now,
+      }
+      runTransaction(db, () => {
+        if (!session.projectId && session.taskId) {
+          const t = tasks.get(session.taskId)
+          if (t) session.projectId = t.projectId
+        }
+        db.prepare(
+          `INSERT INTO focusSessions (
+            id, workspaceId, taskId, projectId, startTime, endTime, duration, mode,
+            pomodoroCycle, plannedDuration, completed, interruptions, reflection, day, createdAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          session.id,
+          session.workspaceId,
+          session.taskId,
+          session.projectId,
+          session.startTime,
+          session.endTime,
+          session.duration,
+          session.mode,
+          session.pomodoroCycle,
+          session.plannedDuration,
+          session.completed ? 1 : 0,
+          session.interruptions,
+          session.reflection,
+          session.day,
+          session.createdAt,
+        )
+        insertActivity(
+          workspaceId,
+          'focus_completed',
+          'focus',
+          session.id,
+          `${session.completed ? 'Completed' : 'Ended'} a ${session.duration}m focus session`,
+          { mode: session.mode, duration: session.duration, completed: session.completed },
+        )
+      })
+      return session
+    },
+    update(id, patch) {
+      const before = focusSessions.get(id)
+      if (!before) return null
+      const next = { ...before, ...patch, id: before.id, workspaceId: before.workspaceId }
+      db.prepare(
+        `UPDATE focusSessions
+         SET taskId = ?, projectId = ?, startTime = ?, endTime = ?, duration = ?, mode = ?,
+             pomodoroCycle = ?, plannedDuration = ?, completed = ?, interruptions = ?, reflection = ?, day = ?
+         WHERE id = ?`,
+      ).run(
+        next.taskId,
+        next.projectId,
+        next.startTime,
+        next.endTime,
+        next.duration,
+        next.mode,
+        next.pomodoroCycle,
+        next.plannedDuration,
+        next.completed ? 1 : 0,
+        next.interruptions,
+        next.reflection,
+        next.day,
+        id,
+      )
+      return next
+    },
+    remove(id) {
+      const res = db.prepare('DELETE FROM focusSessions WHERE id = ?').run(id)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const goals = {
+    list(workspaceId, statuses) {
+      const rows = db
+        .prepare('SELECT * FROM goals WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC')
+        .all(workspaceId)
+        .map(mapGoal)
+      if (statuses?.length) {
+        const set = new Set(statuses)
+        return rows.filter((g) => set.has(g.status))
+      }
+      return rows
+    },
+    get(id) {
+      return mapGoal(db.prepare('SELECT * FROM goals WHERE id = ?').get(id))
+    },
+    create(workspaceId, input) {
+      const now = nowISO()
+      const goal = {
+        id: input.id || newId(),
+        workspaceId,
+        title: input.title,
+        description: input.description ?? '',
+        status: input.status ?? 'active',
+        priority: input.priority ?? 'medium',
+        deadline: input.deadline ?? null,
+        milestones: input.milestones ?? [],
+        linkedProjectIds: input.linkedProjectIds ?? [],
+        linkedHabitIds: input.linkedHabitIds ?? [],
+        targetType: input.targetType ?? 'standard',
+        targetAmount: input.targetAmount ?? null,
+        currentAmount: input.currentAmount ?? null,
+        unit: input.unit ?? '',
+        financialTransactions: input.financialTransactions ?? [],
+        manualProgress: input.manualProgress ?? null,
+        notes: input.notes ?? '',
+        color: input.color ?? '#10b981',
+        order: input.order ?? 0,
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+        achievedAt: input.achievedAt ?? null,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO goals (
+            id, workspaceId, title, description, status, priority, deadline, milestones,
+            linkedProjectIds, linkedHabitIds, targetType, targetAmount, currentAmount, unit,
+            financialTransactions, manualProgress, notes, color, "order", createdAt, updatedAt, achievedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          goal.id,
+          goal.workspaceId,
+          goal.title,
+          goal.description,
+          goal.status,
+          goal.priority,
+          goal.deadline,
+          stringifyJson(goal.milestones, []),
+          stringifyJson(goal.linkedProjectIds, []),
+          stringifyJson(goal.linkedHabitIds, []),
+          goal.targetType,
+          goal.targetAmount,
+          goal.currentAmount,
+          goal.unit,
+          stringifyJson(goal.financialTransactions, []),
+          goal.manualProgress,
+          goal.notes,
+          goal.color,
+          goal.order,
+          goal.createdAt,
+          goal.updatedAt,
+          goal.achievedAt,
+        )
+        insertActivity(workspaceId, 'goal_created', 'goal', goal.id, `Created goal “${goal.title}”`)
+      })
+      return goal
+    },
+    update(id, patch) {
+      const before = goals.get(id)
+      if (!before) return null
+      const achieving = patch.status === 'achieved' && before.status !== 'achieved'
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        achievedAt: achieving
+          ? nowISO()
+          : patch.status && patch.status !== 'achieved'
+            ? null
+            : before.achievedAt,
+        updatedAt: nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE goals
+           SET title = ?, description = ?, status = ?, priority = ?, deadline = ?, milestones = ?,
+               linkedProjectIds = ?, linkedHabitIds = ?, targetType = ?, targetAmount = ?, currentAmount = ?,
+               unit = ?, financialTransactions = ?, manualProgress = ?, notes = ?, color = ?, "order" = ?,
+               updatedAt = ?, achievedAt = ?
+           WHERE id = ?`,
+        ).run(
+          next.title,
+          next.description,
+          next.status,
+          next.priority,
+          next.deadline,
+          stringifyJson(next.milestones, []),
+          stringifyJson(next.linkedProjectIds, []),
+          stringifyJson(next.linkedHabitIds, []),
+          next.targetType,
+          next.targetAmount,
+          next.currentAmount,
+          next.unit,
+          stringifyJson(next.financialTransactions, []),
+          next.manualProgress,
+          next.notes,
+          next.color,
+          next.order,
+          next.updatedAt,
+          next.achievedAt,
+          id,
+        )
+        insertActivity(
+          next.workspaceId,
+          achieving ? 'goal_achieved' : 'goal_updated',
+          'goal',
+          id,
+          achieving ? `Achieved goal “${next.title}”` : `Updated goal “${next.title}”`,
+        )
+      })
+      return next
+    },
+    reorder(workspaceId, ids) {
+      runTransaction(db, () => {
+        const stmt = db.prepare('UPDATE goals SET "order" = ?, updatedAt = ? WHERE id = ? AND workspaceId = ?')
+        const now = nowISO()
+        for (let i = 0; i < ids.length; i++) {
+          stmt.run(i, now, ids[i], workspaceId)
+        }
+      })
+    },
+    remove(id) {
+      const goal = goals.get(id)
+      if (!goal) return false
+      runTransaction(db, () => {
+        const linked = db
+          .prepare('UPDATE tasks SET goalId = NULL, updatedAt = ? WHERE workspaceId = ? AND goalId = ?')
+          .run(nowISO(), goal.workspaceId, id)
+        db.prepare('DELETE FROM goals WHERE id = ?').run(id)
+        const unlinkedCount = Number(linked.changes ?? 0)
+        insertActivity(
+          goal.workspaceId,
+          'goal_updated',
+          'goal',
+          id,
+          `Deleted goal “${goal.title}”${unlinkedCount ? ` (${unlinkedCount} task(s) unlinked)` : ''}`,
+        )
+      })
+      return true
+    },
+  }
+
+  const habits = {
+    list(workspaceId, includeArchived = false) {
+      const sql = includeArchived
+        ? 'SELECT * FROM habits WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC'
+        : 'SELECT * FROM habits WHERE workspaceId = ? AND archived = 0 ORDER BY "order" ASC, createdAt ASC'
+      return db.prepare(sql).all(workspaceId).map(mapHabit)
+    },
+    get(id) {
+      return mapHabit(db.prepare('SELECT * FROM habits WHERE id = ?').get(id))
+    },
+    create(workspaceId, input) {
+      const now = nowISO()
+      const habit = {
+        id: input.id || newId(),
+        workspaceId,
+        title: input.title,
+        description: input.description ?? '',
+        frequency: input.frequency ?? 'daily',
+        target: Number(input.target ?? 1),
+        unit: input.unit ?? '',
+        weekDays: input.weekDays ?? [],
+        color: input.color ?? '#8b5cf6',
+        icon: input.icon ?? 'check',
+        archived: Boolean(input.archived),
+        order: input.order ?? 0,
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO habits (
+            id, workspaceId, title, description, frequency, target, unit, weekDays, color, icon, archived, "order", createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          habit.id,
+          habit.workspaceId,
+          habit.title,
+          habit.description,
+          habit.frequency,
+          habit.target,
+          habit.unit,
+          stringifyJson(habit.weekDays, []),
+          habit.color,
+          habit.icon,
+          habit.archived ? 1 : 0,
+          habit.order,
+          habit.createdAt,
+          habit.updatedAt,
+        )
+        insertActivity(workspaceId, 'habit_created', 'habit', habit.id, `Created habit “${habit.title}”`)
+      })
+      return habit
+    },
+    update(id, patch) {
+      const before = habits.get(id)
+      if (!before) return null
+      const next = { ...before, ...patch, id: before.id, workspaceId: before.workspaceId, updatedAt: nowISO() }
+      db.prepare(
+        `UPDATE habits
+         SET title = ?, description = ?, frequency = ?, target = ?, unit = ?, weekDays = ?,
+             color = ?, icon = ?, archived = ?, "order" = ?, updatedAt = ?
+         WHERE id = ?`,
+      ).run(
+        next.title,
+        next.description,
+        next.frequency,
+        next.target,
+        next.unit,
+        stringifyJson(next.weekDays, []),
+        next.color,
+        next.icon,
+        next.archived ? 1 : 0,
+        next.order,
+        next.updatedAt,
+        id,
+      )
+      return next
+    },
+    remove(id) {
+      const habit = habits.get(id)
+      if (!habit) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM habitEntries WHERE habitId = ?').run(id)
+        db.prepare('DELETE FROM habits WHERE id = ?').run(id)
+      })
+      return true
+    },
+  }
+
+  const habitEntries = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.habitId) {
+        clauses.push('habitId = ?')
+        params.push(filters.habitId)
+      }
+      if (filters.day) {
+        clauses.push('day = ?')
+        params.push(filters.day)
+      }
+      if (filters.startDay && filters.endDay) {
+        clauses.push('day >= ? AND day <= ?')
+        params.push(filters.startDay, filters.endDay)
+      }
+      return db
+        .prepare(`SELECT * FROM habitEntries WHERE ${clauses.join(' AND ')} ORDER BY day ASC`)
+        .all(...params)
+        .map(mapHabitEntry)
+    },
+    upsert(workspaceId, input) {
+      const existing = db
+        .prepare('SELECT * FROM habitEntries WHERE habitId = ? AND day = ?')
+        .get(input.habitId, input.day)
+      if (existing) {
+        const nextCount = input.count !== undefined ? Number(input.count) : existing.count
+        const nextNote = input.note !== undefined ? input.note : existing.note
+        db.prepare('UPDATE habitEntries SET count = ?, note = ? WHERE id = ?').run(nextCount, nextNote, existing.id)
+        return mapHabitEntry(db.prepare('SELECT * FROM habitEntries WHERE id = ?').get(existing.id))
+      }
+      const entry = {
+        id: input.id || newId(),
+        workspaceId,
+        habitId: input.habitId,
+        day: input.day,
+        count: Number(input.count ?? 0),
+        note: input.note ?? '',
+        createdAt: input.createdAt || nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO habitEntries (id, workspaceId, habitId, day, count, note, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(entry.id, entry.workspaceId, entry.habitId, entry.day, entry.count, entry.note, entry.createdAt)
+        const habit = habits.get(entry.habitId)
+        if (habit && entry.count > 0) {
+          insertActivity(workspaceId, 'habit_logged', 'habit', habit.id, `Logged “${habit.title}”`, { day: entry.day })
+        }
+      })
+      return entry
+    },
+    update(id, patch) {
+      const existing = mapHabitEntry(db.prepare('SELECT * FROM habitEntries WHERE id = ?').get(id))
+      if (!existing) return null
+      const next = { ...existing, ...patch, id: existing.id, workspaceId: existing.workspaceId }
+      db.prepare('UPDATE habitEntries SET count = ?, note = ? WHERE id = ?').run(next.count, next.note, id)
+      return next
+    },
+    remove(id) {
+      const res = db.prepare('DELETE FROM habitEntries WHERE id = ?').run(id)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const dailyReviews = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.day) {
+        clauses.push('day = ?')
+        params.push(filters.day)
+      }
+      if (filters.startDay && filters.endDay) {
+        clauses.push('day >= ? AND day <= ?')
+        params.push(filters.startDay, filters.endDay)
+      }
+      return db
+        .prepare(`SELECT * FROM dailyReviews WHERE ${clauses.join(' AND ')} ORDER BY day DESC`)
+        .all(...params)
+        .map(mapDailyReview)
+    },
+    upsert(workspaceId, day, input) {
+      const existing = db
+        .prepare('SELECT * FROM dailyReviews WHERE workspaceId = ? AND day = ?')
+        .get(workspaceId, day)
+      const now = nowISO()
+      const record = {
+        id: existing?.id || input.id || newId(),
+        workspaceId,
+        day,
+        score: Number(input.score ?? existing?.score ?? 0),
+        completedTaskIds: input.completedTaskIds ?? (existing ? parseJson(existing.completedTaskIds, []) : []),
+        incompleteTaskIds: input.incompleteTaskIds ?? (existing ? parseJson(existing.incompleteTaskIds, []) : []),
+        selfRating: input.selfRating !== undefined ? input.selfRating : (existing?.selfRating ?? null),
+        wentWell: input.wentWell ?? existing?.wentWell ?? '',
+        blockers: input.blockers ?? existing?.blockers ?? '',
+        improve: input.improve ?? existing?.improve ?? '',
+        notes: input.notes ?? existing?.notes ?? '',
+        createdAt: existing?.createdAt || input.createdAt || now,
+        updatedAt: now,
+      }
+      runTransaction(db, () => {
+        if (existing) {
+          db.prepare(
+            `UPDATE dailyReviews
+             SET score = ?, completedTaskIds = ?, incompleteTaskIds = ?, selfRating = ?,
+                 wentWell = ?, blockers = ?, improve = ?, notes = ?, updatedAt = ?
+             WHERE id = ?`,
+          ).run(
+            record.score,
+            stringifyJson(record.completedTaskIds, []),
+            stringifyJson(record.incompleteTaskIds, []),
+            record.selfRating,
+            record.wentWell,
+            record.blockers,
+            record.improve,
+            record.notes,
+            record.updatedAt,
+            record.id,
+          )
+        } else {
+          db.prepare(
+            `INSERT INTO dailyReviews (
+              id, workspaceId, day, score, completedTaskIds, incompleteTaskIds, selfRating,
+              wentWell, blockers, improve, notes, createdAt, updatedAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            record.id,
+            record.workspaceId,
+            record.day,
+            record.score,
+            stringifyJson(record.completedTaskIds, []),
+            stringifyJson(record.incompleteTaskIds, []),
+            record.selfRating,
+            record.wentWell,
+            record.blockers,
+            record.improve,
+            record.notes,
+            record.createdAt,
+            record.updatedAt,
+          )
+        }
+        insertActivity(
+          workspaceId,
+          'review_saved',
+          'review',
+          record.id,
+          `${existing ? 'Updated' : 'Completed'} daily review for ${day}`,
+          { score: record.score, selfRating: record.selfRating },
+        )
+      })
+      return record
+    },
+    remove(id) {
+      const res = db.prepare('DELETE FROM dailyReviews WHERE id = ?').run(id)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const weeklyReviews = {
+    list(workspaceId, weekStart) {
+      if (weekStart) {
+        return db
+          .prepare('SELECT * FROM weeklyReviews WHERE workspaceId = ? AND weekStart = ?')
+          .all(workspaceId, weekStart)
+          .map(mapWeeklyReview)
+      }
+      return db
+        .prepare('SELECT * FROM weeklyReviews WHERE workspaceId = ? ORDER BY weekStart DESC')
+        .all(workspaceId)
+        .map(mapWeeklyReview)
+    },
+    upsert(workspaceId, weekStart, input) {
+      const existing = db
+        .prepare('SELECT * FROM weeklyReviews WHERE workspaceId = ? AND weekStart = ?')
+        .get(workspaceId, weekStart)
+      const now = nowISO()
+      const record = {
+        id: existing?.id || input.id || newId(),
+        workspaceId,
+        weekStart,
+        score: Number(input.score ?? existing?.score ?? 0),
+        completionRate: Number(input.completionRate ?? existing?.completionRate ?? 0),
+        focusMinutes: Number(input.focusMinutes ?? existing?.focusMinutes ?? 0),
+        bestDay: input.bestDay !== undefined ? input.bestDay : (existing?.bestDay ?? null),
+        weakestDay: input.weakestDay !== undefined ? input.weakestDay : (existing?.weakestDay ?? null),
+        highlights: input.highlights ?? existing?.highlights ?? '',
+        challenges: input.challenges ?? existing?.challenges ?? '',
+        nextWeekFocus: input.nextWeekFocus ?? existing?.nextWeekFocus ?? '',
+        notes: input.notes ?? existing?.notes ?? '',
+        aiAnalysis: input.aiAnalysis !== undefined ? input.aiAnalysis : (existing?.aiAnalysis ?? null),
+        createdAt: existing?.createdAt || input.createdAt || now,
+        updatedAt: now,
+      }
+      runTransaction(db, () => {
+        if (existing) {
+          db.prepare(
+            `UPDATE weeklyReviews
+             SET score = ?, completionRate = ?, focusMinutes = ?, bestDay = ?, weakestDay = ?,
+                 highlights = ?, challenges = ?, nextWeekFocus = ?, notes = ?, aiAnalysis = ?, updatedAt = ?
+             WHERE id = ?`,
+          ).run(
+            record.score,
+            record.completionRate,
+            record.focusMinutes,
+            record.bestDay,
+            record.weakestDay,
+            record.highlights,
+            record.challenges,
+            record.nextWeekFocus,
+            record.notes,
+            record.aiAnalysis,
+            record.updatedAt,
+            record.id,
+          )
+        } else {
+          db.prepare(
+            `INSERT INTO weeklyReviews (
+              id, workspaceId, weekStart, score, completionRate, focusMinutes, bestDay, weakestDay,
+              highlights, challenges, nextWeekFocus, notes, aiAnalysis, createdAt, updatedAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            record.id,
+            record.workspaceId,
+            record.weekStart,
+            record.score,
+            record.completionRate,
+            record.focusMinutes,
+            record.bestDay,
+            record.weakestDay,
+            record.highlights,
+            record.challenges,
+            record.nextWeekFocus,
+            record.notes,
+            record.aiAnalysis,
+            record.createdAt,
+            record.updatedAt,
+          )
+        }
+        insertActivity(
+          workspaceId,
+          'review_saved',
+          'review',
+          record.id,
+          `${existing ? 'Updated' : 'Completed'} weekly review for week of ${weekStart}`,
+          { score: record.score },
+        )
+      })
+      return record
+    },
+    remove(id) {
+      const res = db.prepare('DELETE FROM weeklyReviews WHERE id = ?').run(id)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const achievements = {
+    list(workspaceId) {
+      return db
+        .prepare('SELECT * FROM achievements WHERE workspaceId = ? ORDER BY earnedAt DESC')
+        .all(workspaceId)
+        .map(mapAchievement)
+    },
+    award(workspaceId, { achievementKey, value = 0, title }) {
+      const existing = db
+        .prepare('SELECT * FROM achievements WHERE workspaceId = ? AND achievementKey = ?')
+        .get(workspaceId, achievementKey)
+      if (existing) {
+        return { created: false, record: mapAchievement(existing) }
+      }
+      const record = {
+        id: newId(),
+        workspaceId,
+        achievementKey,
+        earnedAt: nowISO(),
+        value: Number(value ?? 0),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          'INSERT INTO achievements (id, workspaceId, achievementKey, earnedAt, value) VALUES (?, ?, ?, ?, ?)',
+        ).run(record.id, record.workspaceId, record.achievementKey, record.earnedAt, record.value)
+        insertActivity(
+          workspaceId,
+          'achievement_earned',
+          'workspace',
+          record.id,
+          `Earned achievement “${title || achievementKey}”`,
+          { key: achievementKey, value: record.value },
+        )
+      })
+      return { created: true, record }
+    },
+    remove(id) {
+      const res = db.prepare('DELETE FROM achievements WHERE id = ?').run(id)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const activity = {
+    list(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.entityId) {
+        clauses.push('entityId = ?')
+        params.push(filters.entityId)
+      }
+      if (filters.startDay && filters.endDay) {
+        clauses.push('day >= ? AND day <= ?')
+        params.push(filters.startDay, filters.endDay)
+      }
+      const limit = Number(filters.limit) > 0 ? Math.min(Number(filters.limit), 1000) : 200
+      params.push(limit)
+      return db
+        .prepare(`SELECT * FROM activity WHERE ${clauses.join(' AND ')} ORDER BY createdAt DESC LIMIT ?`)
+        .all(...params)
+        .map(mapActivity)
+    },
+    create(workspaceId, input) {
+      return insertActivity(
+        workspaceId,
+        input.type || 'task_updated',
+        input.entityKind || 'workspace',
+        input.entityId || workspaceId,
+        input.summary || '',
+        input.meta || {},
+      )
+    },
+    remove(id) {
+      const res = db.prepare('DELETE FROM activity WHERE id = ?').run(id)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const meta = {
+    list() {
+      return db
+        .prepare('SELECT key, value FROM meta ORDER BY key ASC')
+        .all()
+        .map((r) => ({ key: r.key, value: parseJson(r.value, null) }))
+    },
+    get(key) {
+      const row = db.prepare('SELECT key, value FROM meta WHERE key = ?').get(key)
+      if (!row) return null
+      return { key: row.key, value: parseJson(row.value, null) }
+    },
+    set(key, value) {
+      db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(
+        key,
+        stringifyJson(value, null),
+      )
+      return { key, value }
+    },
+    remove(key) {
+      const res = db.prepare('DELETE FROM meta WHERE key = ?').run(key)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  const folders = {
+    list() {
+      return db
+        .prepare('SELECT workspaceId, name, linkedAt, path FROM folders ORDER BY linkedAt DESC')
+        .all()
+        .map((r) => ({ ...r }))
+    },
+    set(workspaceId, input) {
+      const record = {
+        workspaceId,
+        name: input.name ?? '',
+        linkedAt: input.linkedAt || nowISO(),
+        path: input.path ?? '',
+      }
+      db.prepare(
+        `INSERT INTO folders (workspaceId, name, linkedAt, path)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(workspaceId) DO UPDATE SET name = excluded.name, linkedAt = excluded.linkedAt, path = excluded.path`,
+      ).run(record.workspaceId, record.name, record.linkedAt, record.path)
+      return record
+    },
+    remove(workspaceId) {
+      const res = db.prepare('DELETE FROM folders WHERE workspaceId = ?').run(workspaceId)
+      return Number(res.changes ?? 0) > 0
+    },
+  }
+
+  return {
+    workspaces,
+    projects,
+    tasks,
+    attachments,
+    timeEntries,
+    focusSessions,
+    goals,
+    habits,
+    habitEntries,
+    dailyReviews,
+    weeklyReviews,
+    achievements,
+    activity,
+    meta,
+    folders,
+  }
+}

@@ -9,28 +9,36 @@ import {
   resolveDataDir,
   resolveDistDir,
 } from './config.mjs'
+import { getDatabaseDiagnostics, openFlowDatabase } from './db/database.mjs'
+import { createFlowStore } from './db/store.mjs'
+import { createEventBus } from './events.mjs'
 import { handleProxyRequest } from './proxy.mjs'
+import { createEntitiesRouter } from './routes/entities.mjs'
+import { sendJson } from './routes/httpUtils.mjs'
+import { createStorageRouter } from './routes/storage.mjs'
 import { handleStaticRequest } from './static.mjs'
-
-function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  })
-  res.end(JSON.stringify(payload))
-}
+import { ensureDataDir, getStorageStats } from './storage/dataDir.mjs'
 
 /**
- * Create the main HTTP request handler for FlowOS local server (Stage 1).
+ * Create the main HTTP request handler + initialized SQLite database for FlowOS (Stage 2).
  */
-export function createFlowOSHandler(options = {}) {
+export function createFlowOSApp(options = {}) {
   const distDir = options.distDir ? path.resolve(options.distDir) : resolveDistDir(PROJECT_ROOT)
-  const dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir()
+  const rawDataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir()
   const version = options.version || readAppVersion(PROJECT_ROOT)
-  const stage = options.stage ?? 1
+  const stage = options.stage ?? 2
+
+  const dataDir = ensureDataDir(rawDataDir)
+  const dbHandle = openFlowDatabase(dataDir)
+  const store = createFlowStore(dbHandle.db, dataDir)
+  const eventBus = createEventBus()
+
+  const getDbDiag = () => getDatabaseDiagnostics(dbHandle.db, dbHandle.dbPath)
+  const handleStorageRoute = createStorageRouter(dataDir, getDbDiag, options.openExplorerFn)
+  const handleEntitiesRoute = createEntitiesRouter(store, eventBus)
   const sqliteCheckPromise = checkSqliteAvailable()
 
-  return async function flowOSHandler(req, res) {
+  async function handler(req, res) {
     let url
     try {
       url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
@@ -46,8 +54,11 @@ export function createFlowOSHandler(options = {}) {
       }
       const sqliteAvailable = await sqliteCheckPromise
       const distExists = fs.existsSync(path.join(distDir, 'index.html'))
+      const dbDiag = getDbDiag()
+      const storageStats = getStorageStats(dataDir, dbDiag)
+
       sendJson(res, 200, {
-        ok: true,
+        ok: dbDiag.ok,
         service: 'flowos-server',
         version,
         stage,
@@ -56,9 +67,24 @@ export function createFlowOSHandler(options = {}) {
         nodeVersion: process.version,
         sqliteAvailable,
         dataDir,
+        dataDirExists: storageStats.exists,
+        dataDirHidden: storageStats.hidden,
+        dataDirSystem: storageStats.system,
+        database: storageStats.database,
+        attachments: storageStats.attachments,
+        backups: storageStats.backups,
         distExists,
         timestamp: new Date().toISOString(),
       })
+      return
+    }
+
+    if (url.pathname === '/api/events') {
+      if ((req.method || 'GET').toUpperCase() !== 'GET') {
+        sendJson(res, 405, { ok: false, error: 'Method not allowed' })
+        return
+      }
+      eventBus.handleSubscribe(req, res)
       return
     }
 
@@ -70,6 +96,9 @@ export function createFlowOSHandler(options = {}) {
       return
     }
 
+    if (await handleStorageRoute(req, res, url)) return
+    if (await handleEntitiesRoute(req, res, url)) return
+
     if (url.pathname.startsWith('/api/') || url.pathname === '/api') {
       sendJson(res, 404, { ok: false, error: 'API route not found' })
       return
@@ -77,6 +106,26 @@ export function createFlowOSHandler(options = {}) {
 
     handleStaticRequest(req, res, url.pathname, distDir)
   }
+
+  return {
+    dataDir,
+    dbHandle,
+    store,
+    eventBus,
+    handler,
+    dispose: () => {
+      eventBus.closeAll()
+      try {
+        dbHandle.close()
+      } catch {
+        // Ignore double-close
+      }
+    },
+  }
+}
+
+export function createFlowOSHandler(options = {}) {
+  return createFlowOSApp(options).handler
 }
 
 function listenOnHost(handler, port, host) {
@@ -115,60 +164,88 @@ function listenOnHost(handler, port, host) {
  */
 export async function startFlowOSServer(options = {}) {
   const port = options.port ?? DEFAULT_PORT
-  const handler = createFlowOSHandler(options)
+  const app = createFlowOSApp(options)
+  const servers = []
+  const hosts = []
 
-  // If caller explicitly sets a host (e.g. in tests), bind only that loopback host.
-  if (options.host) {
-    const server = await listenOnHost(handler, port, options.host)
-    const addr = server.address()
+  try {
+    if (options.host) {
+      const server = await listenOnHost(app.handler, port, options.host)
+      servers.push(server)
+      hosts.push(options.host)
+      const addr = server.address()
+      const boundPort = typeof addr === 'object' && addr ? addr.port : port
+      return {
+        servers,
+        hosts,
+        port: boundPort,
+        dataDir: app.dataDir,
+        db: app.dbHandle.db,
+        store: app.store,
+        close: async () => {
+          app.eventBus.closeAll()
+          await Promise.all(
+            servers.map(
+              (s) =>
+                new Promise((resolve) => {
+                  s.close(() => resolve())
+                  s.closeAllConnections?.()
+                }),
+            ),
+          )
+          app.dispose()
+        },
+      }
+    }
+
+    const ipv4Server = await listenOnHost(app.handler, port, '127.0.0.1')
+    servers.push(ipv4Server)
+    hosts.push('127.0.0.1')
+    const addr = ipv4Server.address()
     const boundPort = typeof addr === 'object' && addr ? addr.port : port
+
+    if (boundPort > 0) {
+      try {
+        const ipv6Server = await listenOnHost(app.handler, boundPort, '::1')
+        servers.push(ipv6Server)
+        hosts.push('::1')
+      } catch {
+        // IPv6 loopback may be disabled or unavailable; 127.0.0.1 is sufficient.
+      }
+    }
+
     return {
-      servers: [server],
-      hosts: [options.host],
+      servers,
+      hosts,
       port: boundPort,
-      close: () =>
-        Promise.all(
-          [server].map(
+      dataDir: app.dataDir,
+      db: app.dbHandle.db,
+      store: app.store,
+      close: async () => {
+        app.eventBus.closeAll()
+        await Promise.all(
+          servers.map(
             (s) =>
               new Promise((resolve) => {
                 s.close(() => resolve())
+                s.closeAllConnections?.()
               }),
           ),
-        ),
+        )
+        app.dispose()
+      },
     }
-  }
-
-  // Bind IPv4 loopback first (required), then IPv6 loopback (best-effort) so Chrome on Windows
-  // always connects via `http://localhost:<port>` without exposing anything on LAN.
-  const ipv4Server = await listenOnHost(handler, port, '127.0.0.1')
-  const addr = ipv4Server.address()
-  const boundPort = typeof addr === 'object' && addr ? addr.port : port
-  const servers = [ipv4Server]
-  const hosts = ['127.0.0.1']
-
-  if (boundPort > 0) {
-    try {
-      const ipv6Server = await listenOnHost(handler, boundPort, '::1')
-      servers.push(ipv6Server)
-      hosts.push('::1')
-    } catch {
-      // IPv6 loopback may be disabled or already occupied; 127.0.0.1 is sufficient.
-    }
-  }
-
-  return {
-    servers,
-    hosts,
-    port: boundPort,
-    close: async () => {
-      await Promise.all(
-        servers.map(
-          (s) =>
-            new Promise((resolve) => {
-              s.close(() => resolve())
-            }),
-        ),
-      )
-    },
+  } catch (err) {
+    await Promise.all(
+      servers.map(
+        (s) =>
+          new Promise((resolve) => {
+            s.close(() => resolve())
+            s.closeAllConnections?.()
+          }),
+      ),
+    )
+    app.dispose()
+    throw err
   }
 }

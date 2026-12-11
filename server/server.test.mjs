@@ -3,10 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startFlowOSServer } from './app.mjs'
+import { resolveDataDir } from './config.mjs'
 import { resolveProxyTarget } from './proxy.mjs'
 
-describe('FlowOS local server (Stage 1)', () => {
+describe('FlowOS local server (Stage 1 core)', () => {
   let tempDistDir = ''
+  let tempDataDir = ''
   let serverInstance = null
 
   afterEach(async () => {
@@ -18,23 +20,35 @@ describe('FlowOS local server (Stage 1)', () => {
       fs.rmSync(tempDistDir, { recursive: true, force: true })
       tempDistDir = ''
     }
+    if (tempDataDir && fs.existsSync(tempDataDir)) {
+      fs.rmSync(tempDataDir, { recursive: true, force: true })
+      tempDataDir = ''
+    }
   })
 
-  function createTempDist() {
-    tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-server-test-'))
+  function createTempEnv() {
+    tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-dist-test-'))
     fs.mkdirSync(path.join(tempDistDir, 'assets'), { recursive: true })
     fs.writeFileSync(path.join(tempDistDir, 'index.html'), '<!doctype html><html><body>FlowOS</body></html>')
     fs.writeFileSync(path.join(tempDistDir, 'assets', 'app.js'), 'console.log("flowos");')
-    return tempDistDir
+    tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-data-test-'))
+    return { distDir: tempDistDir, dataDir: tempDataDir }
   }
 
-  it('serves /api/health and returns 404 for unknown /api routes', async () => {
-    const distDir = createTempDist()
+  it('resolves default dataDir to D:\\FlowOS-Data and honors FLOWOS_DATA_DIR', () => {
+    expect(resolveDataDir({})).toBe('D:\\FlowOS-Data')
+    expect(resolveDataDir({ FLOWOS_DATA_DIR: tempDataDir || os.tmpdir() })).toBe(
+      path.resolve(tempDataDir || os.tmpdir()),
+    )
+  })
+
+  it('serves /api/health with dataDir/db info and returns 404 for unknown /api routes', async () => {
+    const { distDir, dataDir } = createTempEnv()
     serverInstance = await startFlowOSServer({
       host: '127.0.0.1',
       port: 0,
       distDir,
-      dataDir: 'D:\\FlowOS-Data',
+      dataDir,
     })
 
     const baseUrl = `http://127.0.0.1:${serverInstance.port}`
@@ -43,21 +57,27 @@ describe('FlowOS local server (Stage 1)', () => {
     const health = await healthRes.json()
     expect(health.ok).toBe(true)
     expect(health.service).toBe('flowos-server')
-    expect(health.stage).toBe(1)
+    expect(health.stage).toBe(2)
     expect(health.distExists).toBe(true)
     expect(health.sqliteAvailable).toBe(true)
-    expect(health.dataDir).toBe('D:\\FlowOS-Data')
+    expect(health.dataDir).toBe(dataDir)
+    expect(health.dataDirExists).toBe(true)
+    expect(health.database.ok).toBe(true)
+    expect(health.database.journalMode).toBe('wal')
+    expect(health.database.foreignKeys).toBe(true)
+    expect(health.database.tablesCount).toBe(16)
 
     const missingApiRes = await fetch(`${baseUrl}/api/unknown`)
     expect(missingApiRes.status).toBe(404)
   })
 
   it('serves dist static assets, handles SPA fallback, and blocks traversal', async () => {
-    const distDir = createTempDist()
+    const { distDir, dataDir } = createTempEnv()
     serverInstance = await startFlowOSServer({
       host: '127.0.0.1',
       port: 0,
       distDir,
+      dataDir,
     })
 
     const baseUrl = `http://127.0.0.1:${serverInstance.port}`
@@ -112,11 +132,12 @@ describe('FlowOS local server (Stage 1)', () => {
       })
     }
 
-    const distDir = createTempDist()
+    const { distDir, dataDir } = createTempEnv()
     serverInstance = await startFlowOSServer({
       host: '127.0.0.1',
       port: 0,
       distDir,
+      dataDir,
       fetchFn: mockFetch,
     })
 
@@ -146,11 +167,12 @@ describe('FlowOS local server (Stage 1)', () => {
   })
 
   it('returns 502 when upstream proxy fetch throws', async () => {
-    const distDir = createTempDist()
+    const { distDir, dataDir } = createTempEnv()
     serverInstance = await startFlowOSServer({
       host: '127.0.0.1',
       port: 0,
       distDir,
+      dataDir,
       fetchFn: async () => {
         throw new Error('Network unreachable')
       },

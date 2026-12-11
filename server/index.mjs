@@ -58,7 +58,9 @@ async function main() {
   }
 
   const hostLabel = instance.hosts.join(', ')
-  console.log(`[FlowOS] Local server listening on http://localhost:${instance.port} (${hostLabel})`)
+  console.log(
+    `[FlowOS] Local server (Stage 2) listening on http://localhost:${instance.port} (${hostLabel}) | dataDir=${instance.dataDir}`,
+  )
 
   let shuttingDown = false
   const shutdown = async () => {
