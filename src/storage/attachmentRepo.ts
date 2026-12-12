@@ -1,13 +1,22 @@
+import {
+  apiDelete,
+  apiGet,
+  apiGetOptional,
+  downloadAttachmentBlob,
+  uploadAttachment,
+} from '@/api/client'
 import { db } from '@/database/db'
 import { MAX_INLINE_ATTACHMENT_BYTES } from '@/config/constants'
 import { logActivity } from '@/storage/activityRepo'
+import { isServerStorage } from '@/storage/driver'
 import {
   deleteFileFromFolder,
   getLinkedFolder,
   readFileFromFolder,
   writeFileToFolder,
 } from '@/storage/fileSystem'
-import type { Attachment, ID } from '@/types'
+import { workspaceRepo } from '@/storage/workspaceRepo'
+import type { Attachment, ID, Project, Task } from '@/types'
 import { nowISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -21,8 +30,8 @@ import { newId } from '@/utils/id'
  *    `<folder>/attachments/<taskId>/<filename>` and only metadata lives in
  *    IndexedDB. This is what makes the files usable outside the browser.
  *
- * The backend is chosen per upload, recorded on the row, and honoured on read,
- * so a workspace can contain a mix (e.g. files added before a folder was linked).
+ * In `'server'` mode, attachment metadata lives in SQLite and binary bytes are
+ * persisted on disk under `<DATA_DIR>/blobs/<workspaceId>/<attachmentId>`.
  */
 
 export interface DeletedAttachmentBackup {
@@ -34,24 +43,66 @@ export type AttachResult =
   | { ok: true; attachment: Attachment }
   | { ok: false; error: string }
 
+async function findServerAttachments(
+  queryKey: 'taskId' | 'projectId',
+  targetId: ID,
+  hintWorkspaceId?: ID | null,
+): Promise<Attachment[]> {
+  if (hintWorkspaceId) {
+    return apiGet<Attachment[]>(
+      `/api/workspaces/${encodeURIComponent(hintWorkspaceId)}/attachments?${queryKey}=${encodeURIComponent(targetId)}`,
+    )
+  }
+  const activeId = await workspaceRepo.getActiveId()
+  if (activeId) {
+    const rows = await apiGet<Attachment[]>(
+      `/api/workspaces/${encodeURIComponent(activeId)}/attachments?${queryKey}=${encodeURIComponent(targetId)}`,
+    )
+    if (rows.length > 0) return rows
+  }
+  const workspaces = await workspaceRepo.list()
+  for (const ws of workspaces) {
+    if (ws.id === activeId) continue
+    const rows = await apiGet<Attachment[]>(
+      `/api/workspaces/${encodeURIComponent(ws.id)}/attachments?${queryKey}=${encodeURIComponent(targetId)}`,
+    )
+    if (rows.length > 0) return rows
+  }
+  return []
+}
+
 export const attachmentRepo = {
-  forTask(taskId: ID) {
+  async forTask(taskId: ID): Promise<Attachment[]> {
+    if (isServerStorage()) {
+      const task = await apiGetOptional<Task>(`/api/tasks/${encodeURIComponent(taskId)}`)
+      return findServerAttachments('taskId', taskId, task?.workspaceId)
+    }
     return db.attachments.where('taskId').equals(taskId).toArray()
   },
 
-  forProject(projectId: ID) {
+  async forProject(projectId: ID): Promise<Attachment[]> {
+    if (isServerStorage()) {
+      const project = await apiGetOptional<Project>(`/api/projects/${encodeURIComponent(projectId)}`)
+      return findServerAttachments('projectId', projectId, project?.workspaceId)
+    }
     return db.attachments.where('projectId').equals(projectId).toArray()
   },
 
-  forWorkspace(workspaceId: ID) {
+  async forWorkspace(workspaceId: ID): Promise<Attachment[]> {
+    if (isServerStorage()) {
+      return apiGet<Attachment[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/attachments`)
+    }
     return db.attachments.where('workspaceId').equals(workspaceId).toArray()
   },
 
-  get(id: ID) {
+  async get(id: ID): Promise<Attachment | undefined> {
+    if (isServerStorage()) {
+      return apiGetOptional<Attachment>(`/api/attachments/${encodeURIComponent(id)}`)
+    }
     return db.attachments.get(id)
   },
 
-  /** Store a file against a task (or project). Prefers the linked folder. */
+  /** Store a file against a task (or project). Prefers the linked folder in browser mode. */
   async add(
     workspaceId: ID,
     target: { taskId?: ID | null; projectId?: ID | null },
@@ -63,6 +114,22 @@ export const attachmentRepo = {
         error: `“${file.name}” is ${Math.round(file.size / 1024 / 1024)} MB. The limit is ${
           MAX_INLINE_ATTACHMENT_BYTES / 1024 / 1024
         } MB per file.`,
+      }
+    }
+
+    if (isServerStorage()) {
+      try {
+        const attachment = await uploadAttachment(workspaceId, {
+          id: newId(),
+          taskId: target.taskId ?? null,
+          projectId: target.projectId ?? null,
+          filename: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          data: file,
+        })
+        return { ok: true, attachment }
+      } catch (error) {
+        return { ok: false, error: (error as Error).message || 'Could not upload the file.' }
       }
     }
 
@@ -149,6 +216,15 @@ export const attachmentRepo = {
 
   /** Resolve the actual bytes, whichever backend holds them. */
   async resolveBlob(attachment: Attachment): Promise<{ ok: true; blob: Blob } | { ok: false; error: string }> {
+    if (isServerStorage()) {
+      try {
+        const blob = await downloadAttachmentBlob(attachment.id, attachment.mimeType)
+        return { ok: true, blob }
+      } catch (error) {
+        return { ok: false, error: (error as Error).message || 'Could not load the file from server.' }
+      }
+    }
+
     if (attachment.storage === 'indexeddb') {
       if (!attachment.blobKey) return { ok: false, error: 'Attachment record has no blob reference.' }
       const record = await db.blobs.get(attachment.blobKey)
@@ -182,6 +258,11 @@ export const attachmentRepo = {
   },
 
   async remove(id: ID): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (isServerStorage()) {
+      await apiDelete(`/api/attachments/${encodeURIComponent(id)}`)
+      return { ok: true }
+    }
+
     const attachment = await db.attachments.get(id)
     if (!attachment) return { ok: true }
 
@@ -214,7 +295,7 @@ export const attachmentRepo = {
 
   /** Capture attachment metadata and bytes for a task before deletion (for Undo). */
   async captureForTask(taskId: ID): Promise<DeletedAttachmentBackup[]> {
-    const rows = await db.attachments.where('taskId').equals(taskId).toArray()
+    const rows = await attachmentRepo.forTask(taskId)
     const backups: DeletedAttachmentBackup[] = []
     for (const row of rows) {
       const resolved = await attachmentRepo.resolveBlob(row)
@@ -228,6 +309,21 @@ export const attachmentRepo = {
 
   /** Restore previously captured attachments (blobs + rows) for Undo. */
   async restoreBackups(backups: DeletedAttachmentBackup[]): Promise<void> {
+    if (isServerStorage()) {
+      for (const { attachment, blob } of backups) {
+        if (!blob) continue
+        await uploadAttachment(attachment.workspaceId, {
+          id: attachment.id,
+          taskId: attachment.taskId,
+          projectId: attachment.projectId,
+          filename: attachment.filename,
+          mimeType: attachment.mimeType,
+          data: blob,
+        })
+      }
+      return
+    }
+
     for (const { attachment, blob } of backups) {
       let restored = attachment
       if (attachment.storage === 'filesystem' && attachment.filePath && blob) {
@@ -253,6 +349,12 @@ export const attachmentRepo = {
 
   /** Cascade helper used by task deletion. Returns how many were removed. */
   async removeForTask(taskId: ID): Promise<number> {
+    if (isServerStorage()) {
+      const rows = await attachmentRepo.forTask(taskId)
+      await Promise.all(rows.map((r) => apiDelete(`/api/attachments/${encodeURIComponent(r.id)}`)))
+      return rows.length
+    }
+
     const rows = await db.attachments.where('taskId').equals(taskId).toArray()
     for (const row of rows) {
       if (row.storage === 'indexeddb' && row.blobKey) await db.blobs.delete(row.blobKey)
@@ -266,6 +368,12 @@ export const attachmentRepo = {
   },
 
   async removeForProject(projectId: ID): Promise<number> {
+    if (isServerStorage()) {
+      const rows = await attachmentRepo.forProject(projectId)
+      await Promise.all(rows.map((r) => apiDelete(`/api/attachments/${encodeURIComponent(r.id)}`)))
+      return rows.length
+    }
+
     const rows = await db.attachments.where('projectId').equals(projectId).toArray()
     for (const row of rows) {
       if (row.storage === 'indexeddb' && row.blobKey) await db.blobs.delete(row.blobKey)
@@ -275,7 +383,7 @@ export const attachmentRepo = {
   },
 
   async totalSize(workspaceId: ID): Promise<number> {
-    const rows = await db.attachments.where('workspaceId').equals(workspaceId).toArray()
+    const rows = await attachmentRepo.forWorkspace(workspaceId)
     return rows.reduce((acc, r) => acc + r.size, 0)
   },
 }

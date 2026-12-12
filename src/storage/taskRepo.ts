@@ -1,10 +1,18 @@
+import {
+  apiGet,
+  apiGetOptional,
+  apiPatchOptional,
+  apiPost,
+  apiRequestJson,
+} from '@/api/client'
 import { db } from '@/database/db'
 import { createTask } from '@/database/factories'
 import { CLOSED_TASK_STATUSES } from '@/config/constants'
 import { logActivity } from '@/storage/activityRepo'
 import { attachmentRepo, type DeletedAttachmentBackup } from '@/storage/attachmentRepo'
+import { isServerStorage } from '@/storage/driver'
 import { nextOccurrence } from '@/services/recurrence'
-import type { DayKey, ID, Priority, Task, TaskStatus, TimeEntry } from '@/types'
+import type { DayKey, FocusSession, ID, Priority, Task, TaskStatus, TimeEntry } from '@/types'
 import { nowISO, toDayKey, toISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -74,26 +82,84 @@ function matchesFilter(task: Task, filter: TaskFilter, now: Date): boolean {
   return true
 }
 
+function collectSubtreeIds(all: Task[], rootId: ID): ID[] {
+  const childrenOf = new Map<ID, ID[]>()
+  for (const t of all) {
+    if (!t.parentTaskId) continue
+    const list = childrenOf.get(t.parentTaskId)
+    if (list) list.push(t.id)
+    else childrenOf.set(t.parentTaskId, [t.id])
+  }
+  const out: ID[] = []
+  const queue = [rootId]
+  const seen = new Set<ID>()
+  while (queue.length) {
+    const id = queue.shift()!
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+    for (const child of childrenOf.get(id) ?? []) queue.push(child)
+  }
+  return out
+}
+
+function sortTopologicallyParentsFirst(tasks: Task[]): Task[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const depthOf = (task: Task): number => {
+    let depth = 0
+    let cur: Task | undefined = task
+    const seen = new Set<ID>()
+    while (cur?.parentTaskId && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      const parent = byId.get(cur.parentTaskId)
+      if (!parent) break
+      depth++
+      cur = parent
+    }
+    return depth
+  }
+  return [...tasks].sort((a, b) => depthOf(a) - depthOf(b))
+}
+
 export const taskRepo = {
-  get(id: ID) {
+  async get(id: ID): Promise<Task | undefined> {
+    if (isServerStorage()) {
+      return apiGetOptional<Task>(`/api/tasks/${encodeURIComponent(id)}`)
+    }
     return db.tasks.get(id)
   },
 
   async getMany(ids: ID[]): Promise<Task[]> {
     if (ids.length === 0) return []
+    if (isServerStorage()) {
+      const items = await Promise.all(ids.map((id) => taskRepo.get(id)))
+      return items.filter((t): t is Task => Boolean(t))
+    }
     const rows = await db.tasks.bulkGet(ids)
     return rows.filter((t): t is Task => Boolean(t))
   },
 
-  allForWorkspace(workspaceId: ID) {
+  async allForWorkspace(workspaceId: ID): Promise<Task[]> {
+    if (isServerStorage()) {
+      return apiGet<Task[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/tasks`)
+    }
     return db.tasks.where('workspaceId').equals(workspaceId).toArray()
   },
 
   /** Filtered list. Runs the indexed narrowing first, then in-memory predicates. */
   async list(workspaceId: ID, filter: TaskFilter = {}): Promise<Task[]> {
     let rows: Task[]
-    // Use the most selective available index to avoid a full workspace scan.
-    if (filter.projectId !== undefined && filter.projectId !== null) {
+    if (isServerStorage()) {
+      const params = new URLSearchParams()
+      if (filter.projectId !== undefined && filter.projectId !== null) params.set('projectId', filter.projectId)
+      if (filter.status && filter.status.length === 1) params.set('status', filter.status[0])
+      if (filter.goalId !== undefined && filter.goalId !== null) params.set('goalId', filter.goalId)
+      if (!filter.includeArchived) params.set('archived', 'false')
+      const qs = params.toString()
+      rows = await apiGet<Task[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks${qs ? `?${qs}` : ''}`,
+      )
+    } else if (filter.projectId !== undefined && filter.projectId !== null) {
       rows = await db.tasks
         .where('[workspaceId+projectId]')
         .equals([workspaceId, filter.projectId])
@@ -126,7 +192,7 @@ export const taskRepo = {
     open: number
     total: number
   }> {
-    const tasks = await db.tasks.where('workspaceId').equals(workspaceId).toArray()
+    const tasks = await taskRepo.allForWorkspace(workspaceId)
     const now = new Date()
     let inbox = 0
     let blocked = 0
@@ -152,8 +218,8 @@ export const taskRepo = {
     attachments: Map<ID, number>
   }> {
     const [tasks, attachments] = await Promise.all([
-      db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-      db.attachments.where('workspaceId').equals(workspaceId).toArray(),
+      taskRepo.allForWorkspace(workspaceId),
+      attachmentRepo.forWorkspace(workspaceId),
     ])
     const subtasks = new Map<ID, { total: number; completed: number }>()
     for (const t of tasks) {
@@ -173,20 +239,39 @@ export const taskRepo = {
     return { subtasks, attachments: attMap }
   },
 
-  subtasks(workspaceId: ID, parentTaskId: ID) {
+  async subtasks(workspaceId: ID, parentTaskId: ID): Promise<Task[]> {
+    if (isServerStorage()) {
+      return apiGet<Task[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks?parentTaskId=${encodeURIComponent(parentTaskId)}`,
+      )
+    }
     return db.tasks.where('[workspaceId+parentTaskId]').equals([workspaceId, parentTaskId]).toArray()
   },
 
-  byProject(workspaceId: ID, projectId: ID) {
+  async byProject(workspaceId: ID, projectId: ID): Promise<Task[]> {
+    if (isServerStorage()) {
+      return apiGet<Task[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks?projectId=${encodeURIComponent(projectId)}`,
+      )
+    }
     return db.tasks.where('[workspaceId+projectId]').equals([workspaceId, projectId]).toArray()
   },
 
-  byGoal(workspaceId: ID, goalId: ID) {
+  async byGoal(workspaceId: ID, goalId: ID): Promise<Task[]> {
+    if (isServerStorage()) {
+      return apiGet<Task[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/tasks?goalId=${encodeURIComponent(goalId)}`,
+      )
+    }
     return db.tasks.where('[workspaceId+goalId]').equals([workspaceId, goalId]).toArray()
   },
 
   /** Tasks scheduled to start inside a window — the planner and calendar query. */
-  scheduledBetween(workspaceId: ID, startISO: string, endISO: string) {
+  async scheduledBetween(workspaceId: ID, startISO: string, endISO: string): Promise<Task[]> {
+    if (isServerStorage()) {
+      const all = await taskRepo.allForWorkspace(workspaceId)
+      return all.filter((t) => Boolean(t.startDate && t.startDate >= startISO && t.startDate <= endISO))
+    }
     return db.tasks
       .where('[workspaceId+startDate]')
       .between([workspaceId, startISO], [workspaceId, endISO], true, true)
@@ -194,7 +279,11 @@ export const taskRepo = {
   },
 
   /** Tasks *due* inside a window, regardless of whether they are scheduled. */
-  dueBetween(workspaceId: ID, startISO: string, endISO: string) {
+  async dueBetween(workspaceId: ID, startISO: string, endISO: string): Promise<Task[]> {
+    if (isServerStorage()) {
+      const all = await taskRepo.allForWorkspace(workspaceId)
+      return all.filter((t) => Boolean(t.dueDate && t.dueDate >= startISO && t.dueDate <= endISO))
+    }
     return db.tasks
       .where('[workspaceId+dueDate]')
       .between([workspaceId, startISO], [workspaceId, endISO], true, true)
@@ -202,6 +291,13 @@ export const taskRepo = {
   },
 
   async overdue(workspaceId: ID, now: Date = new Date()): Promise<Task[]> {
+    if (isServerStorage()) {
+      const nowStr = toISO(now)
+      const all = await taskRepo.allForWorkspace(workspaceId)
+      return all
+        .filter((t) => !t.archived && !CLOSED_TASK_STATUSES.includes(t.status) && Boolean(t.dueDate && t.dueDate < nowStr))
+        .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
+    }
     const rows = await db.tasks
       .where('[workspaceId+dueDate]')
       .between([workspaceId, ''], [workspaceId, toISO(now)], true, false)
@@ -213,6 +309,9 @@ export const taskRepo = {
 
   async create(workspaceId: ID, input: Partial<Task> = {}): Promise<Task> {
     const task = createTask(workspaceId, input)
+    if (isServerStorage()) {
+      return apiPost<Task>(`/api/workspaces/${encodeURIComponent(workspaceId)}/tasks`, task)
+    }
     await db.tasks.add(task)
     await logActivity(
       workspaceId,
@@ -226,6 +325,13 @@ export const taskRepo = {
   },
 
   async createMany(workspaceId: ID, inputs: Partial<Task>[]): Promise<Task[]> {
+    if (isServerStorage()) {
+      const created: Task[] = []
+      for (const input of inputs) {
+        created.push(await taskRepo.create(workspaceId, input))
+      }
+      return created
+    }
     const tasks = inputs.map((i) => createTask(workspaceId, i))
     await db.tasks.bulkAdd(tasks)
     for (const t of tasks) {
@@ -242,6 +348,9 @@ export const taskRepo = {
    * and "deadline changed" as behavioural signals, not incidental edits.
    */
   async update(id: ID, patch: Partial<Task>): Promise<Task | undefined> {
+    if (isServerStorage()) {
+      return apiPatchOptional<Task>(`/api/tasks/${encodeURIComponent(id)}`, patch)
+    }
     const before = await db.tasks.get(id)
     if (!before) return undefined
     const next: Task = { ...before, ...patch, updatedAt: nowISO() }
@@ -295,13 +404,33 @@ export const taskRepo = {
   },
 
   /**
-   * Bulk schedule or reschedule tasks within a single atomic Dexie transaction.
+   * Bulk schedule or reschedule tasks within a single atomic transaction.
    * Minimizes table locking and eliminates live-query churn.
    */
   async bulkUpdateSchedule(
     patches: { id: ID; startDate?: string | null; status?: TaskStatus; estimatedDuration?: number }[],
   ): Promise<void> {
     if (patches.length === 0) return
+
+    if (isServerStorage()) {
+      const tasks = await taskRepo.getMany(patches.map((p) => p.id))
+      const byWorkspace = new Map<ID, typeof patches>()
+      const wsById = new Map(tasks.map((t) => [t.id, t.workspaceId]))
+      for (const p of patches) {
+        const wsId = wsById.get(p.id)
+        if (!wsId) continue
+        const list = byWorkspace.get(wsId) ?? []
+        list.push(p)
+        byWorkspace.set(wsId, list)
+      }
+      for (const [wsId, wsPatches] of byWorkspace) {
+        await apiPost(`/api/workspaces/${encodeURIComponent(wsId)}/tasks/bulk-schedule`, {
+          patches: wsPatches,
+        })
+      }
+      return
+    }
+
     const ids = patches.map((p) => p.id)
     await db.transaction('rw', [db.tasks, db.activity], async () => {
       const existing = await db.tasks.bulkGet(ids)
@@ -346,18 +475,47 @@ export const taskRepo = {
    * next occurrence of a recurring task.
    */
   async setStatus(id: ID, status: TaskStatus): Promise<Task | undefined> {
-    const before = await db.tasks.get(id)
+    const before = await taskRepo.get(id)
     if (!before) return undefined
     const closing = CLOSED_TASK_STATUSES.includes(status)
     const wasClosed = CLOSED_TASK_STATUSES.includes(before.status)
+    const completedAt = status === 'completed' ? (before.completedAt ?? nowISO()) : null
+    const manualProgress =
+      status === 'completed' ? 100 : before.manualProgress === 100 ? null : before.manualProgress
+
+    if (isServerStorage()) {
+      const next = await apiPatchOptional<Task>(`/api/tasks/${encodeURIComponent(id)}`, {
+        status,
+        completedAt,
+        manualProgress,
+      })
+      if (!next) return undefined
+
+      if (status === 'completed' && !wasClosed) {
+        const subs = await taskRepo.subtasks(next.workspaceId, id)
+        await Promise.all(
+          subs
+            .filter((sub) => !CLOSED_TASK_STATUSES.includes(sub.status))
+            .map((sub) =>
+              apiPatchOptional(`/api/tasks/${encodeURIComponent(sub.id)}`, {
+                status: 'completed',
+                completedAt: nowISO(),
+                manualProgress: 100,
+              }),
+            ),
+        )
+        if (next.recurrence) await taskRepo.spawnNextOccurrence(next)
+      }
+      return next
+    }
 
     const next: Task = {
       ...before,
       status,
-      completedAt: status === 'completed' ? (before.completedAt ?? nowISO()) : null,
+      completedAt,
       // Reaching a terminal state means 100%; reopening drops the override so
       // progress falls back to being derived from subtasks again.
-      manualProgress: status === 'completed' ? 100 : before.manualProgress === 100 ? null : before.manualProgress,
+      manualProgress,
       updatedAt: nowISO(),
     }
     await db.tasks.put(next)
@@ -400,7 +558,7 @@ export const taskRepo = {
   },
 
   async toggleComplete(id: ID): Promise<Task | undefined> {
-    const task = await db.tasks.get(id)
+    const task = await taskRepo.get(id)
     if (!task) return undefined
     return taskRepo.setStatus(task.id, task.status === 'completed' ? 'planned' : 'completed')
   },
@@ -437,6 +595,16 @@ export const taskRepo = {
       notes: task.notes,
       recurrenceSourceId: task.recurrenceSourceId ?? task.id,
     })
+
+    if (isServerStorage()) {
+      const created = await apiPost<Task>(
+        `/api/workspaces/${encodeURIComponent(task.workspaceId)}/tasks`,
+        clone,
+      )
+      await apiPatchOptional(`/api/tasks/${encodeURIComponent(task.id)}`, { recurrence: null })
+      return created
+    }
+
     await db.tasks.add(clone)
     // The finished instance stops recurring; the new row owns the rule now.
     await db.tasks.update(task.id, { recurrence: null })
@@ -452,7 +620,7 @@ export const taskRepo = {
 
   /** Deep copy including subtasks, links and dependency edges. */
   async duplicate(id: ID): Promise<Task | undefined> {
-    const source = await db.tasks.get(id)
+    const source = await taskRepo.get(id)
     if (!source) return undefined
     const copy = createTask(source.workspaceId, {
       ...source,
@@ -467,9 +635,33 @@ export const taskRepo = {
       updatedAt: nowISO(),
       order: Date.now(),
     })
-    await db.tasks.add(copy)
 
     const subs = await taskRepo.subtasks(source.workspaceId, source.id)
+
+    if (isServerStorage()) {
+      const createdCopy = await apiPost<Task>(
+        `/api/workspaces/${encodeURIComponent(source.workspaceId)}/tasks`,
+        copy,
+      )
+      for (const sub of subs) {
+        const subCopy = createTask(sub.workspaceId, {
+          ...sub,
+          id: newId(),
+          parentTaskId: createdCopy.id,
+          completedAt: null,
+          actualDuration: 0,
+          manualProgress: null,
+          status: sub.status === 'completed' ? 'planned' : sub.status,
+          links: sub.links.map((l) => ({ ...l, id: newId() })),
+          createdAt: nowISO(),
+          updatedAt: nowISO(),
+        })
+        await apiPost(`/api/workspaces/${encodeURIComponent(sub.workspaceId)}/tasks`, subCopy)
+      }
+      return createdCopy
+    }
+
+    await db.tasks.add(copy)
     for (const sub of subs) {
       await db.tasks.add(
         createTask(sub.workspaceId, {
@@ -509,6 +701,65 @@ export const taskRepo = {
     timeEntries: number
     snapshot?: DeletedTaskSnapshot
   }> {
+    if (isServerStorage()) {
+      const task = await taskRepo.get(id)
+      if (!task) return { tasks: 0, attachments: 0, timeEntries: 0 }
+
+      const wsEncoded = encodeURIComponent(task.workspaceId)
+      const [allTasks, allTimeEntries, allFocusSessions] = await Promise.all([
+        taskRepo.allForWorkspace(task.workspaceId),
+        apiGet<TimeEntry[]>(`/api/workspaces/${wsEncoded}/time-entries`),
+        apiGet<FocusSession[]>(`/api/workspaces/${wsEncoded}/focus-sessions`),
+      ])
+
+      const ids = collectSubtreeIds(allTasks, id)
+      const idSet = new Set(ids)
+      const taskById = new Map(allTasks.map((t) => [t.id, t]))
+      const deletedTasks = ids.map((tid) => taskById.get(tid)).filter((t): t is Task => Boolean(t))
+
+      const deletedAttachments: DeletedAttachmentBackup[] = []
+      for (const tid of ids) {
+        const captured = await attachmentRepo.captureForTask(tid)
+        deletedAttachments.push(...captured)
+      }
+
+      const deletedTimeEntries = allTimeEntries.filter((e) => e.taskId && idSet.has(e.taskId))
+      const focusSessionTaskLinks = allFocusSessions
+        .filter((s) => s.taskId && idSet.has(s.taskId))
+        .map((s) => ({ sessionId: s.id, taskId: s.taskId! }))
+
+      const removedDependencyLinks: { dependentTaskId: ID; dependencyId: ID }[] = []
+      for (const dep of allTasks) {
+        if (idSet.has(dep.id)) continue
+        for (const depId of dep.dependencies) {
+          if (idSet.has(depId)) {
+            removedDependencyLinks.push({ dependentTaskId: dep.id, dependencyId: depId })
+          }
+        }
+      }
+
+      const { data: summary } = await apiRequestJson<{
+        ok: boolean
+        id: string
+        tasks: number
+        attachments: number
+        timeEntries: number
+      }>(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+      return {
+        tasks: summary.tasks,
+        attachments: summary.attachments,
+        timeEntries: summary.timeEntries,
+        snapshot: {
+          tasks: deletedTasks,
+          attachments: deletedAttachments,
+          timeEntries: deletedTimeEntries,
+          focusSessionTaskLinks,
+          removedDependencyLinks,
+        },
+      }
+    }
+
     const task = await db.tasks.get(id)
     if (!task) return { tasks: 0, attachments: 0, timeEntries: 0 }
 
@@ -591,6 +842,56 @@ export const taskRepo = {
 
     if (snapshot.tasks.length === 0) return
 
+    if (isServerStorage()) {
+      const ordered = sortTopologicallyParentsFirst(snapshot.tasks)
+      for (const t of ordered) {
+        await apiPost(`/api/workspaces/${encodeURIComponent(t.workspaceId)}/tasks`, t)
+      }
+
+      if (snapshot.attachments.length > 0) {
+        await attachmentRepo.restoreBackups(snapshot.attachments)
+      }
+
+      for (const te of snapshot.timeEntries) {
+        await apiPost(`/api/workspaces/${encodeURIComponent(te.workspaceId)}/time-entries`, te)
+      }
+
+      for (const link of snapshot.focusSessionTaskLinks) {
+        await apiPatchOptional(`/api/focus-sessions/${encodeURIComponent(link.sessionId)}`, {
+          taskId: link.taskId,
+        })
+      }
+
+      if (snapshot.removedDependencyLinks.length > 0) {
+        const linksByDependent = new Map<ID, ID[]>()
+        for (const link of snapshot.removedDependencyLinks) {
+          const list = linksByDependent.get(link.dependentTaskId) ?? []
+          list.push(link.dependencyId)
+          linksByDependent.set(link.dependentTaskId, list)
+        }
+        for (const [dependentId, depIds] of linksByDependent) {
+          const dependent = await taskRepo.get(dependentId)
+          if (!dependent) continue
+          const merged = Array.from(new Set([...dependent.dependencies, ...depIds]))
+          if (merged.length !== dependent.dependencies.length) {
+            await apiPatchOptional(`/api/tasks/${encodeURIComponent(dependentId)}`, {
+              dependencies: merged,
+            })
+          }
+        }
+      }
+
+      const root = snapshot.tasks[0]
+      await logActivity(
+        root.workspaceId,
+        'task_created',
+        'task',
+        root.id,
+        `Restored task “${root.title}”${snapshot.tasks.length > 1 ? ` and ${snapshot.tasks.length - 1} subtask(s)` : ''}`,
+      )
+      return
+    }
+
     await db.tasks.bulkPut(snapshot.tasks)
 
     if (snapshot.attachments.length > 0) {
@@ -634,29 +935,18 @@ export const taskRepo = {
 
   /** Ids of a task plus all descendants, breadth-first. */
   async collectSubtree(workspaceId: ID, rootId: ID): Promise<ID[]> {
-    const all = await db.tasks.where('workspaceId').equals(workspaceId).toArray()
-    const childrenOf = new Map<ID, ID[]>()
-    for (const t of all) {
-      if (!t.parentTaskId) continue
-      const list = childrenOf.get(t.parentTaskId)
-      if (list) list.push(t.id)
-      else childrenOf.set(t.parentTaskId, [t.id])
-    }
-    const out: ID[] = []
-    const queue = [rootId]
-    const seen = new Set<ID>()
-    while (queue.length) {
-      const id = queue.shift()!
-      if (seen.has(id)) continue
-      seen.add(id)
-      out.push(id)
-      for (const child of childrenOf.get(id) ?? []) queue.push(child)
-    }
-    return out
+    const all = await taskRepo.allForWorkspace(workspaceId)
+    return collectSubtreeIds(all, rootId)
   },
 
   /** Persist an explicit ordering (drag-to-reorder in list views). */
   async reorder(ids: ID[]): Promise<void> {
+    if (isServerStorage()) {
+      await Promise.all(
+        ids.map((id, i) => apiPatchOptional(`/api/tasks/${encodeURIComponent(id)}`, { order: i })),
+      )
+      return
+    }
     await db.transaction('rw', db.tasks, async () => {
       for (let i = 0; i < ids.length; i++) {
         await db.tasks.update(ids[i], { order: i, updatedAt: nowISO() })
@@ -666,6 +956,16 @@ export const taskRepo = {
 
   /** Recompute `actualDuration` from time entries — the single source of truth. */
   async syncActualDuration(taskId: ID): Promise<number> {
+    if (isServerStorage()) {
+      const task = await taskRepo.get(taskId)
+      if (!task) return 0
+      const entries = await apiGet<TimeEntry[]>(
+        `/api/workspaces/${encodeURIComponent(task.workspaceId)}/time-entries?taskId=${encodeURIComponent(taskId)}`,
+      )
+      const total = entries.reduce((acc, e) => acc + e.duration, 0)
+      await apiPatchOptional(`/api/tasks/${encodeURIComponent(taskId)}`, { actualDuration: total })
+      return total
+    }
     const entries = await db.timeEntries.where('taskId').equals(taskId).toArray()
     const total = entries.reduce((acc, e) => acc + e.duration, 0)
     await db.tasks.update(taskId, { actualDuration: total, updatedAt: nowISO() })
@@ -673,15 +973,28 @@ export const taskRepo = {
   },
 
   async completedOn(workspaceId: ID, day: DayKey): Promise<Task[]> {
-    const rows = await db.tasks.where('workspaceId').equals(workspaceId).toArray()
+    const rows = await taskRepo.allForWorkspace(workspaceId)
     return rows.filter((t) => t.completedAt && toDayKey(t.completedAt) === day)
   },
 
   async allTags(workspaceId: ID): Promise<string[]> {
-    const rows = await db.tasks.where('workspaceId').equals(workspaceId).toArray()
+    const rows = await taskRepo.allForWorkspace(workspaceId)
     const set = new Set<string>()
     for (const t of rows) for (const tag of t.tags) set.add(tag)
     return Array.from(set).sort((a, b) => a.localeCompare(b))
+  },
+
+  async restoreRaw(task: Task): Promise<void> {
+    if (isServerStorage()) {
+      const existing = await taskRepo.get(task.id)
+      if (existing) {
+        await apiPatchOptional(`/api/tasks/${encodeURIComponent(task.id)}`, task)
+      } else {
+        await apiPost(`/api/workspaces/${encodeURIComponent(task.workspaceId)}/tasks`, task)
+      }
+      return
+    }
+    await db.tasks.put(task)
   },
 }
 

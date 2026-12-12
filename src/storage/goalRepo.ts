@@ -1,17 +1,27 @@
+import { apiDelete, apiGet, apiGetOptional, apiPatchOptional, apiPost } from '@/api/client'
 import { db } from '@/database/db'
 import { createGoal } from '@/database/factories'
 import { logActivity } from '@/storage/activityRepo'
+import { isServerStorage } from '@/storage/driver'
 import type { FinancialTransaction, Goal, GoalStatus, ID, Milestone } from '@/types'
 import { nowISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 import { byOrderThenCreated } from '@/utils/math'
 
 export const goalRepo = {
-  get(id: ID) {
+  async get(id: ID): Promise<Goal | undefined> {
+    if (isServerStorage()) {
+      return apiGetOptional<Goal>(`/api/goals/${encodeURIComponent(id)}`)
+    }
     return db.goals.get(id)
   },
 
   async list(workspaceId: ID, statuses?: GoalStatus[]): Promise<Goal[]> {
+    if (isServerStorage()) {
+      const qs = statuses?.length ? `?status=${encodeURIComponent(statuses.join(','))}` : ''
+      const rows = await apiGet<Goal[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/goals${qs}`)
+      return rows.sort(byOrderThenCreated)
+    }
     const rows = await db.goals.where('workspaceId').equals(workspaceId).toArray()
     const filtered = statuses?.length ? rows.filter((g) => statuses.includes(g.status)) : rows
     return filtered.sort(byOrderThenCreated)
@@ -19,12 +29,18 @@ export const goalRepo = {
 
   async create(workspaceId: ID, input: Partial<Goal> = {}): Promise<Goal> {
     const goal = createGoal(workspaceId, input)
+    if (isServerStorage()) {
+      return apiPost<Goal>(`/api/workspaces/${encodeURIComponent(workspaceId)}/goals`, goal)
+    }
     await db.goals.add(goal)
     await logActivity(workspaceId, 'goal_created', 'goal', goal.id, `Created goal “${goal.title}”`)
     return goal
   },
 
   async update(id: ID, patch: Partial<Goal>): Promise<Goal | undefined> {
+    if (isServerStorage()) {
+      return apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(id)}`, patch)
+    }
     const before = await db.goals.get(id)
     if (!before) return undefined
     const achieving = patch.status === 'achieved' && before.status !== 'achieved'
@@ -46,55 +62,83 @@ export const goalRepo = {
   },
 
   async setMilestones(id: ID, milestones: Milestone[]): Promise<void> {
+    if (isServerStorage()) {
+      await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(id)}`, { milestones })
+      return
+    }
     await db.goals.update(id, { milestones, updatedAt: nowISO() })
   },
 
   async toggleMilestone(id: ID, milestoneId: ID): Promise<void> {
-    const goal = await db.goals.get(id)
+    const goal = await goalRepo.get(id)
     if (!goal) return
     const milestones = goal.milestones.map((m) =>
       m.id === milestoneId
         ? { ...m, completed: !m.completed, completedAt: !m.completed ? nowISO() : null }
         : m,
     )
+    if (isServerStorage()) {
+      await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(id)}`, { milestones })
+      return
+    }
     await db.goals.update(id, { milestones, updatedAt: nowISO() })
   },
 
   async linkProject(goalId: ID, projectId: ID): Promise<void> {
-    const goal = await db.goals.get(goalId)
+    const goal = await goalRepo.get(goalId)
     if (!goal || goal.linkedProjectIds.includes(projectId)) return
+    const linkedProjectIds = [...goal.linkedProjectIds, projectId]
+    if (isServerStorage()) {
+      await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, { linkedProjectIds })
+      return
+    }
     await db.goals.update(goalId, {
-      linkedProjectIds: [...goal.linkedProjectIds, projectId],
+      linkedProjectIds,
       updatedAt: nowISO(),
     })
   },
 
   async unlinkProject(goalId: ID, projectId: ID): Promise<void> {
-    const goal = await db.goals.get(goalId)
+    const goal = await goalRepo.get(goalId)
     if (!goal) return
+    const linkedProjectIds = goal.linkedProjectIds.filter((p) => p !== projectId)
+    if (isServerStorage()) {
+      await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, { linkedProjectIds })
+      return
+    }
     await db.goals.update(goalId, {
-      linkedProjectIds: goal.linkedProjectIds.filter((p) => p !== projectId),
+      linkedProjectIds,
       updatedAt: nowISO(),
     })
   },
 
   async linkHabit(goalId: ID, habitId: ID): Promise<void> {
-    const goal = await db.goals.get(goalId)
+    const goal = await goalRepo.get(goalId)
     if (!goal) return
     const current = goal.linkedHabitIds ?? []
     if (current.includes(habitId)) return
+    const linkedHabitIds = [...current, habitId]
+    if (isServerStorage()) {
+      await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, { linkedHabitIds })
+      return
+    }
     await db.goals.update(goalId, {
-      linkedHabitIds: [...current, habitId],
+      linkedHabitIds,
       updatedAt: nowISO(),
     })
   },
 
   async unlinkHabit(goalId: ID, habitId: ID): Promise<void> {
-    const goal = await db.goals.get(goalId)
+    const goal = await goalRepo.get(goalId)
     if (!goal) return
     const current = goal.linkedHabitIds ?? []
+    const linkedHabitIds = current.filter((h) => h !== habitId)
+    if (isServerStorage()) {
+      await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, { linkedHabitIds })
+      return
+    }
     await db.goals.update(goalId, {
-      linkedHabitIds: current.filter((h) => h !== habitId),
+      linkedHabitIds,
       updatedAt: nowISO(),
     })
   },
@@ -103,7 +147,7 @@ export const goalRepo = {
     goalId: ID,
     tx: { type: 'deposit' | 'withdrawal'; amount: number; note?: string; date?: string },
   ): Promise<Goal | undefined> {
-    const goal = await db.goals.get(goalId)
+    const goal = await goalRepo.get(goalId)
     if (!goal) return undefined
     const cleanAmount = Math.max(0, Number(tx.amount) || 0)
     if (cleanAmount <= 0) return goal
@@ -118,6 +162,25 @@ export const goalRepo = {
       note: tx.note?.trim() || '',
     }
     const transactions = [...(goal.financialTransactions ?? []), newTx]
+
+    if (isServerStorage()) {
+      const updated = await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, {
+        currentAmount: nextAmount,
+        financialTransactions: transactions,
+      })
+      if (updated) {
+        await logActivity(
+          goal.workspaceId,
+          'goal_updated',
+          'goal',
+          goalId,
+          tx.type === 'deposit'
+            ? `واریز ${cleanAmount.toLocaleString()} به هدف «${goal.title}»`
+            : `برداشت ${cleanAmount.toLocaleString()} از هدف «${goal.title}»`,
+        )
+      }
+      return updated
+    }
 
     const next: Goal = {
       ...goal,
@@ -139,7 +202,7 @@ export const goalRepo = {
   },
 
   async deleteTransaction(goalId: ID, transactionId: ID): Promise<Goal | undefined> {
-    const goal = await db.goals.get(goalId)
+    const goal = await goalRepo.get(goalId)
     if (!goal || !goal.financialTransactions) return undefined
     const tx = goal.financialTransactions.find((t) => t.id === transactionId)
     if (!tx) return goal
@@ -147,6 +210,13 @@ export const goalRepo = {
     const current = goal.currentAmount ?? 0
     const nextAmount = tx.type === 'deposit' ? Math.max(0, current - tx.amount) : current + tx.amount
     const transactions = goal.financialTransactions.filter((t) => t.id !== transactionId)
+
+    if (isServerStorage()) {
+      return apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, {
+        currentAmount: nextAmount,
+        financialTransactions: transactions,
+      })
+    }
 
     const next: Goal = {
       ...goal,
@@ -160,6 +230,10 @@ export const goalRepo = {
 
   /** Deleting a goal detaches its tasks; it never deletes user work. */
   async remove(id: ID): Promise<void> {
+    if (isServerStorage()) {
+      await apiDelete(`/api/goals/${encodeURIComponent(id)}`)
+      return
+    }
     const goal = await db.goals.get(id)
     if (!goal) return
     const tasks = await db.tasks.where('[workspaceId+goalId]').equals([goal.workspaceId, id]).toArray()
@@ -177,10 +251,30 @@ export const goalRepo = {
   },
 
   async reorder(ids: ID[]): Promise<void> {
+    if (ids.length === 0) return
+    if (isServerStorage()) {
+      const first = await goalRepo.get(ids[0])
+      if (!first) return
+      await apiPost(`/api/workspaces/${encodeURIComponent(first.workspaceId)}/goals/reorder`, { ids })
+      return
+    }
     await db.transaction('rw', db.goals, async () => {
       for (let i = 0; i < ids.length; i++) {
         await db.goals.update(ids[i], { order: i, updatedAt: nowISO() })
       }
     })
+  },
+
+  async restoreRaw(goal: Goal): Promise<void> {
+    if (isServerStorage()) {
+      const existing = await goalRepo.get(goal.id)
+      if (existing) {
+        await apiPatchOptional(`/api/goals/${encodeURIComponent(goal.id)}`, goal)
+      } else {
+        await apiPost(`/api/workspaces/${encodeURIComponent(goal.workspaceId)}/goals`, goal)
+      }
+      return
+    }
+    await db.goals.put(goal)
   },
 }

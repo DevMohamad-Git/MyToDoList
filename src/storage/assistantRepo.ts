@@ -1,12 +1,12 @@
-import { db } from '@/database/db'
+import { metaRepo } from '@/storage/metaRepo'
 import type { AssistantConversation } from '@/types/assistant'
 import type { ID } from '@/types'
 
 const CONV_PREFIX = 'assistant_conv_'
 
 /**
- * Storage repository for Assistant chat history in IndexedDB (db.meta).
- * Fulfills Requirement #5: Chat history in IndexedDB, auto-prunes after 30 days,
+ * Storage repository for Assistant chat history in IndexedDB (db.meta) or local server meta.
+ * Fulfills Requirement #5: Chat history in storage meta, auto-prunes after 30 days,
  * and remains completely excluded from workspace export bundles and snapshots.
  */
 export const assistantRepo = {
@@ -17,48 +17,43 @@ export const assistantRepo = {
     const prefix = `${CONV_PREFIX}${workspaceId}_`
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
 
-    const allMeta = await db.meta.toArray()
+    const rows = await metaRepo.listByPrefix(prefix)
     const conversations: AssistantConversation[] = []
     const expiredKeys: string[] = []
 
-    for (const row of allMeta) {
-      if (row.key.startsWith(prefix)) {
-        const conv = row.value as AssistantConversation
-        if (conv && conv.id) {
-          if (conv.updatedAt < thirtyDaysAgo) {
-            expiredKeys.push(row.key)
-          } else {
-            conversations.push(conv)
-          }
+    for (const row of rows) {
+      const conv = row.value as AssistantConversation
+      if (conv && conv.id) {
+        if (conv.updatedAt < thirtyDaysAgo) {
+          expiredKeys.push(row.key)
+        } else {
+          conversations.push(conv)
         }
       }
     }
 
     // Clean up expired conversations
     if (expiredKeys.length > 0) {
-      await db.meta.bulkDelete(expiredKeys).catch(() => {})
+      await metaRepo.bulkDelete(expiredKeys).catch(() => {})
     }
 
     return conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   },
 
   /**
-   * Save or update a single conversation in IndexedDB.
+   * Save or update a single conversation.
    */
   async saveConversation(conv: AssistantConversation): Promise<void> {
     const key = `${CONV_PREFIX}${conv.workspaceId}_${conv.id}`
-    await db.meta.put({
-      key,
-      value: conv,
-    })
+    await metaRepo.set(key, conv)
   },
 
   /**
-   * Delete a specific conversation from IndexedDB.
+   * Delete a specific conversation.
    */
   async deleteConversation(workspaceId: ID, convId: string): Promise<void> {
     const key = `${CONV_PREFIX}${workspaceId}_${convId}`
-    await db.meta.delete(key)
+    await metaRepo.remove(key)
   },
 
   /**
@@ -66,10 +61,10 @@ export const assistantRepo = {
    */
   async clearAllConversations(workspaceId: ID): Promise<void> {
     const prefix = `${CONV_PREFIX}${workspaceId}_`
-    const allMeta = await db.meta.toArray()
-    const keysToDelete = allMeta.filter((r) => r.key.startsWith(prefix)).map((r) => r.key)
+    const rows = await metaRepo.listByPrefix(prefix)
+    const keysToDelete = rows.map((r) => r.key)
     if (keysToDelete.length > 0) {
-      await db.meta.bulkDelete(keysToDelete)
+      await metaRepo.bulkDelete(keysToDelete)
     }
   },
 }

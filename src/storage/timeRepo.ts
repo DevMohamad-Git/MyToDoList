@@ -1,7 +1,10 @@
+import { apiDelete, apiGet, apiGetOptional, apiPatchOptional, apiPost } from '@/api/client'
 import { db } from '@/database/db'
 import { logActivity } from '@/storage/activityRepo'
+import { isServerStorage } from '@/storage/driver'
 import { taskRepo } from '@/storage/taskRepo'
-import type { DayKey, FocusMode, FocusReflection, FocusSession, ID, SessionType, TimeEntry } from '@/types'
+import { workspaceRepo } from '@/storage/workspaceRepo'
+import type { DayKey, FocusMode, FocusReflection, FocusSession, ID, Project, SessionType, TimeEntry } from '@/types'
 import { nowISO, toDayKey, toISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -23,6 +26,12 @@ export interface LogTimeInput {
   end: Date
   sessionType?: SessionType
   note?: string
+}
+
+async function resolveWorkspaceForTask(taskId: ID): Promise<ID | null> {
+  const task = await taskRepo.get(taskId)
+  if (task) return task.workspaceId
+  return workspaceRepo.getActiveId()
 }
 
 export const timeRepo = {
@@ -50,6 +59,11 @@ export const timeRepo = {
       day: toDayKey(input.start),
       createdAt: nowISO(),
     }
+
+    if (isServerStorage()) {
+      return apiPost<TimeEntry>(`/api/workspaces/${encodeURIComponent(input.workspaceId)}/time-entries`, entry)
+    }
+
     await db.timeEntries.add(entry)
     if (entry.taskId) await taskRepo.syncActualDuration(entry.taskId)
     await logActivity(
@@ -64,6 +78,10 @@ export const timeRepo = {
   },
 
   async update(id: ID, patch: Partial<TimeEntry>): Promise<void> {
+    if (isServerStorage()) {
+      await apiPatchOptional(`/api/time-entries/${encodeURIComponent(id)}`, patch)
+      return
+    }
     const before = await db.timeEntries.get(id)
     if (!before) return
     const next: TimeEntry = { ...before, ...patch }
@@ -81,6 +99,9 @@ export const timeRepo = {
   },
 
   async updateReflection(id: ID, reflection: FocusReflection): Promise<FocusSession | undefined> {
+    if (isServerStorage()) {
+      return apiPatchOptional<FocusSession>(`/api/focus-sessions/${encodeURIComponent(id)}`, { reflection })
+    }
     const existing = await db.focusSessions.get(id)
     if (!existing) return undefined
     const next: FocusSession = { ...existing, reflection }
@@ -89,25 +110,49 @@ export const timeRepo = {
   },
 
   async remove(id: ID): Promise<void> {
+    if (isServerStorage()) {
+      await apiDelete(`/api/time-entries/${encodeURIComponent(id)}`)
+      return
+    }
     const entry = await db.timeEntries.get(id)
     if (!entry) return
     await db.timeEntries.delete(id)
     if (entry.taskId) await taskRepo.syncActualDuration(entry.taskId)
   },
 
-  forTask(taskId: ID) {
+  async forTask(taskId: ID): Promise<TimeEntry[]> {
+    if (isServerStorage()) {
+      const wsId = await resolveWorkspaceForTask(taskId)
+      if (!wsId) return []
+      return apiGet<TimeEntry[]>(
+        `/api/workspaces/${encodeURIComponent(wsId)}/time-entries?taskId=${encodeURIComponent(taskId)}`,
+      )
+    }
     return db.timeEntries.where('taskId').equals(taskId).toArray()
   },
 
-  forWorkspace(workspaceId: ID) {
+  async forWorkspace(workspaceId: ID): Promise<TimeEntry[]> {
+    if (isServerStorage()) {
+      return apiGet<TimeEntry[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/time-entries`)
+    }
     return db.timeEntries.where('workspaceId').equals(workspaceId).toArray()
   },
 
-  forDay(workspaceId: ID, day: DayKey) {
+  async forDay(workspaceId: ID, day: DayKey): Promise<TimeEntry[]> {
+    if (isServerStorage()) {
+      return apiGet<TimeEntry[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/time-entries?day=${encodeURIComponent(day)}`,
+      )
+    }
     return db.timeEntries.where('[workspaceId+day]').equals([workspaceId, day]).toArray()
   },
 
-  between(workspaceId: ID, startDay: DayKey, endDay: DayKey) {
+  async between(workspaceId: ID, startDay: DayKey, endDay: DayKey): Promise<TimeEntry[]> {
+    if (isServerStorage()) {
+      return apiGet<TimeEntry[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/time-entries?startDay=${encodeURIComponent(startDay)}&endDay=${encodeURIComponent(endDay)}`,
+      )
+    }
     return db.timeEntries
       .where('[workspaceId+day]')
       .between([workspaceId, startDay], [workspaceId, endDay], true, true)
@@ -115,6 +160,13 @@ export const timeRepo = {
   },
 
   async totalForProject(projectId: ID): Promise<number> {
+    if (isServerStorage()) {
+      const project = await apiGetOptional<Project>(`/api/projects/${encodeURIComponent(projectId)}`)
+      const wsId = project?.workspaceId ?? (await workspaceRepo.getActiveId())
+      if (!wsId) return 0
+      const rows = await timeRepo.forWorkspace(wsId)
+      return rows.filter((r) => r.projectId === projectId).reduce((acc, r) => acc + r.duration, 0)
+    }
     const rows = await db.timeEntries.where('projectId').equals(projectId).toArray()
     return rows.reduce((acc, r) => acc + r.duration, 0)
   },
@@ -164,6 +216,30 @@ export const focusRepo = {
       day: toDayKey(input.start),
       createdAt: nowISO(),
     }
+
+    if (isServerStorage()) {
+      const saved = await apiPost<FocusSession>(
+        `/api/workspaces/${encodeURIComponent(input.workspaceId)}/focus-sessions`,
+        session,
+      )
+      if (saved.duration > 0) {
+        await apiPost<TimeEntry>(`/api/workspaces/${encodeURIComponent(input.workspaceId)}/time-entries`, {
+          id: newId(),
+          workspaceId: input.workspaceId,
+          taskId: input.taskId,
+          projectId,
+          startTime: saved.startTime,
+          endTime: saved.endTime,
+          duration: saved.duration,
+          sessionType: 'focus',
+          note: input.mode === 'pomodoro' ? `Pomodoro cycle ${input.pomodoroCycle ?? 1}` : 'Focus session',
+          day: saved.day,
+          createdAt: nowISO(),
+        })
+      }
+      return saved
+    }
+
     await db.focusSessions.add(session)
 
     if (session.duration > 0) {
@@ -195,15 +271,28 @@ export const focusRepo = {
     return session
   },
 
-  forWorkspace(workspaceId: ID) {
+  async forWorkspace(workspaceId: ID): Promise<FocusSession[]> {
+    if (isServerStorage()) {
+      return apiGet<FocusSession[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/focus-sessions`)
+    }
     return db.focusSessions.where('workspaceId').equals(workspaceId).toArray()
   },
 
-  forDay(workspaceId: ID, day: DayKey) {
+  async forDay(workspaceId: ID, day: DayKey): Promise<FocusSession[]> {
+    if (isServerStorage()) {
+      return apiGet<FocusSession[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/focus-sessions?day=${encodeURIComponent(day)}`,
+      )
+    }
     return db.focusSessions.where('[workspaceId+day]').equals([workspaceId, day]).toArray()
   },
 
-  between(workspaceId: ID, startDay: DayKey, endDay: DayKey) {
+  async between(workspaceId: ID, startDay: DayKey, endDay: DayKey): Promise<FocusSession[]> {
+    if (isServerStorage()) {
+      return apiGet<FocusSession[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/focus-sessions?startDay=${encodeURIComponent(startDay)}&endDay=${encodeURIComponent(endDay)}`,
+      )
+    }
     return db.focusSessions
       .where('[workspaceId+day]')
       .between([workspaceId, startDay], [workspaceId, endDay], true, true)
@@ -211,6 +300,10 @@ export const focusRepo = {
   },
 
   async recent(workspaceId: ID, limit = 20): Promise<FocusSession[]> {
+    if (isServerStorage()) {
+      const rows = await focusRepo.forWorkspace(workspaceId)
+      return rows.sort((a, b) => b.startTime.localeCompare(a.startTime)).slice(0, limit)
+    }
     try {
       return await db.focusSessions
         .where('[workspaceId+startTime]')
@@ -224,11 +317,21 @@ export const focusRepo = {
     }
   },
 
-  forTask(taskId: ID) {
+  async forTask(taskId: ID): Promise<FocusSession[]> {
+    if (isServerStorage()) {
+      const wsId = await resolveWorkspaceForTask(taskId)
+      if (!wsId) return []
+      return apiGet<FocusSession[]>(
+        `/api/workspaces/${encodeURIComponent(wsId)}/focus-sessions?taskId=${encodeURIComponent(taskId)}`,
+      )
+    }
     return db.focusSessions.where('taskId').equals(taskId).toArray()
   },
 
   async updateReflection(id: ID, reflection: FocusReflection): Promise<FocusSession | undefined> {
+    if (isServerStorage()) {
+      return apiPatchOptional<FocusSession>(`/api/focus-sessions/${encodeURIComponent(id)}`, { reflection })
+    }
     const existing = await db.focusSessions.get(id)
     if (!existing) return undefined
     const next: FocusSession = { ...existing, reflection }
@@ -237,6 +340,10 @@ export const focusRepo = {
   },
 
   async remove(id: ID): Promise<void> {
+    if (isServerStorage()) {
+      await apiDelete(`/api/focus-sessions/${encodeURIComponent(id)}`)
+      return
+    }
     await db.focusSessions.delete(id)
   },
 }

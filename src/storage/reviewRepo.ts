@@ -1,19 +1,35 @@
+import { apiDelete, apiGet, apiPostWithStatus, apiPut } from '@/api/client'
 import { db } from '@/database/db'
 import { logActivity } from '@/storage/activityRepo'
+import { isServerStorage } from '@/storage/driver'
 import type { DailyReview, DayKey, EarnedAchievement, ID, WeeklyReview } from '@/types'
 import { nowISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
 export const reviewRepo = {
-  dailyFor(workspaceId: ID, day: DayKey) {
+  async dailyFor(workspaceId: ID, day: DayKey): Promise<DailyReview | undefined> {
+    if (isServerStorage()) {
+      const rows = await apiGet<DailyReview[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/daily-reviews?day=${encodeURIComponent(day)}`,
+      )
+      return rows[0]
+    }
     return db.dailyReviews.where('[workspaceId+day]').equals([workspaceId, day]).first()
   },
 
-  allDaily(workspaceId: ID) {
+  async allDaily(workspaceId: ID): Promise<DailyReview[]> {
+    if (isServerStorage()) {
+      return apiGet<DailyReview[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/daily-reviews`)
+    }
     return db.dailyReviews.where('workspaceId').equals(workspaceId).toArray()
   },
 
-  dailyBetween(workspaceId: ID, startDay: DayKey, endDay: DayKey) {
+  async dailyBetween(workspaceId: ID, startDay: DayKey, endDay: DayKey): Promise<DailyReview[]> {
+    if (isServerStorage()) {
+      return apiGet<DailyReview[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/daily-reviews?startDay=${encodeURIComponent(startDay)}&endDay=${encodeURIComponent(endDay)}`,
+      )
+    }
     return db.dailyReviews
       .where('[workspaceId+day]')
       .between([workspaceId, startDay], [workspaceId, endDay], true, true)
@@ -26,6 +42,12 @@ export const reviewRepo = {
     day: DayKey,
     input: Omit<DailyReview, 'id' | 'workspaceId' | 'day' | 'createdAt' | 'updatedAt'>,
   ): Promise<DailyReview> {
+    if (isServerStorage()) {
+      return apiPut<DailyReview>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/daily-reviews/${encodeURIComponent(day)}`,
+        input,
+      )
+    }
     const existing = await reviewRepo.dailyFor(workspaceId, day)
     const record: DailyReview = existing
       ? { ...existing, ...input, updatedAt: nowISO() }
@@ -43,14 +65,27 @@ export const reviewRepo = {
   },
 
   async removeDaily(id: ID): Promise<void> {
+    if (isServerStorage()) {
+      await apiDelete(`/api/daily-reviews/${encodeURIComponent(id)}`)
+      return
+    }
     await db.dailyReviews.delete(id)
   },
 
-  weeklyFor(workspaceId: ID, weekStart: DayKey) {
+  async weeklyFor(workspaceId: ID, weekStart: DayKey): Promise<WeeklyReview | undefined> {
+    if (isServerStorage()) {
+      const rows = await apiGet<WeeklyReview[]>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/weekly-reviews?weekStart=${encodeURIComponent(weekStart)}`,
+      )
+      return rows[0]
+    }
     return db.weeklyReviews.where('[workspaceId+weekStart]').equals([workspaceId, weekStart]).first()
   },
 
-  allWeekly(workspaceId: ID) {
+  async allWeekly(workspaceId: ID): Promise<WeeklyReview[]> {
+    if (isServerStorage()) {
+      return apiGet<WeeklyReview[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/weekly-reviews`)
+    }
     return db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray()
   },
 
@@ -59,6 +94,12 @@ export const reviewRepo = {
     weekStart: DayKey,
     input: Omit<WeeklyReview, 'id' | 'workspaceId' | 'weekStart' | 'createdAt' | 'updatedAt'>,
   ): Promise<WeeklyReview> {
+    if (isServerStorage()) {
+      return apiPut<WeeklyReview>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/weekly-reviews/${encodeURIComponent(weekStart)}`,
+        input,
+      )
+    }
     const existing = await reviewRepo.weeklyFor(workspaceId, weekStart)
     const record: WeeklyReview = existing
       ? { ...existing, ...input, updatedAt: nowISO() }
@@ -76,17 +117,31 @@ export const reviewRepo = {
   },
 
   async removeWeekly(id: ID): Promise<void> {
+    if (isServerStorage()) {
+      await apiDelete(`/api/weekly-reviews/${encodeURIComponent(id)}`)
+      return
+    }
     await db.weeklyReviews.delete(id)
   },
 }
 
 export const achievementRepo = {
-  list(workspaceId: ID) {
+  async list(workspaceId: ID): Promise<EarnedAchievement[]> {
+    if (isServerStorage()) {
+      return apiGet<EarnedAchievement[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/achievements`)
+    }
     return db.achievements.where('workspaceId').equals(workspaceId).toArray()
   },
 
   /** Idempotent: an achievement is only ever earned once per workspace. */
   async award(workspaceId: ID, achievementKey: string, value: number, title: string): Promise<EarnedAchievement | null> {
+    if (isServerStorage()) {
+      const { status, data } = await apiPostWithStatus<EarnedAchievement>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/achievements`,
+        { achievementKey, value, title },
+      )
+      return status === 201 ? data : null
+    }
     const existing = await db.achievements
       .where('[workspaceId+achievementKey]')
       .equals([workspaceId, achievementKey])
@@ -114,7 +169,7 @@ export const achievementRepo = {
   /**
    * Atomic batch synchronization:
    * Inspects existing achievements in a single indexed read and bulk-adds
-   * only the newly unlocked items in a single Dexie transaction.
+   * only the newly unlocked items in a single transaction.
    * Returns only newly earned records.
    */
   async syncUnlocked(
@@ -122,6 +177,21 @@ export const achievementRepo = {
     unlockedItems: Array<{ key: string; value: number; title: string }>,
   ): Promise<EarnedAchievement[]> {
     if (unlockedItems.length === 0) return []
+
+    if (isServerStorage()) {
+      const existingList = await achievementRepo.list(workspaceId)
+      const existingKeys = new Set(existingList.map((a) => a.achievementKey))
+      const newlyEarned: EarnedAchievement[] = []
+      for (const item of unlockedItems) {
+        if (existingKeys.has(item.key)) continue
+        const awarded = await achievementRepo.award(workspaceId, item.key, item.value, item.title)
+        if (awarded) {
+          existingKeys.add(item.key)
+          newlyEarned.push(awarded)
+        }
+      }
+      return newlyEarned
+    }
 
     const existingList = await db.achievements.where('workspaceId').equals(workspaceId).toArray()
     const existingKeys = new Set(existingList.map((a) => a.achievementKey))
@@ -163,6 +233,11 @@ export const achievementRepo = {
   },
 
   async reset(workspaceId: ID): Promise<void> {
+    if (isServerStorage()) {
+      const existing = await achievementRepo.list(workspaceId)
+      await Promise.all(existing.map((item) => apiDelete(`/api/achievements/${encodeURIComponent(item.id)}`)))
+      return
+    }
     await db.achievements.where('workspaceId').equals(workspaceId).delete()
   },
 }
