@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost } from '@/api/client'
+import { apiDelete, apiGet, apiPost, runBatched } from '@/api/client'
 import { db } from '@/database/db'
 import { isServerStorage } from '@/storage/driver'
 import type { ActivityRecord, ActivityType, EntityKind, ID } from '@/types'
@@ -92,7 +92,7 @@ export const activityRepo = {
           `/api/workspaces/${encodeURIComponent(workspaceId)}/activity?limit=1000`,
         )
         if (batch.length === 0) break
-        await Promise.all(batch.map((row) => apiDelete(`/api/activity/${encodeURIComponent(row.id)}`)))
+        await runBatched(batch, (row) => apiDelete(`/api/activity/${encodeURIComponent(row.id)}`))
         if (batch.length < 1000) break
       }
       return
@@ -110,7 +110,7 @@ export const activityRepo = {
       )
       const expired = rows.filter((act) => act.createdAt < cutoffISO)
       if (expired.length > 0) {
-        await Promise.all(expired.map((act) => apiDelete(`/api/activity/${encodeURIComponent(act.id)}`)))
+        await runBatched(expired, (act) => apiDelete(`/api/activity/${encodeURIComponent(act.id)}`))
         deleted = expired.length
       }
       return deleted

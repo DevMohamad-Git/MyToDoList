@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiGetOptional, apiPatchOptional, apiPost } from '@/api/client'
+import { apiDelete, apiGet, apiGetOptional, apiPatchOptional, apiPost, runBatched } from '@/api/client'
 import { db } from '@/database/db'
 import { createWorkspace } from '@/database/factories'
 import { defaultWorkspaceSettings } from '@/config/constants'
@@ -229,26 +229,29 @@ export const workspaceRepo = {
         apiGet<EarnedAchievement[]>(`/api/workspaces/${ws}/achievements`),
       ])
 
-      await Promise.all(attachments.map((a) => apiDelete(`/api/attachments/${encodeURIComponent(a.id)}`)))
-      await Promise.all(
-        projects.map((p) => apiDelete(`/api/projects/${encodeURIComponent(p.id)}?taskStrategy=delete`)),
+      await runBatched(attachments, (a) => apiDelete(`/api/attachments/${encodeURIComponent(a.id)}`))
+      await runBatched(projects, (p) =>
+        apiDelete(`/api/projects/${encodeURIComponent(p.id)}?taskStrategy=delete`),
       )
 
       const remainingTasks = await apiGet<Task[]>(`/api/workspaces/${ws}/tasks`)
       const rootTasks = remainingTasks.filter((t) => !t.parentTaskId)
-      await Promise.all(rootTasks.map((t) => apiDelete(`/api/tasks/${encodeURIComponent(t.id)}`)))
+      await runBatched(rootTasks, (t) => apiDelete(`/api/tasks/${encodeURIComponent(t.id)}`))
       const leftoverTasks = await apiGet<Task[]>(`/api/workspaces/${ws}/tasks`)
-      await Promise.all(leftoverTasks.map((t) => apiDelete(`/api/tasks/${encodeURIComponent(t.id)}`)))
+      await runBatched(leftoverTasks, (t) => apiDelete(`/api/tasks/${encodeURIComponent(t.id)}`))
 
-      await Promise.all([
-        ...goals.map((g) => apiDelete(`/api/goals/${encodeURIComponent(g.id)}`)),
-        ...habits.map((h) => apiDelete(`/api/habits/${encodeURIComponent(h.id)}`)),
-        ...timeEntries.map((e) => apiDelete(`/api/time-entries/${encodeURIComponent(e.id)}`)),
-        ...focusSessions.map((f) => apiDelete(`/api/focus-sessions/${encodeURIComponent(f.id)}`)),
-        ...dailyReviews.map((r) => apiDelete(`/api/daily-reviews/${encodeURIComponent(r.id)}`)),
-        ...weeklyReviews.map((r) => apiDelete(`/api/weekly-reviews/${encodeURIComponent(r.id)}`)),
-        ...achievements.map((a) => apiDelete(`/api/achievements/${encodeURIComponent(a.id)}`)),
-      ])
+      await runBatched(
+        [
+          ...goals.map((g) => () => apiDelete(`/api/goals/${encodeURIComponent(g.id)}`)),
+          ...habits.map((h) => () => apiDelete(`/api/habits/${encodeURIComponent(h.id)}`)),
+          ...timeEntries.map((e) => () => apiDelete(`/api/time-entries/${encodeURIComponent(e.id)}`)),
+          ...focusSessions.map((f) => () => apiDelete(`/api/focus-sessions/${encodeURIComponent(f.id)}`)),
+          ...dailyReviews.map((r) => () => apiDelete(`/api/daily-reviews/${encodeURIComponent(r.id)}`)),
+          ...weeklyReviews.map((r) => () => apiDelete(`/api/weekly-reviews/${encodeURIComponent(r.id)}`)),
+          ...achievements.map((a) => () => apiDelete(`/api/achievements/${encodeURIComponent(a.id)}`)),
+        ],
+        (task) => task(),
+      )
 
       // Sweep activity logs created during entity deletion as well as existing logs.
       await activityRepo.clearForWorkspace(id)

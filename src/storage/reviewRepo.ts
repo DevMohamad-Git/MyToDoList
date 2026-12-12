@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPostWithStatus, apiPut } from '@/api/client'
+import { apiDelete, apiGet, apiPostWithStatus, apiPut, runBatched } from '@/api/client'
 import { db } from '@/database/db'
 import { logActivity } from '@/storage/activityRepo'
 import { isServerStorage } from '@/storage/driver'
@@ -235,7 +235,7 @@ export const achievementRepo = {
   async reset(workspaceId: ID): Promise<void> {
     if (isServerStorage()) {
       const existing = await achievementRepo.list(workspaceId)
-      await Promise.all(existing.map((item) => apiDelete(`/api/achievements/${encodeURIComponent(item.id)}`)))
+      await runBatched(existing, (item) => apiDelete(`/api/achievements/${encodeURIComponent(item.id)}`))
       return
     }
     await db.achievements.where('workspaceId').equals(workspaceId).delete()

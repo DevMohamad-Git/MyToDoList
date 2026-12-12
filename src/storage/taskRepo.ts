@@ -4,6 +4,7 @@ import {
   apiPatchOptional,
   apiPost,
   apiRequestJson,
+  runBatched,
 } from '@/api/client'
 import { db } from '@/database/db'
 import { createTask } from '@/database/factories'
@@ -747,9 +748,9 @@ export const taskRepo = {
       }>(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' })
 
       return {
-        tasks: summary.tasks,
-        attachments: summary.attachments,
-        timeEntries: summary.timeEntries,
+        tasks: Math.max(summary.tasks, deletedTasks.length),
+        attachments: Math.max(summary.attachments, deletedAttachments.length),
+        timeEntries: Math.max(summary.timeEntries, deletedTimeEntries.length),
         snapshot: {
           tasks: deletedTasks,
           attachments: deletedAttachments,
@@ -942,8 +943,8 @@ export const taskRepo = {
   /** Persist an explicit ordering (drag-to-reorder in list views). */
   async reorder(ids: ID[]): Promise<void> {
     if (isServerStorage()) {
-      await Promise.all(
-        ids.map((id, i) => apiPatchOptional(`/api/tasks/${encodeURIComponent(id)}`, { order: i })),
+      await runBatched(ids, (id, i) =>
+        apiPatchOptional(`/api/tasks/${encodeURIComponent(id)}`, { order: i }),
       )
       return
     }

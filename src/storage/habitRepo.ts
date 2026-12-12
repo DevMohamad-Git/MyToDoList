@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiGetOptional, apiPatchOptional, apiPost } from '@/api/client'
+import { apiDelete, apiGet, apiGetOptional, apiPatchOptional, apiPost, runBatched } from '@/api/client'
 import { db } from '@/database/db'
 import { createHabit } from '@/database/factories'
 import { logActivity } from '@/storage/activityRepo'
@@ -212,8 +212,8 @@ export const habitRepo = {
 
   async reorder(ids: ID[]): Promise<void> {
     if (isServerStorage()) {
-      await Promise.all(
-        ids.map((id, i) => apiPatchOptional(`/api/habits/${encodeURIComponent(id)}`, { order: i })),
+      await runBatched(ids, (id, i) =>
+        apiPatchOptional(`/api/habits/${encodeURIComponent(id)}`, { order: i }),
       )
       return
     }

@@ -407,3 +407,15 @@ export interface ServerHealthResponse {
 export async function checkServerHealth(timeoutMs = 5_000): Promise<ServerHealthResponse> {
   return apiGet<ServerHealthResponse>('/api/health', { timeoutMs })
 }
+
+/** Run async API operations in bounded batches so local socket pools are never exhausted. */
+export async function runBatched<T>(
+  items: readonly T[],
+  fn: (item: T, index: number) => Promise<unknown>,
+  batchSize = 12,
+): Promise<void> {
+  for (let i = 0; i < items.length; i += batchSize) {
+    const end = Math.min(i + batchSize, items.length)
+    await Promise.all(items.slice(i, end).map((item, offset) => fn(item, i + offset)))
+  }
+}

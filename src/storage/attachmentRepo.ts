@@ -3,6 +3,7 @@ import {
   apiGet,
   apiGetOptional,
   downloadAttachmentBlob,
+  runBatched,
   uploadAttachment,
 } from '@/api/client'
 import { db } from '@/database/db'
@@ -351,7 +352,7 @@ export const attachmentRepo = {
   async removeForTask(taskId: ID): Promise<number> {
     if (isServerStorage()) {
       const rows = await attachmentRepo.forTask(taskId)
-      await Promise.all(rows.map((r) => apiDelete(`/api/attachments/${encodeURIComponent(r.id)}`)))
+      await runBatched(rows, (r) => apiDelete(`/api/attachments/${encodeURIComponent(r.id)}`))
       return rows.length
     }
 
@@ -370,7 +371,7 @@ export const attachmentRepo = {
   async removeForProject(projectId: ID): Promise<number> {
     if (isServerStorage()) {
       const rows = await attachmentRepo.forProject(projectId)
-      await Promise.all(rows.map((r) => apiDelete(`/api/attachments/${encodeURIComponent(r.id)}`)))
+      await runBatched(rows, (r) => apiDelete(`/api/attachments/${encodeURIComponent(r.id)}`))
       return rows.length
     }
 

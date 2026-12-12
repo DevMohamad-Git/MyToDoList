@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiGetOptional, apiPut } from '@/api/client'
+import { apiDelete, apiGet, apiGetOptional, apiPut, runBatched } from '@/api/client'
 import { db } from '@/database/db'
 import { isServerStorage } from '@/storage/driver'
 
@@ -48,7 +48,7 @@ export const metaRepo = {
   async bulkDelete(keys: string[]): Promise<void> {
     if (keys.length === 0) return
     if (isServerStorage()) {
-      await Promise.all(keys.map((key) => apiDelete(`/api/meta/${encodeURIComponent(key)}`)))
+      await runBatched(keys, (key) => apiDelete(`/api/meta/${encodeURIComponent(key)}`))
       return
     }
     await db.meta.bulkDelete(keys)

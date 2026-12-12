@@ -1,4 +1,4 @@
-import { apiPost, apiPut, uploadAttachment } from '@/api/client'
+import { apiPost, apiPut, runBatched, uploadAttachment } from '@/api/client'
 import { db, SCHEMA_VERSION } from '@/database/db'
 import {
   createGoal,
@@ -896,17 +896,15 @@ export async function importBundle(
 
   if (isServerStorage()) {
     const ws = encodeURIComponent(workspaceId)
-    const runBatch = async <T>(items: T[], fn: (item: T) => Promise<unknown>, size = 10) => {
-      for (let i = 0; i < items.length; i += size) {
-        await Promise.all(items.slice(i, i + size).map(fn))
-      }
-    }
 
-    await Promise.all([
-      ...projects.map((p) => apiPost(`/api/workspaces/${ws}/projects`, p)),
-      ...habits.map((h) => apiPost(`/api/workspaces/${ws}/habits`, h)),
-      ...goals.map((g) => apiPost(`/api/workspaces/${ws}/goals`, g)),
-    ])
+    await runBatched(
+      [
+        ...projects.map((p) => () => apiPost(`/api/workspaces/${ws}/projects`, p)),
+        ...habits.map((h) => () => apiPost(`/api/workspaces/${ws}/habits`, h)),
+        ...goals.map((g) => () => apiPost(`/api/workspaces/${ws}/goals`, g)),
+      ],
+      (fn) => fn(),
+    )
 
     // Insert tasks in parent-before-child order to respect SQLite foreign keys.
     const taskDepth = new Map<ID, number>()
@@ -930,26 +928,26 @@ export async function importBundle(
     const maxDepth = tasks.reduce((mx, t) => Math.max(mx, computeDepth(t)), 0)
     for (let depth = 0; depth <= maxDepth; depth++) {
       const layer = tasks.filter((t) => computeDepth(t) === depth)
-      await runBatch(layer, (t) => apiPost(`/api/workspaces/${ws}/tasks`, t))
+      await runBatched(layer, (t) => apiPost(`/api/workspaces/${ws}/tasks`, t))
     }
 
-    await runBatch(habitEntries, (he) => apiPost(`/api/workspaces/${ws}/habit-entries`, he))
-    await runBatch(timeEntries, (te) => apiPost(`/api/workspaces/${ws}/time-entries`, te))
-    await runBatch(focusSessions, (fs) => apiPost(`/api/workspaces/${ws}/focus-sessions`, fs))
-    await runBatch(dailyReviews, (dr) =>
+    await runBatched(habitEntries, (he) => apiPost(`/api/workspaces/${ws}/habit-entries`, he))
+    await runBatched(timeEntries, (te) => apiPost(`/api/workspaces/${ws}/time-entries`, te))
+    await runBatched(focusSessions, (fs) => apiPost(`/api/workspaces/${ws}/focus-sessions`, fs))
+    await runBatched(dailyReviews, (dr) =>
       apiPut(`/api/workspaces/${ws}/daily-reviews/${encodeURIComponent(dr.day)}`, dr),
     )
-    await runBatch(weeklyReviews, (wr) =>
+    await runBatched(weeklyReviews, (wr) =>
       apiPut(`/api/workspaces/${ws}/weekly-reviews/${encodeURIComponent(wr.weekStart)}`, wr),
     )
-    await runBatch(achievements, (ach) =>
+    await runBatched(achievements, (ach) =>
       apiPost(`/api/workspaces/${ws}/achievements`, {
         achievementKey: ach.achievementKey,
         value: ach.value,
         title: ach.achievementKey,
       }),
     )
-    await runBatch(activity, (act) => apiPost(`/api/workspaces/${ws}/activity`, act))
+    await runBatched(activity, (act) => apiPost(`/api/workspaces/${ws}/activity`, act))
 
     for (let i = 0; i < attachmentRows.length; i++) {
       const att = attachmentRows[i]
