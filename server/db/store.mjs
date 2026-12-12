@@ -1952,6 +1952,546 @@ export function createFlowStore(db, dataDir) {
     },
   }
 
+  const migration = {
+    status() {
+      const scalar = (sql) => Number(db.prepare(sql).get()?.c ?? 0)
+      const workspacesCount = scalar('SELECT COUNT(*) AS c FROM workspaces')
+      return {
+        isEmpty: workspacesCount === 0,
+        workspacesCount,
+        counts: {
+          workspaces: workspacesCount,
+          projects: scalar('SELECT COUNT(*) AS c FROM projects'),
+          tasks: scalar('SELECT COUNT(*) AS c FROM tasks WHERE parentTaskId IS NULL'),
+          subtasks: scalar('SELECT COUNT(*) AS c FROM tasks WHERE parentTaskId IS NOT NULL'),
+          attachments: scalar('SELECT COUNT(*) AS c FROM attachments'),
+          timeEntries: scalar('SELECT COUNT(*) AS c FROM timeEntries'),
+          focusSessions: scalar('SELECT COUNT(*) AS c FROM focusSessions'),
+          goals: scalar('SELECT COUNT(*) AS c FROM goals'),
+          habits: scalar('SELECT COUNT(*) AS c FROM habits'),
+          habitEntries: scalar('SELECT COUNT(*) AS c FROM habitEntries'),
+          reviews: scalar('SELECT COUNT(*) AS c FROM dailyReviews') + scalar('SELECT COUNT(*) AS c FROM weeklyReviews'),
+          activity: scalar('SELECT COUNT(*) AS c FROM activity'),
+        },
+      }
+    },
+    importWorkspace(payload = {}) {
+      const SAFE_SEG = /^[A-Za-z0-9._-]+$/
+      const toSafeId = (raw, prefix) => {
+        if (typeof raw === 'string' && raw.length > 0 && raw !== '.' && raw !== '..' && SAFE_SEG.test(raw)) {
+          return raw
+        }
+        const hash = crypto.createHash('sha256').update(String(raw ?? newId())).digest('hex').slice(0, 12)
+        return `${prefix}-${hash}`
+      }
+
+      const rawWs = payload.workspace
+      if (!rawWs || typeof rawWs !== 'object') {
+        throw new Error('Migration payload requires a workspace object')
+      }
+
+      const idMap = new Map()
+      const wsId = toSafeId(rawWs.id, 'ws')
+      if (rawWs.id) idMap.set(rawWs.id, wsId)
+
+      const sanitizeSettings = (rawSettings) => {
+        if (!rawSettings || typeof rawSettings !== 'object') return {}
+        const clean = { ...rawSettings }
+        delete clean.ai
+        delete clean.apiKey
+        delete clean.apiKeys
+        return clean
+      }
+
+      const projectList = Array.isArray(payload.projects) ? payload.projects : []
+      const goalList = Array.isArray(payload.goals) ? payload.goals : []
+      const habitList = Array.isArray(payload.habits) ? payload.habits : []
+      const taskList = Array.isArray(payload.tasks) ? payload.tasks : []
+      const habitEntryList = Array.isArray(payload.habitEntries) ? payload.habitEntries : []
+      const timeEntryList = Array.isArray(payload.timeEntries) ? payload.timeEntries : []
+      const focusSessionList = Array.isArray(payload.focusSessions) ? payload.focusSessions : []
+      const dailyReviewList = Array.isArray(payload.dailyReviews) ? payload.dailyReviews : []
+      const weeklyReviewList = Array.isArray(payload.weeklyReviews) ? payload.weeklyReviews : []
+      const achievementList = Array.isArray(payload.achievements) ? payload.achievements : []
+      const activityList = Array.isArray(payload.activity) ? payload.activity : []
+      const metaList = Array.isArray(payload.meta) ? payload.meta : []
+
+      runTransaction(db, () => {
+        const ts = nowISO()
+        db.prepare(
+          `INSERT OR IGNORE INTO workspaces (id, name, description, color, icon, isDemo, settings, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          wsId,
+          rawWs.name || 'Personal',
+          rawWs.description ?? '',
+          rawWs.color ?? '#3b82f6',
+          rawWs.icon ?? 'layers',
+          rawWs.isDemo ? 1 : 0,
+          stringifyJson(sanitizeSettings(rawWs.settings), {}),
+          rawWs.createdAt || ts,
+          rawWs.updatedAt || ts,
+        )
+
+        const insertProject = db.prepare(
+          `INSERT OR IGNORE INTO projects (
+            id, workspaceId, name, description, color, icon, status, priority,
+            startDate, deadline, manualProgress, tags, milestones, "order",
+            createdAt, updatedAt, completedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        const projectIds = new Set(
+          db.prepare('SELECT id FROM projects WHERE workspaceId = ?').all(wsId).map((r) => r.id),
+        )
+        for (const p of projectList) {
+          const pid = p.id || newId()
+          if (p.id) idMap.set(p.id, pid)
+          projectIds.add(pid)
+          insertProject.run(
+            pid,
+            wsId,
+            p.name || 'Untitled project',
+            p.description ?? '',
+            p.color ?? '#3b82f6',
+            p.icon ?? 'folder',
+            p.status ?? 'active',
+            p.priority ?? 'medium',
+            p.startDate ?? null,
+            p.deadline ?? null,
+            p.manualProgress ?? null,
+            stringifyJson(p.tags, []),
+            stringifyJson(p.milestones, []),
+            Number(p.order ?? 0),
+            p.createdAt || ts,
+            p.updatedAt || ts,
+            p.completedAt ?? null,
+          )
+        }
+
+        const insertGoal = db.prepare(
+          `INSERT OR IGNORE INTO goals (
+            id, workspaceId, title, description, status, priority, deadline,
+            milestones, linkedProjectIds, linkedHabitIds, targetType, targetAmount,
+            currentAmount, unit, financialTransactions, manualProgress, notes,
+            color, "order", createdAt, updatedAt, achievedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        const goalIds = new Set(
+          db.prepare('SELECT id FROM goals WHERE workspaceId = ?').all(wsId).map((r) => r.id),
+        )
+        for (const g of goalList) {
+          const gid = g.id || newId()
+          if (g.id) idMap.set(g.id, gid)
+          goalIds.add(gid)
+          insertGoal.run(
+            gid,
+            wsId,
+            g.title || 'Untitled goal',
+            g.description ?? '',
+            g.status ?? 'active',
+            g.priority ?? 'medium',
+            g.deadline ?? null,
+            stringifyJson(g.milestones, []),
+            stringifyJson(
+              Array.isArray(g.linkedProjectIds)
+                ? g.linkedProjectIds.map((x) => idMap.get(x) ?? x).filter((x) => projectIds.has(x))
+                : [],
+              [],
+            ),
+            stringifyJson(Array.isArray(g.linkedHabitIds) ? g.linkedHabitIds : [], []),
+            g.targetType ?? 'standard',
+            g.targetAmount ?? null,
+            g.currentAmount ?? null,
+            g.unit ?? '',
+            stringifyJson(g.financialTransactions, []),
+            g.manualProgress ?? null,
+            g.notes ?? '',
+            g.color ?? '#10b981',
+            Number(g.order ?? 0),
+            g.createdAt || ts,
+            g.updatedAt || ts,
+            g.achievedAt ?? null,
+          )
+        }
+
+        const insertHabit = db.prepare(
+          `INSERT OR IGNORE INTO habits (
+            id, workspaceId, title, description, frequency, target, unit,
+            weekDays, color, icon, archived, "order", createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        const habitIds = new Set(
+          db.prepare('SELECT id FROM habits WHERE workspaceId = ?').all(wsId).map((r) => r.id),
+        )
+        for (const h of habitList) {
+          const hid = h.id || newId()
+          if (h.id) idMap.set(h.id, hid)
+          habitIds.add(hid)
+          insertHabit.run(
+            hid,
+            wsId,
+            h.title || 'Untitled habit',
+            h.description ?? '',
+            h.frequency ?? 'daily',
+            Number(h.target ?? 1),
+            h.unit ?? '',
+            stringifyJson(h.weekDays, []),
+            h.color ?? '#8b5cf6',
+            h.icon ?? 'check',
+            h.archived ? 1 : 0,
+            Number(h.order ?? 0),
+            h.createdAt || ts,
+            h.updatedAt || ts,
+          )
+        }
+
+        // Topologically sort tasks so parent tasks insert before subtasks.
+        const rawTaskIds = new Set(
+          db.prepare('SELECT id FROM tasks WHERE workspaceId = ?').all(wsId).map((r) => r.id),
+        )
+        for (const t of taskList) {
+          const tid = t.id || newId()
+          if (t.id) idMap.set(t.id, tid)
+          rawTaskIds.add(tid)
+        }
+        const byTaskId = new Map(taskList.map((t) => [idMap.get(t.id) ?? t.id, t]))
+        const depthMemo = new Map()
+        const getDepth = (tid, stack = new Set()) => {
+          if (depthMemo.has(tid)) return depthMemo.get(tid)
+          const row = byTaskId.get(tid)
+          if (!row?.parentTaskId || stack.has(tid)) {
+            depthMemo.set(tid, 0)
+            return 0
+          }
+          const nextParent = idMap.get(row.parentTaskId) ?? row.parentTaskId
+          if (!byTaskId.has(nextParent)) {
+            depthMemo.set(tid, 0)
+            return 0
+          }
+          stack.add(tid)
+          const d = 1 + getDepth(nextParent, stack)
+          depthMemo.set(tid, d)
+          return d
+        }
+        const sortedTasks = [...taskList].sort(
+          (a, b) => getDepth(idMap.get(a.id) ?? a.id) - getDepth(idMap.get(b.id) ?? b.id),
+        )
+
+        const insertTask = db.prepare(
+          `INSERT OR IGNORE INTO tasks (
+            id, workspaceId, projectId, parentTaskId, goalId, title, description, status, priority,
+            tags, startDate, dueDate, estimatedDuration, actualDuration, manualProgress, scoreWeight,
+            recurrence, dependencies, links, notes, "order", archived, recurrenceSourceId,
+            createdAt, updatedAt, completedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const t of sortedTasks) {
+          const tid = idMap.get(t.id) ?? (t.id || newId())
+          const pid = t.projectId ? (idMap.get(t.projectId) ?? t.projectId) : null
+          const gid = t.goalId ? (idMap.get(t.goalId) ?? t.goalId) : null
+          const parentId = t.parentTaskId ? (idMap.get(t.parentTaskId) ?? t.parentTaskId) : null
+          insertTask.run(
+            tid,
+            wsId,
+            pid && projectIds.has(pid) ? pid : null,
+            parentId && rawTaskIds.has(parentId) && parentId !== tid ? parentId : null,
+            gid && goalIds.has(gid) ? gid : null,
+            t.title || 'Untitled task',
+            t.description ?? '',
+            t.status ?? 'inbox',
+            t.priority ?? 'medium',
+            stringifyJson(t.tags, []),
+            t.startDate ?? null,
+            t.dueDate ?? null,
+            t.estimatedDuration ?? null,
+            Number(t.actualDuration ?? 0),
+            t.manualProgress ?? null,
+            Number(t.scoreWeight ?? 1),
+            t.recurrence ? stringifyJson(t.recurrence, null) : null,
+            stringifyJson(
+              Array.isArray(t.dependencies)
+                ? t.dependencies.map((d) => idMap.get(d) ?? d).filter((d) => rawTaskIds.has(d))
+                : [],
+              [],
+            ),
+            stringifyJson(t.links, []),
+            t.notes ?? '',
+            Number(t.order ?? 0),
+            t.archived ? 1 : 0,
+            t.recurrenceSourceId ? (idMap.get(t.recurrenceSourceId) ?? t.recurrenceSourceId) : null,
+            t.createdAt || ts,
+            t.updatedAt || ts,
+            t.completedAt ?? null,
+          )
+        }
+
+        const insertHabitEntry = db.prepare(
+          `INSERT OR IGNORE INTO habitEntries (id, workspaceId, habitId, day, count, note, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const he of habitEntryList) {
+          const hid = he.habitId ? (idMap.get(he.habitId) ?? he.habitId) : null
+          if (!hid || !habitIds.has(hid)) continue
+          insertHabitEntry.run(
+            he.id || newId(),
+            wsId,
+            hid,
+            he.day,
+            Number(he.count ?? 0),
+            he.note ?? '',
+            he.createdAt || ts,
+          )
+        }
+
+        const insertTimeEntry = db.prepare(
+          `INSERT OR IGNORE INTO timeEntries (
+            id, workspaceId, taskId, projectId, startTime, endTime, duration, sessionType, note, day, createdAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const te of timeEntryList) {
+          const tid = te.taskId ? (idMap.get(te.taskId) ?? te.taskId) : null
+          const pid = te.projectId ? (idMap.get(te.projectId) ?? te.projectId) : null
+          const startTime = te.startTime || ts
+          insertTimeEntry.run(
+            te.id || newId(),
+            wsId,
+            tid && rawTaskIds.has(tid) ? tid : null,
+            pid && projectIds.has(pid) ? pid : null,
+            startTime,
+            te.endTime || startTime,
+            Number(te.duration ?? 0),
+            te.sessionType ?? 'focus',
+            te.note ?? '',
+            te.day || toDayKey(startTime),
+            te.createdAt || ts,
+          )
+        }
+
+        const insertFocus = db.prepare(
+          `INSERT OR IGNORE INTO focusSessions (
+            id, workspaceId, taskId, projectId, startTime, endTime, duration, mode,
+            pomodoroCycle, plannedDuration, completed, interruptions, reflection, day, createdAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const fsRow of focusSessionList) {
+          const tid = fsRow.taskId ? (idMap.get(fsRow.taskId) ?? fsRow.taskId) : null
+          const pid = fsRow.projectId ? (idMap.get(fsRow.projectId) ?? fsRow.projectId) : null
+          const startTime = fsRow.startTime || ts
+          insertFocus.run(
+            fsRow.id || newId(),
+            wsId,
+            tid && rawTaskIds.has(tid) ? tid : null,
+            pid && projectIds.has(pid) ? pid : null,
+            startTime,
+            fsRow.endTime || startTime,
+            Number(fsRow.duration ?? 0),
+            fsRow.mode ?? 'pomodoro',
+            fsRow.pomodoroCycle ?? null,
+            Number(fsRow.plannedDuration ?? 25),
+            fsRow.completed ? 1 : 0,
+            Number(fsRow.interruptions ?? 0),
+            fsRow.reflection ?? null,
+            fsRow.day || toDayKey(startTime),
+            fsRow.createdAt || ts,
+          )
+        }
+
+        const insertDailyReview = db.prepare(
+          `INSERT OR IGNORE INTO dailyReviews (
+            id, workspaceId, day, score, completedTaskIds, incompleteTaskIds,
+            selfRating, wentWell, blockers, improve, notes, createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const dr of dailyReviewList) {
+          insertDailyReview.run(
+            dr.id || newId(),
+            wsId,
+            dr.day,
+            Number(dr.score ?? 0),
+            stringifyJson(
+              Array.isArray(dr.completedTaskIds) ? dr.completedTaskIds.map((x) => idMap.get(x) ?? x) : [],
+              [],
+            ),
+            stringifyJson(
+              Array.isArray(dr.incompleteTaskIds) ? dr.incompleteTaskIds.map((x) => idMap.get(x) ?? x) : [],
+              [],
+            ),
+            dr.selfRating ?? null,
+            dr.wentWell ?? '',
+            dr.blockers ?? '',
+            dr.improve ?? '',
+            dr.notes ?? '',
+            dr.createdAt || ts,
+            dr.updatedAt || ts,
+          )
+        }
+
+        const insertWeeklyReview = db.prepare(
+          `INSERT OR IGNORE INTO weeklyReviews (
+            id, workspaceId, weekStart, score, completionRate, focusMinutes,
+            bestDay, weakestDay, highlights, challenges, nextWeekFocus, notes, aiAnalysis,
+            createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const wr of weeklyReviewList) {
+          insertWeeklyReview.run(
+            wr.id || newId(),
+            wsId,
+            wr.weekStart,
+            Number(wr.score ?? 0),
+            Number(wr.completionRate ?? 0),
+            Number(wr.focusMinutes ?? 0),
+            wr.bestDay ?? null,
+            wr.weakestDay ?? null,
+            wr.highlights ?? '',
+            wr.challenges ?? '',
+            wr.nextWeekFocus ?? '',
+            wr.notes ?? '',
+            wr.aiAnalysis ?? null,
+            wr.createdAt || ts,
+            wr.updatedAt || ts,
+          )
+        }
+
+        const insertAchievement = db.prepare(
+          `INSERT OR IGNORE INTO achievements (id, workspaceId, achievementKey, earnedAt, value)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        for (const ach of achievementList) {
+          insertAchievement.run(
+            ach.id || newId(),
+            wsId,
+            ach.achievementKey,
+            ach.earnedAt || ts,
+            Number(ach.value ?? 0),
+          )
+        }
+
+        const insertActivityRow = db.prepare(
+          `INSERT OR IGNORE INTO activity (id, workspaceId, type, entityKind, entityId, summary, meta, createdAt, day)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const act of activityList) {
+          const createdAt = act.createdAt || ts
+          insertActivityRow.run(
+            act.id || newId(),
+            wsId,
+            act.type || 'task_updated',
+            act.entityKind || 'workspace',
+            act.entityId ? (idMap.get(act.entityId) ?? act.entityId) : wsId,
+            act.summary ?? '',
+            stringifyJson(act.meta, {}),
+            createdAt,
+            act.day || toDayKey(createdAt),
+          )
+        }
+
+        const insertMeta = db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)')
+        for (const m of metaList) {
+          if (m && typeof m.key === 'string' && m.key.length > 0) {
+            insertMeta.run(m.key, stringifyJson(m.value, null))
+          }
+        }
+      })
+
+      return {
+        workspaceId: wsId,
+        idMap: Object.fromEntries(idMap),
+      }
+    },
+    importAttachment({
+      id,
+      workspaceId,
+      taskId = null,
+      projectId = null,
+      filename,
+      mimeType,
+      size = 0,
+      storage = 'indexeddb',
+      blobKey = null,
+      filePath = null,
+      createdAt,
+      buffer = null,
+    }) {
+      const SAFE_SEG = /^[A-Za-z0-9._-]+$/
+      const toSafeId = (raw, prefix) => {
+        if (typeof raw === 'string' && raw.length > 0 && raw !== '.' && raw !== '..' && SAFE_SEG.test(raw)) {
+          return raw
+        }
+        const hash = crypto.createHash('sha256').update(String(raw ?? newId())).digest('hex').slice(0, 12)
+        return `${prefix}-${hash}`
+      }
+
+      const attachmentId = toSafeId(id, 'att')
+      const existing = attachments.get(attachmentId)
+      if (existing) {
+        if (!buffer || readBlob(dataDir, existing.workspaceId, attachmentId)) {
+          return { ok: true, skipped: true, attachment: existing }
+        }
+      }
+
+      const ts = createdAt || nowISO()
+      const validTaskId = taskId && tasks.get(taskId) ? taskId : null
+      const validProjectId = projectId && projects.get(projectId) ? projectId : null
+
+      if (buffer) {
+        const written = writeBlob(dataDir, workspaceId, attachmentId, buffer)
+        const nextBlobKey = `blob-${attachmentId}`
+        runTransaction(db, () => {
+          db.prepare(
+            `INSERT OR IGNORE INTO attachments (
+              id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            attachmentId,
+            workspaceId,
+            validTaskId,
+            validProjectId,
+            filename || 'attachment.bin',
+            mimeType || 'application/octet-stream',
+            written.size,
+            'filesystem',
+            nextBlobKey,
+            written.relativePath,
+            ts,
+          )
+          db.prepare(
+            `INSERT OR IGNORE INTO blobs (key, workspaceId, attachmentId, filePath, mimeType, size, createdAt)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            nextBlobKey,
+            workspaceId,
+            attachmentId,
+            written.relativePath,
+            mimeType || 'application/octet-stream',
+            written.size,
+            ts,
+          )
+        })
+      } else {
+        db.prepare(
+          `INSERT OR IGNORE INTO attachments (
+            id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          attachmentId,
+          workspaceId,
+          validTaskId,
+          validProjectId,
+          filename || 'attachment.bin',
+          mimeType || 'application/octet-stream',
+          Number(size ?? 0),
+          storage === 'filesystem' ? 'filesystem' : 'indexeddb',
+          blobKey ?? null,
+          filePath ?? null,
+          ts,
+        )
+      }
+
+      return { ok: true, skipped: false, attachment: attachments.get(attachmentId) }
+    },
+  }
+
   return {
     workspaces,
     projects,
@@ -1968,5 +2508,6 @@ export function createFlowStore(db, dataDir) {
     activity,
     meta,
     folders,
+    migration,
   }
 }

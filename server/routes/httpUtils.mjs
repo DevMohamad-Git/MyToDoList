@@ -31,8 +31,8 @@ export function readBodyBuffer(req, maxBytes = MAX_JSON_BYTES) {
   })
 }
 
-export async function readJsonBody(req) {
-  const buf = await readBodyBuffer(req, MAX_JSON_BYTES)
+export async function readJsonBody(req, maxBytes = MAX_JSON_BYTES) {
+  const buf = await readBodyBuffer(req, maxBytes)
   if (buf.length === 0) return {}
   try {
     const parsed = JSON.parse(buf.toString('utf8'))

@@ -108,6 +108,12 @@ export function getStorageDriver(): StorageDriver {
   return typeof localStorage !== 'undefined' ? 'browser' : memoryDriverFallback
 }
 
+export function hasExplicitStorageDriverChoice(): boolean {
+  syncDriverFromUrlIfNeeded()
+  const stored = safeReadStorage(STORAGE_DRIVER_STORAGE_KEY)
+  return stored === 'server' || stored === 'browser'
+}
+
 export function isServerStorage(): boolean {
   return getStorageDriver() === 'server'
 }

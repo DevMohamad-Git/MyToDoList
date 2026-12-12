@@ -83,7 +83,9 @@ import {
 } from '@/services/dbMaintenance'
 import { activityRepo } from '@/storage/activityRepo'
 import { downloadBlob, fsCapabilities, linkFolder, pickTextFile, unlinkFolder } from '@/storage/fileSystem'
-import { useStorageDriver } from '@/storage/driver'
+import { setStorageDriver, switchToBrowserMode, useStorageDriver } from '@/storage/driver'
+import { fetchServerMigrationStatus, type ServerMigrationStatus } from '@/services/migration'
+import { MigrationWizardModal } from '@/components/migration/MigrationWizardModal'
 import { runAutoBackup, useAutoBackupStore } from '@/services/autoBackup'
 import { workspaceRepo, type DeepPartial } from '@/storage/workspaceRepo'
 import { achievementRepo } from '@/storage/reviewRepo'
@@ -247,6 +249,8 @@ export function SettingsPage() {
 
   const appearance = useAppearance()
   const storageDriver = useStorageDriver()
+  const [serverProbe, setServerProbe] = useState<ServerMigrationStatus | null>(null)
+  const [migrationModalOpen, setMigrationModalOpen] = useState(false)
   const [exportOptions, setExportOptions] = useState<Required<ExportOptions>>({
     includeAttachments: false,
     includeActivity: true,
@@ -307,6 +311,17 @@ export function SettingsPage() {
     void runDiagnostics()
     void refreshSnapshots()
   }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots, storageDriver])
+
+  useEffect(() => {
+    if (activeTab !== 'data') return
+    let cancelled = false
+    void fetchServerMigrationStatus(1500).then((status) => {
+      if (!cancelled) setServerProbe(status)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab, storageDriver])
 
   const capabilities = fsCapabilities()
   const autoBackupEnabled = useAutoBackupStore((s) => s.isEnabled(workspace.id))
@@ -1263,6 +1278,89 @@ export function SettingsPage() {
                   />
                 </div>
 
+                {/* Storage Mode & Browser <-> Server Switching */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                  <div className="flex items-center gap-3">
+                    <HardDrive className="size-4 text-accent shrink-0" />
+                    <div>
+                      <p className="text-xs font-medium text-foreground">
+                        {storageDriver === 'server'
+                          ? language === 'fa'
+                            ? 'حالت ذخیره‌سازی: سرور محلی (SQLite)'
+                            : 'Storage mode: Local Server (SQLite)'
+                          : language === 'fa'
+                            ? 'حالت ذخیره‌سازی: مرورگر (IndexedDB)'
+                            : 'Storage mode: Browser (IndexedDB)'}
+                      </p>
+                      <p className="text-2xs text-muted-foreground">
+                        {storageDriver === 'server'
+                          ? language === 'fa'
+                            ? `داده‌ها روی دیسک (${serverProbe?.dataDir ?? 'D:\\FlowOS-Data'}) ذخیره می‌شوند. داده‌های مرورگر دست‌نخورده باقی مانده‌اند.`
+                            : `Data is stored on disk (${serverProbe?.dataDir ?? 'D:\\FlowOS-Data'}). Browser IndexedDB data remains untouched.`
+                          : serverProbe?.ok
+                            ? serverProbe.isEmpty
+                              ? language === 'fa'
+                                ? 'سرور محلی در دسترس است و دیتابیس آن خالی است؛ می‌توانید داده‌ها را به سرور منتقل کنید.'
+                                : 'Local server is available and empty. You can migrate your browser data to the server.'
+                              : language === 'fa'
+                                ? 'سرور محلی در دسترس است و از قبل داده دارد.'
+                                : 'Local server is available and already contains data.'
+                            : language === 'fa'
+                              ? 'داده‌ها در IndexedDB مرورگر نگهداری می‌شوند.'
+                              : 'Data is stored locally in browser IndexedDB.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {storageDriver === 'server' ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={async () => {
+                          switchToBrowserMode()
+                          await useWorkspaceStore.getState().bootstrap()
+                          toast.info(
+                            language === 'fa'
+                              ? 'به حالت مرورگر (IndexedDB) برگشتید. داده‌های سرور دست‌نخورده باقی ماندند.'
+                              : 'Switched back to browser (IndexedDB) mode. Server data remains intact.',
+                          )
+                        }}
+                      >
+                        <HardDrive className="size-3.5" />
+                        {t('serverReturnToBrowser')}
+                      </Button>
+                    ) : serverProbe?.ok ? (
+                      serverProbe.isEmpty ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setMigrationModalOpen(true)}
+                        >
+                          <HardDrive className="size-3.5" />
+                          {language === 'fa' ? 'انتقال به سرور (D)' : 'Migrate to server (D)'}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={async () => {
+                            setStorageDriver('server')
+                            await useWorkspaceStore.getState().bootstrap()
+                            toast.success(
+                              language === 'fa'
+                                ? 'حالت ذخیره‌سازی به سرور محلی تغییر کرد.'
+                                : 'Switched to local server storage.',
+                            )
+                          }}
+                        >
+                          <Database className="size-3.5" />
+                          {language === 'fa' ? 'استفاده از سرور محلی' : 'Use local server'}
+                        </Button>
+                      )
+                    ) : null}
+                  </div>
+                </div>
+
                 {/* Local Snapshot / Restore Point */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
                   <div className="flex items-center gap-3">
@@ -1990,6 +2088,16 @@ export function SettingsPage() {
         }}
         title={t('setResetAchTitle')}
         message={t('setResetAchMsg')}
+      />
+      <MigrationWizardModal
+        open={migrationModalOpen}
+        dataDir={serverProbe?.dataDir}
+        onClose={() => setMigrationModalOpen(false)}
+        onCompleted={async () => {
+          await useWorkspaceStore.getState().bootstrap()
+          const nextStatus = await fetchServerMigrationStatus(1500)
+          setServerProbe(nextStatus)
+        }}
       />
     </>
   )

@@ -1,8 +1,9 @@
 import { AlertTriangle, HardDrive, RefreshCw } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
+import { MigrationWizardModal } from '@/components/migration/MigrationWizardModal'
 import { Button, Card, Toaster } from '@/components/ui'
 import { useI18n, useT } from '@/i18n'
 import { requestPersistentStorage } from '@/database/db'
@@ -28,6 +29,7 @@ import {
 } from '@/storage/driver'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { initAutoBackup } from '@/services/autoBackup'
+import { detectStartupStorageState, type MigrationCounts } from '@/services/migration'
 
 /**
  * Application root.
@@ -43,12 +45,33 @@ export function App() {
   const language = useI18n((s) => s.language)
   const driver = useStorageDriver()
   const serverConnectionError = useStorageRuntimeStore((s) => s.serverConnectionError)
+  const [migrationPrompt, setMigrationPrompt] = useState<{
+    open: boolean
+    dataDir?: string
+    counts?: MigrationCounts | null
+  }>({ open: false })
 
   useEffect(() => {
-    void bootstrap()
-    if (!isServerStorage()) {
-      // Ask once; a local-first app that gets evicted under disk pressure loses data.
-      void requestPersistentStorage()
+    let cancelled = false
+    void (async () => {
+      const resolution = await detectStartupStorageState()
+      if (cancelled) return
+      await bootstrap()
+      if (cancelled) return
+      if (!isServerStorage()) {
+        // Ask once; a local-first app that gets evicted under disk pressure loses data.
+        void requestPersistentStorage()
+      }
+      if (resolution.action === 'needs_migration') {
+        setMigrationPrompt({
+          open: true,
+          dataDir: resolution.dataDir,
+          counts: resolution.browserCounts,
+        })
+      }
+    })()
+    return () => {
+      cancelled = true
     }
   }, [bootstrap])
 
@@ -107,6 +130,16 @@ export function App() {
           </Route>
         </Routes>
       </ErrorBoundary>
+      <MigrationWizardModal
+        open={migrationPrompt.open}
+        dataDir={migrationPrompt.dataDir}
+        initialCounts={migrationPrompt.counts}
+        onClose={() => setMigrationPrompt((prev) => ({ ...prev, open: false }))}
+        onCompleted={async () => {
+          clearServerConnectionError()
+          await bootstrap()
+        }}
+      />
       <Toaster />
     </BrowserRouter>
   )

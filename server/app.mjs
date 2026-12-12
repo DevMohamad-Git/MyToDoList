@@ -34,7 +34,7 @@ export function createFlowOSApp(options = {}) {
   const eventBus = createEventBus()
 
   const getDbDiag = () => getDatabaseDiagnostics(dbHandle.db, dbHandle.dbPath)
-  const handleStorageRoute = createStorageRouter(dataDir, getDbDiag, options.openExplorerFn)
+  const handleStorageRoute = createStorageRouter(dataDir, getDbDiag, options.openExplorerFn, store, eventBus)
   const handleEntitiesRoute = createEntitiesRouter(store, eventBus)
   const sqliteCheckPromise = checkSqliteAvailable()
 

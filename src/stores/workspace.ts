@@ -4,6 +4,7 @@ import { openDatabase } from '@/database/db'
 import { t } from '@/i18n'
 import { activityRepo } from '@/storage/activityRepo'
 import { clearServerConnectionError, isServerStorage } from '@/storage/driver'
+import { metaRepo } from '@/storage/metaRepo'
 import { workspaceRepo } from '@/storage/workspaceRepo'
 import type { ID, Workspace, WorkspaceSettings } from '@/types'
 import type { DeepPartial } from '@/storage/workspaceRepo'
@@ -80,7 +81,27 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
       set({ phase: 'ready', error: null, workspaces, activeId })
 
-      if (!serverMode) {
+      if (serverMode) {
+        void (async () => {
+          try {
+            if (typeof localStorage === 'undefined') return
+            const scratchRows = await metaRepo.listByPrefix('scratchpad_')
+            for (const row of scratchRows) {
+              const rest = row.key.slice('scratchpad_'.length)
+              const lastSep = rest.lastIndexOf('_')
+              if (lastSep <= 0 || typeof row.value !== 'string') continue
+              const wsId = rest.slice(0, lastSep)
+              const dayKey = rest.slice(lastSep + 1)
+              const lsKey = `flowos_scratchpad_${wsId}_${dayKey}`
+              if (!localStorage.getItem(lsKey)) {
+                localStorage.setItem(lsKey, row.value)
+              }
+            }
+          } catch {
+            // Best-effort scratchpad hydration
+          }
+        })()
+      } else {
         const activeWorkspace = workspaces.find((w) => w.id === activeId)
         const retentionDays = activeWorkspace?.settings.activityRetentionDays ?? 0
         if (retentionDays > 0) {
