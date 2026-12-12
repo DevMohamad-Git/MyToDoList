@@ -17,6 +17,7 @@ import { computeDayStats } from '@/services/analytics'
 import { ratingFor } from '@/services/scoring'
 import { habitRepo } from '@/storage/habitRepo'
 import { reviewRepo } from '@/storage/reviewRepo'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { useSnapshot } from '@/hooks/useSnapshot'
 import { useWorkspaceId } from '@/stores/workspace'
 import { useT } from '@/i18n'
@@ -46,15 +47,34 @@ export function DailyReviewPanel({
   const t = useT()
   const workspaceId = useWorkspaceId()
 
+  const today = useCurrentDay()
   const pageVisible = usePageVisible()
   const [currentTime, setCurrentTime] = useState(() => new Date())
   useEffect(() => {
-    if (!pageVisible) return
-    setCurrentTime(new Date())
+    const syncTime = () => setCurrentTime(new Date())
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', syncTime)
+      window.addEventListener('pageshow', syncTime)
+    }
+    if (!pageVisible) {
+      return () => {
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('focus', syncTime)
+          window.removeEventListener('pageshow', syncTime)
+        }
+      }
+    }
+    syncTime()
     // Keep reference time fresh while visible
-    const interval = setInterval(() => setCurrentTime(new Date()), 60000)
-    return () => clearInterval(interval)
-  }, [pageVisible])
+    const interval = setInterval(syncTime, 60000)
+    return () => {
+      clearInterval(interval)
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', syncTime)
+        window.removeEventListener('pageshow', syncTime)
+      }
+    }
+  }, [pageVisible, today])
 
   const dayStats = useMemo(
     () => computeDayStats(snapshot, day, currentTime),

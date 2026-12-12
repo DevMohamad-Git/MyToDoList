@@ -65,6 +65,7 @@ import { taskRepo } from '@/storage/taskRepo'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
 import type { Priority, Task } from '@/types'
 import { cn } from '@/utils/cn'
+import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { usePageVisible } from '@/utils/visibility'
 import {
   addDays,
@@ -92,7 +93,9 @@ export function PlannerPage() {
   const workspaceId = useWorkspaceId()
   const settings = useSettings()
 
-  const [day, setDay] = useState(() => toDayKey(new Date()))
+  const today = useCurrentDay()
+  const [day, setDay] = useState(() => today)
+  const prevTodayRef = useRef(today)
   const [zoom, setZoom] = useState<'compact' | 'full'>('compact')
   const [proposal, setProposal] = useState<PlanProposal | null>(null)
   const [reschedulePlan, setReschedulePlan] = useState<ReschedulePlan | null>(null)
@@ -130,14 +133,40 @@ export function PlannerPage() {
   )
   const [permission, setPermission] = useState(getNotificationPermission())
 
-  // Live ticker: updates "now" every 20s only while visible; global background reminders stay active via useTaskReminders
+  // Auto-advance the selected day past midnight if the user was viewing "today"
   useEffect(() => {
-    if (!pageVisible) return
+    if (prevTodayRef.current === today) return
+    const previousToday = prevTodayRef.current
+    prevTodayRef.current = today
+    alertedTaskIdsRef.current.clear()
     setNow(new Date())
-    const stopTicker = createWorkerTicker(() => {
-      setNow(new Date())
-    }, 20_000)
-    return () => stopTicker()
+    setDay((currentDay) => (currentDay === previousToday ? today : currentDay))
+  }, [today])
+
+  // Live ticker: updates "now" every 20s only while visible and on window focus/wake; global background reminders stay active via useTaskReminders
+  useEffect(() => {
+    const syncNow = () => setNow(new Date())
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', syncNow)
+      window.addEventListener('pageshow', syncNow)
+    }
+    if (!pageVisible) {
+      return () => {
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('focus', syncNow)
+          window.removeEventListener('pageshow', syncNow)
+        }
+      }
+    }
+    syncNow()
+    const stopTicker = createWorkerTicker(syncNow, 20_000)
+    return () => {
+      stopTicker()
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', syncNow)
+        window.removeEventListener('pageshow', syncNow)
+      }
+    }
   }, [pageVisible])
 
   async function handleGrantPermission() {
@@ -223,10 +252,10 @@ export function PlannerPage() {
   )
   const reschedulePlans = useMemo(
     () =>
-      day === toDayKey(now) && behind.missedBlocks.length > 0
-        ? buildReschedulePlans(plan, now, settings.planning, toDayKey(new Date(now.getTime() + 86_400_000)))
+      day === today && behind.missedBlocks.length > 0
+        ? buildReschedulePlans(plan, now, settings.planning, toDayKey(addDays(fromDayKey(today), 1)))
         : [],
-    [plan, now, settings.planning, day, behind.missedBlocks.length],
+    [plan, now, settings.planning, day, today, behind.missedBlocks.length],
   )
 
   const filteredBacklog = useMemo(() => {
@@ -251,7 +280,7 @@ export function PlannerPage() {
 
   // Monitor when red current time line enters a task's timeframe
   useEffect(() => {
-    if (day !== toDayKey(now)) return
+    if (day !== today) return
     const nowMinutes = minutesIntoDay(now)
 
     // Find any block currently active (where red line is inside [start, end))
@@ -293,7 +322,7 @@ export function PlannerPage() {
         )
       }
     }
-  }, [now, day, plan.blocks, notificationsEnabled, t])
+  }, [now, day, today, plan.blocks, notificationsEnabled, t])
 
   function shiftDay(delta: number) {
     setDay(toDayKey(addDays(fromDayKey(day), delta)))
@@ -307,9 +336,10 @@ export function PlannerPage() {
   function runAutoPlan() {
     const p = autoSchedule({
       day,
-      candidates: allOpen,
+      candidates: backlogSource,
       existing: scheduled,
       settings: settings.planning,
+      now: new Date(),
       allTasks: allOpen,
       bufferMinutes,
     })
@@ -369,6 +399,7 @@ export function PlannerPage() {
       candidates: [task],
       existing: scheduled,
       settings: settings.planning,
+      now: new Date(),
       allTasks: allOpen,
       bufferMinutes,
     })
@@ -387,7 +418,7 @@ export function PlannerPage() {
   const timelineMinutes = (endHour - startHour) * 60
 
   // Live Time Indicator calculation for today
-  const isToday = day === toDayKey(now)
+  const isToday = day === today
   const nowMinutes = minutesIntoDay(now)
   const isNowWithinTimeline = isToday && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60
   const nowTop = isNowWithinTimeline ? ((nowMinutes - startHour * 60) * hourHeight) / 60 : null
@@ -660,7 +691,16 @@ export function PlannerPage() {
           <Button variant="outline" size="icon" aria-label={t('plannerNextDay')} onClick={() => shiftDay(1)}>
             <ArrowRight className="size-4 rtl:rotate-180" />
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setDay(toDayKey(new Date()))}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const freshNow = new Date()
+              refreshCurrentDay()
+              setNow(freshNow)
+              setDay(toDayKey(freshNow))
+            }}
+          >
             {t('plannerToday')}
           </Button>
           <span className="ms-2 text-sm font-medium">{formatDayLabel(day)}</span>

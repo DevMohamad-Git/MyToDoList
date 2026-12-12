@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { Button, JalaliDatePicker } from '@/components/ui'
+import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { useT } from '@/i18n'
 import type { DayKey } from '@/types'
 import { cn } from '@/utils/cn'
@@ -12,12 +13,13 @@ interface DayNavProps {
 
 export function DayNav({ day, setDay }: DayNavProps) {
   const t = useT()
-  const todayStr = toDayKey(new Date())
+  const todayStr = useCurrentDay()
   const isToday = day === todayStr
 
   function shift(delta: number) {
+    const freshToday = refreshCurrentDay()
     const nextDay = toDayKey(addDays(fromDayKey(day), delta))
-    if (delta > 0 && nextDay > todayStr) return
+    if (delta > 0 && nextDay > freshToday) return
     setDay(nextDay)
   }
 
@@ -52,7 +54,7 @@ export function DayNav({ day, setDay }: DayNavProps) {
         variant={isToday ? 'ghost' : 'primary'}
         size="sm"
         disabled={isToday}
-        onClick={() => setDay(todayStr)}
+        onClick={() => setDay(refreshCurrentDay())}
         className={cn(
           'text-xs transition-all',
           !isToday && 'font-bold shadow-sm bg-accent text-accent-foreground hover:bg-accent/90',

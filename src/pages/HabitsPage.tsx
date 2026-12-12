@@ -38,6 +38,7 @@ import { ENTITY_COLORS } from '@/config/constants'
 import { habitStatsMap } from '@/services/analytics'
 import { isHabitDue } from '@/services/streaks'
 import { habitRepo } from '@/storage/habitRepo'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useSnapshot } from '@/hooks/useSnapshot'
 import { useWorkspaceId } from '@/stores/workspace'
 import {
@@ -141,10 +142,10 @@ export function HabitsPage() {
   const statsById = useMemo(() => (snapshot ? habitStatsMap(snapshot) : new Map()), [snapshot])
 
   const visible = view === 'active' ? habits.filter((h) => !h.archived) : habits.filter((h) => h.archived)
-  const today = toDayKey(new Date())
+  const today = useCurrentDay()
 
   const gridDays = useMemo(() => {
-    const now = new Date()
+    const now = fromDayKey(today)
     if (timeHorizon === 'endOfMonth') {
       // Days from Today until the end of current month
       const { end: monthEnd } = monthRange(now)
@@ -172,7 +173,7 @@ export function HabitsPage() {
       }
       return out
     }
-  }, [timeHorizon])
+  }, [timeHorizon, today])
 
   const entries = snapshot?.habitEntries ?? []
   const countFor = (habitId: string, day: string) =>
@@ -183,9 +184,10 @@ export function HabitsPage() {
 
   // Today's summary progress
   const activeHabits = useMemo(() => habits.filter((h) => !h.archived), [habits])
+  const todayDate = useMemo(() => fromDayKey(today), [today])
   const dueTodayHabits = useMemo(
-    () => activeHabits.filter((h) => isHabitDue(h, new Date())),
-    [activeHabits],
+    () => activeHabits.filter((h) => isHabitDue(h, todayDate)),
+    [activeHabits, todayDate],
   )
   const completedTodayHabits = useMemo(
     () => dueTodayHabits.filter((h) => countFor(h.id, today) >= Math.max(1, h.target)),
@@ -211,14 +213,14 @@ export function HabitsPage() {
 
     if (view === 'active') {
       if (filter === 'due') {
-        list = list.filter((h) => isHabitDue(h, new Date()))
+        list = list.filter((h) => isHabitDue(h, todayDate))
       } else if (filter === 'done') {
         list = list.filter(
-          (h) => isHabitDue(h, new Date()) && countFor(h.id, today) >= Math.max(1, h.target),
+          (h) => isHabitDue(h, todayDate) && countFor(h.id, today) >= Math.max(1, h.target),
         )
       } else if (filter === 'pending') {
         list = list.filter(
-          (h) => isHabitDue(h, new Date()) && countFor(h.id, today) < Math.max(1, h.target),
+          (h) => isHabitDue(h, todayDate) && countFor(h.id, today) < Math.max(1, h.target),
         )
       }
     }
@@ -236,7 +238,7 @@ export function HabitsPage() {
     }
 
     return list
-  }, [visible, search, filter, view, sortBy, statsById, entries, today])
+  }, [visible, search, filter, view, sortBy, statsById, entries, today, todayDate])
 
   async function cycle(habit: Habit, day: string) {
     const target = Math.max(1, habit.target)
@@ -506,7 +508,7 @@ export function HabitsPage() {
         <div className="flex flex-col gap-4">
           {filteredHabits.map((habit) => {
             const stats = statsById.get(habit.id)
-            const dueToday = isHabitDue(habit, new Date())
+            const dueToday = isHabitDue(habit, todayDate)
             const todayCount = countFor(habit.id, today)
             const target = Math.max(1, habit.target)
             const doneToday = todayCount >= target

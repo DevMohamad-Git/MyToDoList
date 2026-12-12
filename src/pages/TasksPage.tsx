@@ -38,7 +38,9 @@ import {
   toast,
 } from '@/components/ui'
 import { TASKS_PAGE_CONFIG } from '@/config/tasksPageConfig'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useDebounce } from '@/hooks/useDebounce'
+import { fromDayKey } from '@/utils/date'
 import { priorityLabel, useT, type TranslationKey } from '@/i18n'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo, type DeletedTaskSnapshot, type TaskFilter } from '@/storage/taskRepo'
@@ -71,6 +73,7 @@ const STATUS_VIEW_KEY: Record<StatusView, TranslationKey> = {
 export function TasksPage() {
   const t = useT()
   const workspaceId = useWorkspaceId()
+  const today = useCurrentDay()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -185,8 +188,7 @@ export function TasksPage() {
         base.status = ['inbox', 'planned', 'in_progress', 'blocked']
         break
       case 'today': {
-        const start = new Date()
-        start.setHours(0, 0, 0, 0)
+        const start = fromDayKey(today)
         base.status = ['inbox', 'planned', 'in_progress', 'blocked']
         base.dueBefore = new Date(start.getTime() + 86_400_000).toISOString()
         break
@@ -207,7 +209,7 @@ export function TasksPage() {
         break
     }
     return base
-  }, [statusView, debouncedSearch, search, projectId, priority, tag])
+  }, [statusView, debouncedSearch, search, projectId, priority, tag, today])
 
   const rawTasks = useReactiveQuery(
     () => taskRepo.list(workspaceId, filter),
@@ -227,7 +229,7 @@ export function TasksPage() {
       return [{ key: 'all', label: '', count: sortedTasks.length, tasks: sortedTasks }]
     }
     return groupTaskList(sortedTasks, groupBy, projects, t)
-  }, [sortedTasks, groupBy, projects, t])
+  }, [sortedTasks, groupBy, projects, t, today])
 
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
 

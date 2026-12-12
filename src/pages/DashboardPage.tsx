@@ -51,6 +51,7 @@ import { buildDashboardSummary, dayScoreSeries, scoreTrend } from '@/services/an
 import { SEVERITY_CLASS, SEVERITY_TEXT, buildRecommendations } from '@/services/recommendations'
 import { habitRepo } from '@/storage/habitRepo'
 import { taskRepo } from '@/storage/taskRepo'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useSnapshot } from '@/hooks/useSnapshot'
 import { getPhaseMinutes, useFocusStore } from '@/stores/focusStore'
 import { useWorkspace } from '@/stores/workspace'
@@ -60,6 +61,7 @@ import {
   dayKeysBetween,
   formatDuration,
   formatTimer,
+  fromDayKey,
   todayKey,
   toDayKey,
   toPersianDigits,
@@ -101,7 +103,7 @@ export function DashboardPage() {
   const focusRemaining = focusMode === 'stopwatch' ? focusElapsed : Math.max(0, focusTotal - focusElapsed)
 
   // Daily Scratchpad persisted in localStorage
-  const currentTodayKey = todayKey()
+  const currentTodayKey = useCurrentDay()
   const scratchpadKey = `flowos_scratchpad_${workspace.id}_${currentTodayKey}`
   const [bannerDismissed, setBannerDismissed] = useState(() => {
     if (typeof window === 'undefined') return false
@@ -152,7 +154,8 @@ export function DashboardPage() {
       return null
     }
 
-    const now = new Date()
+    const liveNow = new Date()
+    const now = toDayKey(liveNow) === currentTodayKey ? liveNow : fromDayKey(currentTodayKey)
     const summary = buildDashboardSummary(snapshot, now)
     const recommendations = buildRecommendations(snapshot, now).slice(0, 4)
     const projectById = new Map(snapshot.projects.map((p) => [p.id, p]))
@@ -171,7 +174,7 @@ export function DashboardPage() {
       trend,
       yesterdayDelta,
     }
-  }, [snapshot])
+  }, [snapshot, currentTodayKey])
 
   // Group today's scheduled tasks by project
   const groupedScheduled = useMemo(() => {

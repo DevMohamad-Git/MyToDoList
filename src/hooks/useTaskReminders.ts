@@ -76,6 +76,17 @@ export function useTaskReminders(workspaceId: ID) {
     // Run immediate check on mount
     void checkReminders()
 
+    const handleResume = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      void checkReminders()
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleResume)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleResume)
+    }
+
     // Unthrottled worker ticker every 15s to bypass Chrome background tab suspension
     const stopTicker = createWorkerTicker(() => {
       void checkReminders()
@@ -83,6 +94,12 @@ export function useTaskReminders(workspaceId: ID) {
 
     return () => {
       stopTicker()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleResume)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleResume)
+      }
     }
   }, [workspaceId, t])
 }

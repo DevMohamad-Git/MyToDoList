@@ -1,10 +1,11 @@
 import { Star, TrendingUp } from 'lucide-react'
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { DayPoint } from '@/services/analytics'
 import { useT } from '@/i18n'
 import type { DayKey } from '@/types'
 import { cn } from '@/utils/cn'
-import { formatDayLabel, formatDuration, toDayKey } from '@/utils/date'
+import { formatDayLabel, formatDuration } from '@/utils/date'
 
 interface WeeklyTrendChartProps {
   days: DayPoint[]
@@ -14,7 +15,7 @@ interface WeeklyTrendChartProps {
 
 export function WeeklyTrendChart({ days, all7DayKeys, bestDay }: WeeklyTrendChartProps) {
   const t = useT()
-  const todayStr = toDayKey(new Date())
+  const todayStr = useCurrentDay()
 
   // Map keyed on day string for quick lookup
   const dayPointMap = new Map(days.map((d) => [d.day, d]))

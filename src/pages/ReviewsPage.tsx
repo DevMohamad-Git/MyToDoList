@@ -1,7 +1,8 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { Calendar, RotateCcw } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, LoadingState, PageHeader } from '@/components/ui'
+import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { reviewRepo } from '@/storage/reviewRepo'
 import { useSnapshot } from '@/hooks/useSnapshot'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
@@ -24,15 +25,37 @@ export function ReviewsPage() {
   const snapshot = useSnapshot()
   const settings = useSettings()
 
+  const todayStr = useCurrentDay()
   const [tab, setTab] = useState<'daily' | 'weekly'>('daily')
-  const [day, setDay] = useState(() => toDayKey(new Date()))
+  const [day, setDay] = useState(() => todayStr)
+  const prevTodayRef = useRef(todayStr)
 
   const currentWeekStart = useMemo(
-    () => toDayKey(startOfWeekFns(new Date(), { weekStartsOn: settings.planning.weekStartsOn })),
-    [settings.planning.weekStartsOn],
+    () =>
+      toDayKey(
+        startOfWeekFns(fromDayKey(todayStr), {
+          weekStartsOn: settings.planning.weekStartsOn,
+        }),
+      ),
+    [todayStr, settings.planning.weekStartsOn],
   )
 
   const [weekStartDay, setWeekStartDay] = useState(currentWeekStart)
+  const prevWeekStartRef = useRef(currentWeekStart)
+
+  // Auto-rollover selected day / week past midnight when viewing the current period
+  useEffect(() => {
+    if (prevTodayRef.current !== todayStr) {
+      const prevToday = prevTodayRef.current
+      prevTodayRef.current = todayStr
+      setDay((d) => (d === prevToday ? todayStr : d))
+    }
+    if (prevWeekStartRef.current !== currentWeekStart) {
+      const prevWeek = prevWeekStartRef.current
+      prevWeekStartRef.current = currentWeekStart
+      setWeekStartDay((w) => (w === prevWeek ? currentWeekStart : w))
+    }
+  }, [todayStr, currentWeekStart])
 
   const allDaily = useReactiveQuery(() => reviewRepo.allDaily(workspaceId), [workspaceId]) ?? []
   const allWeekly = useReactiveQuery(() => reviewRepo.allWeekly(workspaceId), [workspaceId]) ?? []
@@ -47,14 +70,19 @@ export function ReviewsPage() {
     [allWeekly, weekStartDay],
   )
 
-  const todayStr = toDayKey(new Date())
   const isPast = tab === 'daily' ? day !== todayStr : weekStartDay !== currentWeekStart
 
   const handleJumpToToday = () => {
+    const freshToday = refreshCurrentDay()
     if (tab === 'daily') {
-      setDay(todayStr)
+      setDay(freshToday)
     } else {
-      setWeekStartDay(currentWeekStart)
+      const freshWeekStart = toDayKey(
+        startOfWeekFns(fromDayKey(freshToday), {
+          weekStartsOn: settings.planning.weekStartsOn,
+        }),
+      )
+      setWeekStartDay(freshWeekStart)
     }
   }
 
@@ -70,17 +98,22 @@ export function ReviewsPage() {
         }
       } else if (e.altKey && e.key === 'ArrowRight') {
         e.preventDefault()
-        const nowDay = toDayKey(new Date())
+        const nowDay = refreshCurrentDay()
+        const nowWeekStart = toDayKey(
+          startOfWeekFns(fromDayKey(nowDay), {
+            weekStartsOn: settings.planning.weekStartsOn,
+          }),
+        )
         if (tab === 'daily') {
           setDay((prev) => (prev < nowDay ? toDayKey(addDays(fromDayKey(prev), 1)) : prev))
         } else {
-          setWeekStartDay((prev) => (prev < currentWeekStart ? toDayKey(addDays(fromDayKey(prev), 7)) : prev))
+          setWeekStartDay((prev) => (prev < nowWeekStart ? toDayKey(addDays(fromDayKey(prev), 7)) : prev))
         }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [tab, currentWeekStart])
+  }, [tab, settings.planning.weekStartsOn])
 
   return (
     <>

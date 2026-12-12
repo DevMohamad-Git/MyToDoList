@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { projectStats, type ProjectStats } from '@/services/progress'
 import { goalRepo } from '@/storage/goalRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import { timeRepo } from '@/storage/timeRepo'
+import { fromDayKey } from '@/utils/date'
 import type { Goal, ID, Project, Task, TimeEntry } from '@/types'
 
 export interface PortfolioSummary {
@@ -42,6 +44,7 @@ export function useProjectsData(workspaceId: ID): {
   data: ProjectsData | null
   error?: Error | null
 } {
+  const today = useCurrentDay()
   const raw = useReactiveQuery(
     async () => {
       if (!workspaceId) return null
@@ -74,7 +77,14 @@ export function useProjectsData(workspaceId: ID): {
 
   const data = useMemo<ProjectsData | null>(() => {
     if (!raw) return null
-    const now = new Date()
+    const liveNow = new Date()
+    const anchor = fromDayKey(today)
+    const now =
+      liveNow.getFullYear() === anchor.getFullYear() &&
+      liveNow.getMonth() === anchor.getMonth() &&
+      liveNow.getDate() === anchor.getDate()
+        ? liveNow
+        : anchor
 
     try {
       // 1. Group logged minutes by projectId in O(TimeEntries)
@@ -193,7 +203,7 @@ export function useProjectsData(workspaceId: ID): {
         },
       }
     }
-  }, [raw])
+  }, [raw, today])
 
   return {
     loading: raw === undefined,

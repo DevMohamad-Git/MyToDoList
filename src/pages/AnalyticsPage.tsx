@@ -13,7 +13,7 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -53,6 +53,7 @@ import {
   tasksByTag,
   timeByProject,
 } from '@/services/analytics'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useSnapshot } from '@/hooks/useSnapshot'
 import { ratingLabel, useT } from '@/i18n'
 import { subDays } from 'date-fns'
@@ -102,8 +103,17 @@ function DeltaBadge({
 export function AnalyticsPage() {
   const t = useT()
   const snapshot = useSnapshot()
+  const today = useCurrentDay()
   const [range, setRange] = useState<'7' | '14' | '30' | '90'>('30')
-  const [anchor, setAnchor] = useState(() => toDayKey(new Date()))
+  const [anchor, setAnchor] = useState(() => today)
+  const prevTodayRef = useRef(today)
+
+  useEffect(() => {
+    if (prevTodayRef.current === today) return
+    const prevToday = prevTodayRef.current
+    prevTodayRef.current = today
+    setAnchor((current) => (current === prevToday ? today : current))
+  }, [today])
 
   // Multi-dimensional filters
   const [selectedProjectId, setSelectedProjectId] = useState<ID | 'all'>('all')

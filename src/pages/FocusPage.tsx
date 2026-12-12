@@ -50,9 +50,10 @@ import { taskRepo } from '@/storage/taskRepo'
 import { focusRepo } from '@/storage/timeRepo'
 import { getPhaseMinutes, useFocusStore } from '@/stores/focusStore'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { DayKey, FocusReflection } from '@/types'
 import { cn } from '@/utils/cn'
-import { formatDuration, formatTimer, toDayKey } from '@/utils/date'
+import { formatDuration, formatTimer, fromDayKey } from '@/utils/date'
 
 /**
  * Supercharged Deep-Work & Focus Engine.
@@ -64,6 +65,7 @@ export function FocusPage() {
   const t = useT()
   const workspaceId = useWorkspaceId()
   const settings = useSettings()
+  const today = useCurrentDay()
 
   const [searchParams] = useSearchParams()
   const [todayMinutes, setTodayMinutes] = useState(0)
@@ -129,8 +131,8 @@ export function FocusPage() {
 
   const todaySessions =
     useReactiveQuery(
-      () => focusRepo.forDay(workspaceId, toDayKey(new Date())),
-      [workspaceId],
+      () => focusRepo.forDay(workspaceId, today),
+      [workspaceId, today],
     ) ?? []
 
   const allWorkspaceSessions =
@@ -146,8 +148,8 @@ export function FocusPage() {
     const days = new Set<DayKey>(
       allWorkspaceSessions.filter((s) => s.duration > 0).map((s) => s.day),
     )
-    return activityStreak(days)
-  }, [allWorkspaceSessions])
+    return activityStreak(days, fromDayKey(today))
+  }, [allWorkspaceSessions, today])
 
   useEffect(() => {
     setTodayMinutes(todaySessions.reduce((acc, s) => acc + s.duration, 0))

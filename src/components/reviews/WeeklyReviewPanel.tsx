@@ -13,6 +13,7 @@ import {
 import { computeRangeStats, toScoredTask } from '@/services/analytics'
 import { computeScore, type ScoreResult } from '@/services/scoring'
 import { reviewRepo } from '@/storage/reviewRepo'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { useSnapshot } from '@/hooks/useSnapshot'
 import { useWorkspaceId } from '@/stores/workspace'
 import { useT } from '@/i18n'
@@ -42,7 +43,7 @@ export function WeeklyReviewPanel({
 }: WeeklyReviewPanelProps) {
   const t = useT()
   const workspaceId = useWorkspaceId()
-  const todayStr = toDayKey(new Date())
+  const todayStr = useCurrentDay()
 
   // Modals state
   const [inspectTab, setInspectTab] = useState<InspectTab | null>(null)

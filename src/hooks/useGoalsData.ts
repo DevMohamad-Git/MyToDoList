@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { goalStats, projectStats, type GoalStats } from '@/services/progress'
 import { habitStreak } from '@/services/streaks'
@@ -7,6 +8,7 @@ import { habitRepo } from '@/storage/habitRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import { useSettings } from '@/stores/workspace'
+import { fromDayKey } from '@/utils/date'
 import type { Goal, Habit, HabitEntry, ID, Project, Task } from '@/types'
 
 export interface GoalsPortfolioSummary {
@@ -47,6 +49,7 @@ export function useGoalsData(workspaceId: ID): {
   data: GoalsData | null
 } {
   const weekStartsOn = useSettings().planning.weekStartsOn
+  const today = useCurrentDay()
 
   const raw = useReactiveQuery(
     async () => {
@@ -72,7 +75,13 @@ export function useGoalsData(workspaceId: ID): {
 
   const data = useMemo<GoalsData | null>(() => {
     if (!raw) return null
-    const now = new Date()
+    const liveNow = new Date()
+    const now =
+      liveNow.getFullYear() === fromDayKey(today).getFullYear() &&
+      liveNow.getMonth() === fromDayKey(today).getMonth() &&
+      liveNow.getDate() === fromDayKey(today).getDate()
+        ? liveNow
+        : fromDayKey(today)
 
     // 1. Group tasks by projectId for project progress derivation
     const tasksByProjectId = new Map<ID, Task[]>()
@@ -189,7 +198,7 @@ export function useGoalsData(workspaceId: ID): {
         completedTasks,
       },
     }
-  }, [raw, weekStartsOn])
+  }, [raw, weekStartsOn, today])
 
   return {
     loading: raw === undefined,

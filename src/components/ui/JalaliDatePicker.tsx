@@ -12,6 +12,7 @@
 
 import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { useI18n } from '@/i18n'
 import { cn } from '@/utils/cn'
 import { toDayKey, fromDayKey } from '@/utils/date'
@@ -205,7 +206,7 @@ function JalaliCalendarInput({
     )
   }, [value])
 
-  const todayKey = toDayKey(new Date())
+  const todayKey = useCurrentDay()
 
   const grid = useMemo(() => buildJalaliGrid(viewYear, viewMonth), [viewYear, viewMonth])
 
@@ -332,6 +333,7 @@ function JalaliCalendarInput({
               type="button"
               onClick={() => {
                 const today = new Date()
+                refreshCurrentDay()
                 const parts = toJalaliParts(today)
                 setViewYear(parts.year)
                 setViewMonth(parts.month)
