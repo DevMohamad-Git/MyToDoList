@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import { db } from '@/database/db'
 import { useI18n } from '@/i18n'
 import { exportWorkspace, serializeBundle, type ExportBundle } from '@/services/importExport'
+import { isServerStorage } from '@/storage/driver'
 import {
   deleteFileFromFolderIfGranted,
   ensureFolderPermission,
@@ -122,6 +123,10 @@ export const useAutoBackupStore = create<AutoBackupStoreState>()(
       },
 
       async refreshFolderState(workspaceId) {
+        if (isServerStorage()) {
+          set({ folderName: null, permissionStatus: 'none' })
+          return 'none'
+        }
         const folder = await getLinkedFolder(workspaceId)
         if (!folder) {
           set({ folderName: null, permissionStatus: 'none' })
@@ -135,6 +140,10 @@ export const useAutoBackupStore = create<AutoBackupStoreState>()(
       },
 
       async renewPermission(workspaceId) {
+        if (isServerStorage()) {
+          set({ folderName: null, permissionStatus: 'none' })
+          return false
+        }
         const folder = await getLinkedFolder(workspaceId)
         if (!folder) {
           set({ folderName: null, permissionStatus: 'none' })
@@ -208,6 +217,9 @@ async function executeAutoBackup(
   workspaceId: ID,
   options: { force?: boolean },
 ): Promise<AutoBackupRunResult> {
+  if (isServerStorage()) {
+    return { status: 'disabled' }
+  }
   const store = useAutoBackupStore.getState()
   if (!options.force && !store.isEnabled(workspaceId)) {
     return { status: 'disabled' }
@@ -286,7 +298,7 @@ async function executeAutoBackup(
 }
 
 export function scheduleAutoBackup(workspaceId: ID, delayMs = DEBOUNCE_MS): void {
-  if (!workspaceId) return
+  if (!workspaceId || isServerStorage()) return
   if (!useAutoBackupStore.getState().isEnabled(workspaceId)) return
   clearPendingTimer(workspaceId)
   const timer = setTimeout(() => {
@@ -351,6 +363,9 @@ function attachDexieChangeHooks(): void {
  * Never triggers a permission popup automatically.
  */
 export function initAutoBackup(): () => void {
+  if (isServerStorage()) {
+    return () => {}
+  }
   autoBackupActive = true
   attachDexieChangeHooks()
 

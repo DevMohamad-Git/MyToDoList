@@ -13,6 +13,13 @@ import {
   type ScoringInput,
 } from '@/services/scoring'
 import { activityStreak, habitStreak } from '@/services/streaks'
+import { isServerStorage } from '@/storage/driver'
+import { goalRepo } from '@/storage/goalRepo'
+import { habitRepo } from '@/storage/habitRepo'
+import { projectRepo } from '@/storage/projectRepo'
+import { reviewRepo } from '@/storage/reviewRepo'
+import { taskRepo } from '@/storage/taskRepo'
+import { focusRepo, timeRepo } from '@/storage/timeRepo'
 import type {
   DailyReview,
   DayKey,
@@ -57,6 +64,33 @@ export interface WorkspaceSnapshot {
 
 export async function loadSnapshot(workspace: Workspace): Promise<WorkspaceSnapshot> {
   const id = workspace.id
+  if (isServerStorage()) {
+    const [tasks, projects, goals, habits, habitEntries, timeEntries, focusSessions, dailyReviews] =
+      await Promise.all([
+        taskRepo.allForWorkspace(id),
+        projectRepo.list(id),
+        goalRepo.list(id),
+        habitRepo.list(id, true),
+        habitRepo.entries(id),
+        timeRepo.forWorkspace(id),
+        focusRepo.forWorkspace(id),
+        reviewRepo.allDaily(id),
+      ])
+    return {
+      workspaceId: id,
+      settings: workspace.settings,
+      tasks,
+      projects,
+      goals,
+      habits,
+      habitEntries,
+      timeEntries,
+      focusSessions,
+      dailyReviews,
+      loadedAt: Date.now(),
+    }
+  }
+
   const [tasks, projects, goals, habits, habitEntries, timeEntries, focusSessions, dailyReviews] =
     await Promise.all([
       db.tasks.where('workspaceId').equals(id).toArray(),

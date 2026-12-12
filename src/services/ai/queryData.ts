@@ -1,5 +1,9 @@
-import { db } from '@/database/db'
 import { CLOSED_TASK_STATUSES } from '@/config/constants'
+import { goalRepo } from '@/storage/goalRepo'
+import { habitRepo } from '@/storage/habitRepo'
+import { projectRepo } from '@/storage/projectRepo'
+import { taskRepo } from '@/storage/taskRepo'
+import { focusRepo } from '@/storage/timeRepo'
 import type { ID } from '@/types'
 import { formatDuration, toDayKey } from '@/utils/date'
 import { formatJalali } from '@/utils/jalali'
@@ -80,14 +84,14 @@ export async function queryWorkspaceData(workspaceId: ID): Promise<WorkspaceData
   const todayJalali = formatJalali(now)
   const todayGregorian = todayDayKey
 
-  // Fetch all entities for this workspace
+  // Fetch all entities for this workspace via active storage layer
   const [tasks, projects, focusSessions, habits, habitEntries, goals] = await Promise.all([
-    db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-    db.projects.where('workspaceId').equals(workspaceId).toArray(),
-    db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
-    db.habits.where('workspaceId').equals(workspaceId).toArray(),
-    db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
-    db.goals.where('workspaceId').equals(workspaceId).toArray(),
+    taskRepo.allForWorkspace(workspaceId),
+    projectRepo.list(workspaceId),
+    focusRepo.forWorkspace(workspaceId),
+    habitRepo.list(workspaceId, true),
+    habitRepo.entries(workspaceId),
+    goalRepo.list(workspaceId),
   ])
 
   const projectMap = new Map<ID, string>()

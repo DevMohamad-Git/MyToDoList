@@ -1,4 +1,3 @@
-import { db } from '@/database/db'
 import { goalRepo } from '@/storage/goalRepo'
 import { habitRepo } from '@/storage/habitRepo'
 import { projectRepo } from '@/storage/projectRepo'
@@ -163,7 +162,7 @@ export async function executeProposal(
       if (!gt?.goalId) {
         throw new Error('شناسه هدف مشخص نشده است.')
       }
-      const goal = await db.goals.get(gt.goalId)
+      const goal = await goalRepo.get(gt.goalId)
       if (!goal) {
         throw new Error('هدف مورد نظر یافت نشد.')
       }
@@ -202,7 +201,7 @@ export async function executeProposal(
       const edits = (proposal.edits || []).filter((e) => e.enabled !== false)
       for (const edit of edits) {
         if (edit.entityType === 'task') {
-          const current = await db.tasks.get(edit.id)
+          const current = await taskRepo.get(edit.id)
           if (current) {
             undoLog.updatedItems.push({
               entityType: 'task',
@@ -212,7 +211,7 @@ export async function executeProposal(
             await taskRepo.update(edit.id, { [edit.field]: edit.newValue })
           }
         } else if (edit.entityType === 'project') {
-          const current = await db.projects.get(edit.id)
+          const current = await projectRepo.get(edit.id)
           if (current) {
             undoLog.updatedItems.push({
               entityType: 'project',
@@ -234,25 +233,25 @@ export async function executeProposal(
       const deletions = proposal.deletions || []
       for (const del of deletions) {
         if (del.entityType === 'task') {
-          const current = await db.tasks.get(del.id)
+          const current = await taskRepo.get(del.id)
           if (current) {
             undoLog.deletedItems.push({ entityType: 'task', item: current })
             await taskRepo.remove(del.id)
           }
         } else if (del.entityType === 'project') {
-          const current = await db.projects.get(del.id)
+          const current = await projectRepo.get(del.id)
           if (current) {
             undoLog.deletedItems.push({ entityType: 'project', item: current })
             await projectRepo.remove(del.id, 'delete')
           }
         } else if (del.entityType === 'habit') {
-          const current = await db.habits.get(del.id)
+          const current = await habitRepo.get(del.id)
           if (current) {
             undoLog.deletedItems.push({ entityType: 'habit', item: current })
             await habitRepo.remove(del.id)
           }
         } else if (del.entityType === 'goal') {
-          const current = await db.goals.get(del.id)
+          const current = await goalRepo.get(del.id)
           if (current) {
             undoLog.deletedItems.push({ entityType: 'goal', item: current })
             await goalRepo.remove(del.id)
@@ -269,7 +268,7 @@ export async function executeProposal(
     case 'schedule_planner': {
       const slots = (proposal.scheduleSlots || []).filter((s) => s.enabled !== false)
       for (const slot of slots) {
-        const current = await db.tasks.get(slot.taskId)
+        const current = await taskRepo.get(slot.taskId)
         if (current) {
           undoLog.updatedItems.push({
             entityType: 'task',
@@ -331,13 +330,13 @@ export async function rollbackGranular(undoLog: GranularUndoLog): Promise<void> 
   // 3. Restore deleted items
   for (const item of undoLog.deletedItems) {
     if (item.entityType === 'task') {
-      await db.tasks.put(item.item as Task).catch(() => {})
+      await taskRepo.restoreRaw(item.item as Task).catch(() => {})
     } else if (item.entityType === 'project') {
-      await db.projects.put(item.item as Project).catch(() => {})
+      await projectRepo.restoreRaw(item.item as Project).catch(() => {})
     } else if (item.entityType === 'habit') {
-      await db.habits.put(item.item as Habit).catch(() => {})
+      await habitRepo.restoreRaw(item.item as Habit).catch(() => {})
     } else if (item.entityType === 'goal') {
-      await db.goals.put(item.item as Goal).catch(() => {})
+      await goalRepo.restoreRaw(item.item as Goal).catch(() => {})
     }
   }
 }

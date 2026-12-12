@@ -299,10 +299,14 @@ export function SettingsPage() {
   }, [workspace.id])
 
   useEffect(() => {
-    void estimateStorage().then(setStorage)
+    if (storageDriver === 'browser') {
+      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
+    } else {
+      setStorage(null)
+    }
     void runDiagnostics()
     void refreshSnapshots()
-  }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots])
+  }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots, storageDriver])
 
   const capabilities = fsCapabilities()
   const autoBackupEnabled = useAutoBackupStore((s) => s.isEnabled(workspace.id))
@@ -344,7 +348,7 @@ export function SettingsPage() {
         archiveCompletedDays: null,
       })
       await runDiagnostics()
-      void estimateStorage().then(setStorage)
+      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       await refresh()
       toast.success(
         t('setOptimizationSuccess', {
@@ -365,7 +369,7 @@ export function SettingsPage() {
     try {
       const meta = await createLocalSnapshot(workspace.id)
       await refreshSnapshots()
-      void estimateStorage().then(setStorage)
+      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       toast.success(t('setSnapshotSaved', { size: formatBytes(meta.sizeBytes) }))
     } catch (error) {
       toast.error((error as Error).message || 'Snapshot failed')
@@ -382,7 +386,7 @@ export function SettingsPage() {
         await refresh()
         await runDiagnostics()
         await refreshSnapshots()
-        void estimateStorage().then(setStorage)
+        if (storageDriver === 'browser') void estimateStorage().then(setStorage)
         setSnapshotToRestore(null)
         setSnapshotsModalOpen(false)
         toast.success(t('setSnapshotRestored'))
@@ -401,7 +405,7 @@ export function SettingsPage() {
     try {
       await deleteSnapshot(workspace.id, meta.id)
       await refreshSnapshots()
-      void estimateStorage().then(setStorage)
+      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       setSnapshotToDelete(null)
       toast.success(t('setSnapshotDeleted'))
     } catch (error) {
@@ -416,7 +420,7 @@ export function SettingsPage() {
     try {
       const count = await clearAllSnapshots(workspace.id)
       await refreshSnapshots()
-      void estimateStorage().then(setStorage)
+      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       setClearAllSnapshotsOpen(false)
       setSnapshotsModalOpen(false)
       toast.success(t('setAllSnapshotsCleared', { count }))
@@ -1229,18 +1233,26 @@ export function SettingsPage() {
                 <div className="grid gap-3 sm:grid-cols-3">
                   <StatTile
                     label={t('setStorageUsed')}
-                    value={storage ? formatBytes(storage.usage) : '—'}
-                    hint={
+                    value={
                       storage
-                        ? t('setOfQuota', { q: formatBytes(storage.quota) })
-                        : t('setEstUnavailable')
+                        ? formatBytes(storage.usage)
+                        : diagnostics?.storageEstimate
+                          ? formatBytes(diagnostics.storageEstimate.usage)
+                          : '—'
+                    }
+                    hint={
+                      storageDriver === 'server'
+                        ? t('setStorageDriverServer')
+                        : storage
+                          ? t('setOfQuota', { q: formatBytes(storage.quota) })
+                          : t('setEstUnavailable')
                     }
                     icon={<HardDrive className="size-4" />}
                   />
                   <StatTile
                     label={t('setSchemaVersion')}
                     value={`v${SCHEMA_VERSION}`}
-                    hint={t('setLocalDb')}
+                    hint={storageDriver === 'server' ? 'SQLite' : t('setLocalDb')}
                     icon={<Database className="size-4" />}
                   />
                   <StatTile
@@ -1302,28 +1314,29 @@ export function SettingsPage() {
                     <Upload className="size-4" />
                     {t('setImportFile')}
                   </Button>
-                  {capabilities.directoryPicker ? (
-                    <Button
-                      variant="secondary"
-                      onClick={async () => {
-                        const result = await linkFolder(workspace.id)
-                        if (result.ok) {
-                          await refreshFolderState(workspace.id)
-                          toast.success(t('toastLinkedFolder', { name: result.value.name }))
-                        } else {
-                          toast.error(result.error)
-                        }
-                      }}
-                    >
-                      <FolderOpen className="size-4" />
-                      {linkedFolderName ? t('setChangeFolder') : t('setLinkFolder')}
-                    </Button>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">{t('setNoFolderLink')}</p>
-                  )}
+                  {storageDriver === 'browser' &&
+                    (capabilities.directoryPicker ? (
+                      <Button
+                        variant="secondary"
+                        onClick={async () => {
+                          const result = await linkFolder(workspace.id)
+                          if (result.ok) {
+                            await refreshFolderState(workspace.id)
+                            toast.success(t('toastLinkedFolder', { name: result.value.name }))
+                          } else {
+                            toast.error(result.error)
+                          }
+                        }}
+                      >
+                        <FolderOpen className="size-4" />
+                        {linkedFolderName ? t('setChangeFolder') : t('setLinkFolder')}
+                      </Button>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t('setNoFolderLink')}</p>
+                    ))}
                 </div>
 
-                {capabilities.directoryPicker && (
+                {storageDriver === 'browser' && capabilities.directoryPicker && (
                   <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
                     <Toggle
                       checked={autoBackupEnabled}
@@ -1560,7 +1573,13 @@ export function SettingsPage() {
                 <div>
                   <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
                     <span className="font-medium text-foreground">{t('setStorageBreakdown')}</span>
-                    <span>{storage ? formatBytes(storage.usage) : '—'}</span>
+                    <span>
+                      {storage
+                        ? formatBytes(storage.usage)
+                        : diagnostics?.storageEstimate
+                          ? formatBytes(diagnostics.storageEstimate.usage)
+                          : '—'}
+                    </span>
                   </div>
                   <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/60 flex gap-0.5">
                     <div

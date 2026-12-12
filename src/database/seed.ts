@@ -1,4 +1,5 @@
 import { subDays } from 'date-fns'
+import { apiPost } from '@/api/client'
 import { db } from '@/database/db'
 import {
   createGoal,
@@ -7,6 +8,7 @@ import {
   createProject,
   createTask,
 } from '@/database/factories'
+import { isServerStorage } from '@/storage/driver'
 import { workspaceRepo } from '@/storage/workspaceRepo'
 import type { FocusSession, HabitEntry, ID, Task, TimeEntry, Workspace } from '@/types'
 import { dayAtMinutes, toDayKey, toISO } from '@/utils/date'
@@ -313,6 +315,31 @@ export async function seedInto(workspaceId: ID, now = new Date()): Promise<void>
         order: 1,
       }),
     )
+  }
+
+  if (isServerStorage()) {
+    const ws = encodeURIComponent(workspaceId)
+    const runBatch = async <T>(items: T[], fn: (item: T) => Promise<unknown>, size = 10) => {
+      for (let i = 0; i < items.length; i += size) {
+        await Promise.all(items.slice(i, i + size).map(fn))
+      }
+    }
+
+    await Promise.all([
+      ...projects.map((p) => apiPost(`/api/workspaces/${ws}/projects`, p)),
+      ...goals.map((g) => apiPost(`/api/workspaces/${ws}/goals`, g)),
+      ...habits.map((h) => apiPost(`/api/workspaces/${ws}/habits`, h)),
+    ])
+
+    const rootTasks = tasks.filter((t) => !t.parentTaskId)
+    const childTasks = tasks.filter((t) => Boolean(t.parentTaskId))
+    await runBatch(rootTasks, (t) => apiPost(`/api/workspaces/${ws}/tasks`, t))
+    await runBatch(childTasks, (t) => apiPost(`/api/workspaces/${ws}/tasks`, t))
+
+    await runBatch(habitEntries, (he) => apiPost(`/api/workspaces/${ws}/habit-entries`, he))
+    await runBatch(timeEntries, (te) => apiPost(`/api/workspaces/${ws}/time-entries`, te))
+    await runBatch(focusSessions, (fs) => apiPost(`/api/workspaces/${ws}/focus-sessions`, fs))
+    return
   }
 
   await db.transaction(

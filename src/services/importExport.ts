@@ -1,14 +1,23 @@
+import { apiPost, apiPut, uploadAttachment } from '@/api/client'
 import { db, SCHEMA_VERSION } from '@/database/db'
 import {
   createGoal,
   createHabit,
   createProject,
   createTask,
-  createWorkspace,
 } from '@/database/factories'
 import { ACCENT_COLORS, defaultWorkspaceSettings, type AccentKey } from '@/config/constants'
 import { useI18n, type Language } from '@/i18n'
-import { logActivity } from '@/storage/activityRepo'
+import { activityRepo, logActivity } from '@/storage/activityRepo'
+import { attachmentRepo } from '@/storage/attachmentRepo'
+import { isServerStorage } from '@/storage/driver'
+import { goalRepo } from '@/storage/goalRepo'
+import { habitRepo } from '@/storage/habitRepo'
+import { projectRepo } from '@/storage/projectRepo'
+import { achievementRepo, reviewRepo } from '@/storage/reviewRepo'
+import { taskRepo } from '@/storage/taskRepo'
+import { focusRepo, timeRepo } from '@/storage/timeRepo'
+import { workspaceRepo } from '@/storage/workspaceRepo'
 import { computeRangeStats, loadSnapshot } from '@/services/analytics'
 import { useAppearance, type ThemeMode } from '@/stores/appearance'
 import type {
@@ -112,7 +121,15 @@ export interface ExportBundle {
 /* ------------------------------------------------------------------ export -- */
 
 async function blobToBase64(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer()
+  const buffer =
+    typeof blob.arrayBuffer === 'function'
+      ? await blob.arrayBuffer()
+      : await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result as ArrayBuffer)
+          reader.onerror = () => reject(reader.error ?? new Error('Failed to read blob'))
+          reader.readAsArrayBuffer(blob)
+        })
   const bytes = new Uint8Array(buffer)
   // Chunked to avoid blowing the argument limit on large files.
   let binary = ''
@@ -200,9 +217,10 @@ export async function exportWorkspace(
   workspaceId: ID,
   options: ExportOptions = {},
 ): Promise<ExportBundle> {
-  const rawWorkspace = await db.workspaces.get(workspaceId)
+  const rawWorkspace = await workspaceRepo.get(workspaceId)
   if (!rawWorkspace) throw new Error('Workspace not found.')
   const workspace = sanitizeWorkspaceForBundle(rawWorkspace)
+  const serverMode = isServerStorage()
 
   const [
     projects,
@@ -217,28 +235,52 @@ export async function exportWorkspace(
     achievements,
     activity,
     attachmentRows,
-  ] = await Promise.all([
-    db.projects.where('workspaceId').equals(workspaceId).toArray(),
-    db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-    db.goals.where('workspaceId').equals(workspaceId).toArray(),
-    db.habits.where('workspaceId').equals(workspaceId).toArray(),
-    db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
-    db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
-    db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
-    db.dailyReviews.where('workspaceId').equals(workspaceId).toArray(),
-    db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray(),
-    db.achievements.where('workspaceId').equals(workspaceId).toArray(),
-    options.includeActivity === false
-      ? Promise.resolve([] as ActivityRecord[])
-      : db.activity.where('workspaceId').equals(workspaceId).toArray(),
-    db.attachments.where('workspaceId').equals(workspaceId).toArray(),
-  ])
+  ] = serverMode
+    ? await Promise.all([
+        projectRepo.list(workspaceId),
+        taskRepo.allForWorkspace(workspaceId),
+        goalRepo.list(workspaceId),
+        habitRepo.list(workspaceId, true),
+        habitRepo.entries(workspaceId),
+        timeRepo.forWorkspace(workspaceId),
+        focusRepo.forWorkspace(workspaceId),
+        reviewRepo.allDaily(workspaceId),
+        reviewRepo.allWeekly(workspaceId),
+        achievementRepo.list(workspaceId),
+        options.includeActivity === false
+          ? Promise.resolve([] as ActivityRecord[])
+          : activityRepo.recent(workspaceId, 1000),
+        attachmentRepo.forWorkspace(workspaceId),
+      ])
+    : await Promise.all([
+        db.projects.where('workspaceId').equals(workspaceId).toArray(),
+        db.tasks.where('workspaceId').equals(workspaceId).toArray(),
+        db.goals.where('workspaceId').equals(workspaceId).toArray(),
+        db.habits.where('workspaceId').equals(workspaceId).toArray(),
+        db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
+        db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
+        db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
+        db.dailyReviews.where('workspaceId').equals(workspaceId).toArray(),
+        db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray(),
+        db.achievements.where('workspaceId').equals(workspaceId).toArray(),
+        options.includeActivity === false
+          ? Promise.resolve([] as ActivityRecord[])
+          : db.activity.where('workspaceId').equals(workspaceId).toArray(),
+        db.attachments.where('workspaceId').equals(workspaceId).toArray(),
+      ])
 
   const attachments: (Attachment & { data?: string })[] = []
   for (const row of attachmentRows) {
-    if (options.includeAttachments && row.storage === 'indexeddb' && row.blobKey) {
-      const blob = await db.blobs.get(row.blobKey)
-      attachments.push(blob ? { ...row, data: await blobToBase64(blob.blob) } : { ...row })
+    if (options.includeAttachments) {
+      if (serverMode) {
+        const resolved = await attachmentRepo.resolveBlob(row)
+        attachments.push(resolved.ok ? { ...row, data: await blobToBase64(resolved.blob) } : { ...row })
+      } else if (row.storage === 'indexeddb' && row.blobKey) {
+        const blob = await db.blobs.get(row.blobKey)
+        attachments.push(blob ? { ...row, data: await blobToBase64(blob.blob) } : { ...row })
+      } else {
+        attachments.push({ ...row })
+      }
     } else {
       attachments.push({ ...row })
     }
@@ -552,7 +594,7 @@ export async function importBundle(
 
   if (mode === 'new_workspace') {
     const source = bundle.workspace ?? {}
-    const workspace = createWorkspace({
+    const workspace = await workspaceRepo.create({
       name: (source.name || 'Imported workspace').slice(0, 80),
       description: source.description ?? '',
       color: source.color,
@@ -577,17 +619,15 @@ export async function importBundle(
             : defaultWorkspaceSettings().activityRetentionDays,
       },
     })
-    await db.workspaces.add(workspace)
     workspaceId = workspace.id
     workspaceName = workspace.name
   } else {
     if (!targetWorkspaceId) throw new Error('A target workspace is required for merge and replace.')
-    const target = await db.workspaces.get(targetWorkspaceId)
+    const target = await workspaceRepo.get(targetWorkspaceId)
     if (!target) throw new Error('Target workspace no longer exists.')
     workspaceId = target.id
     workspaceName = target.name
     if (mode === 'replace') {
-      const { workspaceRepo } = await import('@/storage/workspaceRepo')
       await workspaceRepo.clearContent(workspaceId)
     }
   }
@@ -854,40 +894,113 @@ export async function importBundle(
     )
   }
 
-  // Single transaction: either the whole workspace lands or nothing does.
-  await db.transaction(
-    'rw',
-    [
-      db.projects,
-      db.tasks,
-      db.goals,
-      db.habits,
-      db.habitEntries,
-      db.timeEntries,
-      db.focusSessions,
-      db.dailyReviews,
-      db.weeklyReviews,
-      db.achievements,
-      db.activity,
-      db.attachments,
-      db.blobs,
-    ],
-    async () => {
-      if (projects.length) await db.projects.bulkAdd(projects)
-      if (tasks.length) await db.tasks.bulkAdd(tasks)
-      if (goals.length) await db.goals.bulkAdd(goals)
-      if (habits.length) await db.habits.bulkAdd(habits)
-      if (habitEntries.length) await db.habitEntries.bulkAdd(habitEntries)
-      if (timeEntries.length) await db.timeEntries.bulkAdd(timeEntries)
-      if (focusSessions.length) await db.focusSessions.bulkAdd(focusSessions)
-      if (dailyReviews.length) await db.dailyReviews.bulkAdd(dailyReviews)
-      if (weeklyReviews.length) await db.weeklyReviews.bulkAdd(weeklyReviews)
-      if (achievements.length) await db.achievements.bulkAdd(achievements)
-      if (activity.length) await db.activity.bulkAdd(activity)
-      if (attachmentRows.length) await db.attachments.bulkAdd(attachmentRows)
-      if (blobRows.length) await db.blobs.bulkAdd(blobRows)
-    },
-  )
+  if (isServerStorage()) {
+    const ws = encodeURIComponent(workspaceId)
+    const runBatch = async <T>(items: T[], fn: (item: T) => Promise<unknown>, size = 10) => {
+      for (let i = 0; i < items.length; i += size) {
+        await Promise.all(items.slice(i, i + size).map(fn))
+      }
+    }
+
+    await Promise.all([
+      ...projects.map((p) => apiPost(`/api/workspaces/${ws}/projects`, p)),
+      ...habits.map((h) => apiPost(`/api/workspaces/${ws}/habits`, h)),
+      ...goals.map((g) => apiPost(`/api/workspaces/${ws}/goals`, g)),
+    ])
+
+    // Insert tasks in parent-before-child order to respect SQLite foreign keys.
+    const taskDepth = new Map<ID, number>()
+    const taskMap = new Map(tasks.map((t) => [t.id, t]))
+    const computeDepth = (task: Task): number => {
+      const cached = taskDepth.get(task.id)
+      if (cached !== undefined) return cached
+      let d = 0
+      let cur: Task | undefined = task
+      const seen = new Set<ID>()
+      while (cur?.parentTaskId && !seen.has(cur.id)) {
+        seen.add(cur.id)
+        const parent = taskMap.get(cur.parentTaskId)
+        if (!parent) break
+        d++
+        cur = parent
+      }
+      taskDepth.set(task.id, d)
+      return d
+    }
+    const maxDepth = tasks.reduce((mx, t) => Math.max(mx, computeDepth(t)), 0)
+    for (let depth = 0; depth <= maxDepth; depth++) {
+      const layer = tasks.filter((t) => computeDepth(t) === depth)
+      await runBatch(layer, (t) => apiPost(`/api/workspaces/${ws}/tasks`, t))
+    }
+
+    await runBatch(habitEntries, (he) => apiPost(`/api/workspaces/${ws}/habit-entries`, he))
+    await runBatch(timeEntries, (te) => apiPost(`/api/workspaces/${ws}/time-entries`, te))
+    await runBatch(focusSessions, (fs) => apiPost(`/api/workspaces/${ws}/focus-sessions`, fs))
+    await runBatch(dailyReviews, (dr) =>
+      apiPut(`/api/workspaces/${ws}/daily-reviews/${encodeURIComponent(dr.day)}`, dr),
+    )
+    await runBatch(weeklyReviews, (wr) =>
+      apiPut(`/api/workspaces/${ws}/weekly-reviews/${encodeURIComponent(wr.weekStart)}`, wr),
+    )
+    await runBatch(achievements, (ach) =>
+      apiPost(`/api/workspaces/${ws}/achievements`, {
+        achievementKey: ach.achievementKey,
+        value: ach.value,
+        title: ach.achievementKey,
+      }),
+    )
+    await runBatch(activity, (act) => apiPost(`/api/workspaces/${ws}/activity`, act))
+
+    for (let i = 0; i < attachmentRows.length; i++) {
+      const att = attachmentRows[i]
+      const blobRow = blobRows.find((b) => b.key === att.blobKey)
+      if (blobRow) {
+        await uploadAttachment(workspaceId, {
+          id: att.id,
+          taskId: att.taskId,
+          projectId: att.projectId,
+          filename: att.filename,
+          mimeType: att.mimeType,
+          data: blobRow.blob,
+        })
+      }
+    }
+  } else {
+    // Single transaction: either the whole workspace lands or nothing does.
+    await db.transaction(
+      'rw',
+      [
+        db.projects,
+        db.tasks,
+        db.goals,
+        db.habits,
+        db.habitEntries,
+        db.timeEntries,
+        db.focusSessions,
+        db.dailyReviews,
+        db.weeklyReviews,
+        db.achievements,
+        db.activity,
+        db.attachments,
+        db.blobs,
+      ],
+      async () => {
+        if (projects.length) await db.projects.bulkAdd(projects)
+        if (tasks.length) await db.tasks.bulkAdd(tasks)
+        if (goals.length) await db.goals.bulkAdd(goals)
+        if (habits.length) await db.habits.bulkAdd(habits)
+        if (habitEntries.length) await db.habitEntries.bulkAdd(habitEntries)
+        if (timeEntries.length) await db.timeEntries.bulkAdd(timeEntries)
+        if (focusSessions.length) await db.focusSessions.bulkAdd(focusSessions)
+        if (dailyReviews.length) await db.dailyReviews.bulkAdd(dailyReviews)
+        if (weeklyReviews.length) await db.weeklyReviews.bulkAdd(weeklyReviews)
+        if (achievements.length) await db.achievements.bulkAdd(achievements)
+        if (activity.length) await db.activity.bulkAdd(activity)
+        if (attachmentRows.length) await db.attachments.bulkAdd(attachmentRows)
+        if (blobRows.length) await db.blobs.bulkAdd(blobRows)
+      },
+    )
+  }
 
   await logActivity(
     workspaceId,

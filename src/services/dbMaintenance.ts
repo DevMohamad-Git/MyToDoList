@@ -1,5 +1,15 @@
+import { apiDelete, apiGet } from '@/api/client'
 import { db } from '@/database/db'
-import { logActivity } from '@/storage/activityRepo'
+import { activityRepo, logActivity } from '@/storage/activityRepo'
+import { attachmentRepo } from '@/storage/attachmentRepo'
+import { isServerStorage } from '@/storage/driver'
+import { goalRepo } from '@/storage/goalRepo'
+import { habitRepo } from '@/storage/habitRepo'
+import { metaRepo } from '@/storage/metaRepo'
+import { projectRepo } from '@/storage/projectRepo'
+import { reviewRepo } from '@/storage/reviewRepo'
+import { taskRepo } from '@/storage/taskRepo'
+import { focusRepo, timeRepo } from '@/storage/timeRepo'
 import { exportWorkspace, importBundle, serializeBundle, type ExportBundle } from '@/services/importExport'
 import type { ID, Task } from '@/types'
 import { nowISO } from '@/utils/date'
@@ -74,6 +84,8 @@ export interface LocalSnapshotMeta {
  * Perform a non-destructive audit of database integrity, orphan records, and space usage.
  */
 export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagnostics> {
+  const serverMode = isServerStorage()
+
   const [
     tasks,
     projects,
@@ -87,23 +99,51 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
     activityLogs,
     attachments,
     blobs,
-  ] = await Promise.all([
-    db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-    db.projects.where('workspaceId').equals(workspaceId).toArray(),
-    db.goals.where('workspaceId').equals(workspaceId).toArray(),
-    db.habits.where('workspaceId').equals(workspaceId).toArray(),
-    db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
-    db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
-    db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
-    db.dailyReviews.where('workspaceId').equals(workspaceId).toArray(),
-    db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray(),
-    db.activity.where('workspaceId').equals(workspaceId).toArray(),
-    db.attachments.where('workspaceId').equals(workspaceId).toArray(),
-    db.blobs.where('workspaceId').equals(workspaceId).toArray(),
-  ])
+  ] = serverMode
+    ? await Promise.all([
+        taskRepo.allForWorkspace(workspaceId),
+        projectRepo.list(workspaceId),
+        goalRepo.list(workspaceId),
+        habitRepo.list(workspaceId, true),
+        habitRepo.entries(workspaceId),
+        timeRepo.forWorkspace(workspaceId),
+        focusRepo.forWorkspace(workspaceId),
+        reviewRepo.allDaily(workspaceId),
+        reviewRepo.allWeekly(workspaceId),
+        activityRepo.recent(workspaceId, 1000),
+        attachmentRepo.forWorkspace(workspaceId),
+        Promise.resolve([] as Array<{ key: string; workspaceId: ID; blob: Blob }>),
+      ])
+    : await Promise.all([
+        db.tasks.where('workspaceId').equals(workspaceId).toArray(),
+        db.projects.where('workspaceId').equals(workspaceId).toArray(),
+        db.goals.where('workspaceId').equals(workspaceId).toArray(),
+        db.habits.where('workspaceId').equals(workspaceId).toArray(),
+        db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
+        db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
+        db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
+        db.dailyReviews.where('workspaceId').equals(workspaceId).toArray(),
+        db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray(),
+        db.activity.where('workspaceId').equals(workspaceId).toArray(),
+        db.attachments.where('workspaceId').equals(workspaceId).toArray(),
+        db.blobs.where('workspaceId').equals(workspaceId).toArray(),
+      ])
 
   let storageEstimate: { usage: number; quota: number } | null = null
-  if (navigator.storage?.estimate) {
+  if (serverMode) {
+    try {
+      const status = await apiGet<{
+        database?: { sizeBytes?: number }
+        attachments?: { totalBytes?: number }
+      }>('/api/storage/status', { suppressConnectionError: true })
+      storageEstimate = {
+        usage: (status.database?.sizeBytes ?? 0) + (status.attachments?.totalBytes ?? 0),
+        quota: 0,
+      }
+    } catch {
+      // Ignore if status endpoint is unavailable
+    }
+  } else if (navigator.storage?.estimate) {
     try {
       const est = await navigator.storage.estimate()
       storageEstimate = { usage: est.usage ?? 0, quota: est.quota ?? 0 }
@@ -118,19 +158,25 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
   const habitIds = new Set(habits.map((h) => h.id))
 
   // 1. Orphaned Blobs detection
-  const referencedBlobKeys = new Set(
-    attachments.map((a) => a.blobKey).filter((k): k is string => Boolean(k)),
-  )
   let orphanedBlobsCount = 0
   let orphanedBlobsBytes = 0
   let blobsTotalBytes = 0
 
-  for (const b of blobs) {
-    const size = b.blob?.size ?? 0
-    blobsTotalBytes += size
-    if (!referencedBlobKeys.has(b.key)) {
-      orphanedBlobsCount++
-      orphanedBlobsBytes += size
+  if (serverMode) {
+    for (const a of attachments) {
+      blobsTotalBytes += a.size ?? 0
+    }
+  } else {
+    const referencedBlobKeys = new Set(
+      attachments.map((a) => a.blobKey).filter((k): k is string => Boolean(k)),
+    )
+    for (const b of blobs) {
+      const size = b.blob?.size ?? 0
+      blobsTotalBytes += size
+      if (!referencedBlobKeys.has(b.key)) {
+        orphanedBlobsCount++
+        orphanedBlobsBytes += size
+      }
     }
   }
 
@@ -138,7 +184,7 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
   const existingBlobKeys = new Set(blobs.map((b) => b.key))
   let brokenAttachmentsCount = 0
   for (const a of attachments) {
-    if (a.storage === 'indexeddb' && a.blobKey && !existingBlobKeys.has(a.blobKey)) {
+    if (!serverMode && a.storage === 'indexeddb' && a.blobKey && !existingBlobKeys.has(a.blobKey)) {
       brokenAttachmentsCount++
     } else if (a.taskId && !taskMap.has(a.taskId)) {
       brokenAttachmentsCount++
@@ -251,7 +297,7 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
       reviewsCount: dailyReviews.length + weeklyReviews.length,
       activityLogsCount: activityLogs.length,
       attachmentsCount: attachments.length,
-      blobsCount: blobs.length,
+      blobsCount: serverMode ? attachments.length : blobs.length,
       blobsTotalBytes,
     },
     anomalies: {
@@ -295,6 +341,141 @@ export async function optimizeAndVacuumWorkspace(
     removedOrphanTimeEntries: 0,
     prunedActivityLogs: 0,
     archivedCompletedTasks: 0,
+  }
+
+  if (isServerStorage()) {
+    const [tasks, projects, goals, habits, habitEntries, timeEntries, attachments] =
+      await Promise.all([
+        taskRepo.allForWorkspace(workspaceId),
+        projectRepo.list(workspaceId),
+        goalRepo.list(workspaceId),
+        habitRepo.list(workspaceId, true),
+        habitRepo.entries(workspaceId),
+        timeRepo.forWorkspace(workspaceId),
+        attachmentRepo.forWorkspace(workspaceId),
+      ])
+
+    const taskMap = new Map<ID, Task>(tasks.map((t) => [t.id, t]))
+    const projectIds = new Set(projects.map((p) => p.id))
+    const goalIds = new Set(goals.map((g) => g.id))
+    const habitIds = new Set(habits.map((h) => h.id))
+
+    for (const a of attachments) {
+      if ((a.taskId && !taskMap.has(a.taskId)) || (a.projectId && !projectIds.has(a.projectId))) {
+        await attachmentRepo.remove(a.id)
+        result.fixedBrokenAttachments++
+      }
+    }
+
+    const durationByTaskId = new Map<ID, number>()
+    for (const te of timeEntries) {
+      if (te.taskId) {
+        durationByTaskId.set(te.taskId, (durationByTaskId.get(te.taskId) ?? 0) + (te.duration || 0))
+      }
+    }
+
+    const archiveCutoff =
+      archiveCompletedDays != null
+        ? new Date(Date.now() - archiveCompletedDays * 24 * 60 * 60 * 1000).toISOString()
+        : null
+
+    for (const t of tasks) {
+      const patch: Partial<Task> = {}
+      let changed = false
+
+      if (fixDanglingReferences) {
+        if (t.parentTaskId && (!taskMap.has(t.parentTaskId) || t.parentTaskId === t.id)) {
+          patch.parentTaskId = null
+          result.fixedParentTasks++
+          changed = true
+        }
+        if (t.dependencies && t.dependencies.length > 0) {
+          const validDeps = t.dependencies.filter((depId) => taskMap.has(depId) && depId !== t.id)
+          if (validDeps.length !== t.dependencies.length) {
+            result.fixedDependencies += t.dependencies.length - validDeps.length
+            patch.dependencies = validDeps
+            changed = true
+          }
+        }
+        if (t.projectId && !projectIds.has(t.projectId)) {
+          patch.projectId = null
+          changed = true
+        }
+        if (t.goalId && !goalIds.has(t.goalId)) {
+          patch.goalId = null
+          changed = true
+        }
+      }
+
+      if (resyncDurations) {
+        const realSum = durationByTaskId.get(t.id) ?? 0
+        if (t.actualDuration !== realSum) {
+          patch.actualDuration = realSum
+          result.resyncedDurations++
+          changed = true
+        }
+      }
+
+      if (
+        archiveCutoff &&
+        !t.archived &&
+        t.status === 'completed' &&
+        t.completedAt &&
+        t.completedAt < archiveCutoff
+      ) {
+        patch.archived = true
+        result.archivedCompletedTasks++
+        changed = true
+      }
+
+      if (changed) {
+        await taskRepo.update(t.id, patch)
+      }
+    }
+
+    for (const he of habitEntries) {
+      if (!habitIds.has(he.habitId)) {
+        await apiDelete(`/api/habit-entries/${encodeURIComponent(he.id)}`)
+        result.removedOrphanHabitEntries++
+      }
+    }
+
+    for (const te of timeEntries) {
+      const patch: { taskId?: ID | null; projectId?: ID | null } = {}
+      let changed = false
+      if (te.taskId && !taskMap.has(te.taskId)) {
+        patch.taskId = null
+        result.removedOrphanTimeEntries++
+        changed = true
+      }
+      if (te.projectId && !projectIds.has(te.projectId)) {
+        patch.projectId = null
+        changed = true
+      }
+      if (changed) {
+        await timeRepo.update(te.id, patch)
+      }
+    }
+
+    if (pruneActivityDays != null && pruneActivityDays > 0) {
+      result.prunedActivityLogs = await activityRepo.pruneOlderThan(workspaceId, pruneActivityDays)
+    }
+
+    await logActivity(
+      workspaceId,
+      'task_updated',
+      'workspace',
+      workspaceId,
+      `Database vacuum & optimization completed: ${result.removedOrphanBlobs} orphaned blobs removed, ${result.resyncedDurations} durations resynced, ${result.prunedActivityLogs} logs pruned`,
+      {
+        freedBytes: result.freedBytes,
+        removedOrphanBlobs: result.removedOrphanBlobs,
+        resyncedDurations: result.resyncedDurations,
+        prunedActivityLogs: result.prunedActivityLogs,
+      },
+    )
+
+    return result
   }
 
   await db.transaction(
@@ -515,7 +696,7 @@ export async function optimizeAndVacuumWorkspace(
 }
 
 /**
- * Creates an instant, local snapshot in browser IndexedDB (db.meta) with unique ID.
+ * Creates an instant local snapshot in storage meta (IndexedDB or server SQLite) with unique ID.
  */
 export async function createLocalSnapshot(workspaceId: ID): Promise<LocalSnapshotMeta> {
   const bundle = await exportWorkspace(workspaceId, { includeAttachments: false, includeActivity: true })
@@ -527,13 +708,10 @@ export async function createLocalSnapshot(workspaceId: ID): Promise<LocalSnapsho
     workspaceName: bundle.workspace.name,
     tasksCount: bundle.tasks.length,
     projectsCount: bundle.projects.length,
-    sizeBytes: new Blob([serialized]).size,
+    sizeBytes: new TextEncoder().encode(serialized).byteLength,
   }
 
-  await db.meta.put({
-    key: `snapshot_${workspaceId}_${id}`,
-    value: { meta, bundle },
-  })
+  await metaRepo.set(`snapshot_${workspaceId}_${id}`, { meta, bundle })
 
   return meta
 }
@@ -545,7 +723,7 @@ export async function listSnapshots(workspaceId: ID): Promise<LocalSnapshotMeta[
   const prefix = `snapshot_${workspaceId}_`
   const legacyKey = `snapshot_workspace_${workspaceId}`
 
-  const allRows = await db.meta.toArray()
+  const allRows = await metaRepo.listAll()
   const snapshots: LocalSnapshotMeta[] = []
 
   for (const row of allRows) {
@@ -593,12 +771,11 @@ export async function restoreFromSnapshot(workspaceId: ID, snapshotId?: string):
     targetKey = latest.id === 'legacy' ? `snapshot_workspace_${workspaceId}` : `snapshot_${workspaceId}_${latest.id}`
   }
 
-  const row = await db.meta.get(targetKey)
-  if (!row || typeof row.value !== 'object') return false
-  const snapshotData = row.value as { bundle?: ExportBundle }
-  if (!snapshotData.bundle) return false
+  const rowValue = await metaRepo.get<{ bundle?: ExportBundle }>(targetKey)
+  if (!rowValue || typeof rowValue !== 'object') return false
+  if (!rowValue.bundle) return false
 
-  await importBundle(snapshotData.bundle, 'replace', workspaceId)
+  await importBundle(rowValue.bundle, 'replace', workspaceId)
   return true
 }
 
@@ -607,7 +784,7 @@ export async function restoreFromSnapshot(workspaceId: ID, snapshotId?: string):
  */
 export async function deleteSnapshot(workspaceId: ID, snapshotId: string): Promise<void> {
   const key = snapshotId === 'legacy' ? `snapshot_workspace_${workspaceId}` : `snapshot_${workspaceId}_${snapshotId}`
-  await db.meta.delete(key)
+  await metaRepo.remove(key)
 }
 
 /**
@@ -617,7 +794,7 @@ export async function clearAllSnapshots(workspaceId: ID): Promise<number> {
   const prefix = `snapshot_${workspaceId}_`
   const legacyKey = `snapshot_workspace_${workspaceId}`
 
-  const allRows = await db.meta.toArray()
+  const allRows = await metaRepo.listAll()
   const keysToDelete: string[] = []
 
   for (const row of allRows) {
@@ -627,7 +804,7 @@ export async function clearAllSnapshots(workspaceId: ID): Promise<number> {
   }
 
   if (keysToDelete.length > 0) {
-    await db.meta.bulkDelete(keysToDelete)
+    await metaRepo.bulkDelete(keysToDelete)
   }
   return keysToDelete.length
 }
