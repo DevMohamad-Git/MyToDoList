@@ -1,6 +1,9 @@
 import { create } from 'zustand'
+import { ApiError, checkServerHealth } from '@/api/client'
 import { openDatabase } from '@/database/db'
+import { t } from '@/i18n'
 import { activityRepo } from '@/storage/activityRepo'
+import { clearServerConnectionError, isServerStorage } from '@/storage/driver'
 import { workspaceRepo } from '@/storage/workspaceRepo'
 import type { ID, Workspace, WorkspaceSettings } from '@/types'
 import type { DeepPartial } from '@/storage/workspaceRepo'
@@ -38,10 +41,26 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   activeId: null,
 
   async bootstrap() {
-    const opened = await openDatabase()
-    if (!opened.ok) {
-      set({ phase: 'error', error: opened.message })
-      return
+    clearServerConnectionError()
+    const serverMode = isServerStorage()
+
+    if (serverMode) {
+      try {
+        await checkServerHealth(5_000)
+      } catch (error) {
+        const msg =
+          error instanceof ApiError && error.isNetworkError
+            ? t('serverUnavailableDesc')
+            : (error as Error).message || t('serverUnavailableDesc')
+        set({ phase: 'error', error: msg })
+        return
+      }
+    } else {
+      const opened = await openDatabase()
+      if (!opened.ok) {
+        set({ phase: 'error', error: opened.message })
+        return
+      }
     }
 
     try {
@@ -61,15 +80,21 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
       set({ phase: 'ready', error: null, workspaces, activeId })
 
-      const activeWorkspace = workspaces.find((w) => w.id === activeId)
-      const retentionDays = activeWorkspace?.settings.activityRetentionDays ?? 0
-      if (retentionDays > 0) {
-        void activityRepo.pruneOlderThan(activeId, retentionDays).catch(() => {})
+      if (!serverMode) {
+        const activeWorkspace = workspaces.find((w) => w.id === activeId)
+        const retentionDays = activeWorkspace?.settings.activityRetentionDays ?? 0
+        if (retentionDays > 0) {
+          void activityRepo.pruneOlderThan(activeId, retentionDays).catch(() => {})
+        }
       }
     } catch (error) {
+      const msg =
+        serverMode && error instanceof ApiError && error.isNetworkError
+          ? t('serverUnavailableDesc')
+          : (error as Error).message || 'FlowOS could not start.'
       set({
         phase: 'error',
-        error: (error as Error).message || 'FlowOS could not start.',
+        error: msg,
       })
     }
   },
@@ -86,10 +111,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   async setActive(id) {
     await workspaceRepo.setActiveId(id)
     set({ activeId: id })
-    const ws = get().workspaces.find((w) => w.id === id)
-    const retentionDays = ws?.settings.activityRetentionDays ?? 0
-    if (retentionDays > 0) {
-      void activityRepo.pruneOlderThan(id, retentionDays).catch(() => {})
+    if (!isServerStorage()) {
+      const ws = get().workspaces.find((w) => w.id === id)
+      const retentionDays = ws?.settings.activityRetentionDays ?? 0
+      if (retentionDays > 0) {
+        void activityRepo.pruneOlderThan(id, retentionDays).catch(() => {})
+      }
     }
   },
 

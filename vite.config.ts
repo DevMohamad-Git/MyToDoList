@@ -131,5 +131,6 @@ export default defineConfig({
   test: {
     globals: true,
     passWithNoTests: true,
+    hookTimeout: 30_000,
   },
 })

@@ -83,6 +83,7 @@ import {
 } from '@/services/dbMaintenance'
 import { activityRepo } from '@/storage/activityRepo'
 import { downloadBlob, fsCapabilities, linkFolder, pickTextFile, unlinkFolder } from '@/storage/fileSystem'
+import { useStorageDriver } from '@/storage/driver'
 import { runAutoBackup, useAutoBackupStore } from '@/services/autoBackup'
 import { workspaceRepo, type DeepPartial } from '@/storage/workspaceRepo'
 import { achievementRepo } from '@/storage/reviewRepo'
@@ -245,6 +246,7 @@ export function SettingsPage() {
   }, [workspace.id, workspace.name, workspace.description])
 
   const appearance = useAppearance()
+  const storageDriver = useStorageDriver()
   const [exportOptions, setExportOptions] = useState<Required<ExportOptions>>({
     includeAttachments: false,
     includeActivity: true,
@@ -1203,6 +1205,25 @@ export function SettingsPage() {
                 title={t('setData')}
                 description={t('setDataDesc')}
                 icon={<Database className="size-4" />}
+                actions={
+                  <span
+                    data-testid="storage-driver-indicator"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  >
+                    <span
+                      className={cn(
+                        'size-1.5 rounded-full',
+                        storageDriver === 'server' ? 'bg-emerald-500' : 'bg-sky-500',
+                      )}
+                    />
+                    <span>
+                      {t('setStorageDriverLabel')}:{' '}
+                      {storageDriver === 'server'
+                        ? t('setStorageDriverServer')
+                        : t('setStorageDriverBrowser')}
+                    </span>
+                  </span>
+                }
               />
               <CardBody className="flex flex-col gap-4">
                 <div className="grid gap-3 sm:grid-cols-3">

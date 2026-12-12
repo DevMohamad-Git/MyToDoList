@@ -1,10 +1,10 @@
-import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { AlertTriangle, HardDrive, RefreshCw } from 'lucide-react'
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
 import { Button, Card, Toaster } from '@/components/ui'
-import { useI18n } from '@/i18n'
+import { useI18n, useT } from '@/i18n'
 import { requestPersistentStorage } from '@/database/db'
 import { AchievementsPage } from '@/pages/AchievementsPage'
 import { AssistantPage } from '@/pages/AssistantPage'
@@ -19,6 +19,13 @@ import { ProjectsPage } from '@/pages/ProjectsPage'
 import { ReviewsPage } from '@/pages/ReviewsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { TasksPage } from '@/pages/TasksPage'
+import {
+  clearServerConnectionError,
+  isServerStorage,
+  switchToBrowserMode,
+  useStorageDriver,
+  useStorageRuntimeStore,
+} from '@/storage/driver'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { initAutoBackup } from '@/services/autoBackup'
 
@@ -34,17 +41,21 @@ export function App() {
   const error = useWorkspaceStore((s) => s.error)
   const bootstrap = useWorkspaceStore((s) => s.bootstrap)
   const language = useI18n((s) => s.language)
+  const driver = useStorageDriver()
+  const serverConnectionError = useStorageRuntimeStore((s) => s.serverConnectionError)
 
   useEffect(() => {
     void bootstrap()
-    // Ask once; a local-first app that gets evicted under disk pressure loses data.
-    void requestPersistentStorage()
+    if (!isServerStorage()) {
+      // Ask once; a local-first app that gets evicted under disk pressure loses data.
+      void requestPersistentStorage()
+    }
   }, [bootstrap])
 
   useEffect(() => {
-    if (phase !== 'ready') return
+    if (phase !== 'ready' || driver === 'server') return
     return initAutoBackup()
-  }, [phase])
+  }, [phase, driver])
 
   // Keep the browser tab title in the active language.
   useEffect(() => {
@@ -53,7 +64,26 @@ export function App() {
   }, [language])
 
   if (phase === 'loading') return <SplashScreen />
-  if (phase === 'error') return <StartupError message={error ?? 'FlowOS could not start.'} />
+  if (phase === 'error' || (driver === 'server' && serverConnectionError)) {
+    return (
+      <StartupError
+        message={
+          (driver === 'server' ? serverConnectionError : null) ??
+          error ??
+          'FlowOS could not start.'
+        }
+        isServerMode={driver === 'server'}
+        onRetry={() => {
+          clearServerConnectionError()
+          void bootstrap()
+        }}
+        onReturnToBrowser={() => {
+          switchToBrowserMode()
+          void bootstrap()
+        }}
+      />
+    )
+  }
 
   return (
     <BrowserRouter>
@@ -93,23 +123,40 @@ function SplashScreen() {
   )
 }
 
-function StartupError({ message }: { message: string }) {
+function StartupError({
+  message,
+  isServerMode,
+  onRetry,
+  onReturnToBrowser,
+}: {
+  message: string
+  isServerMode: boolean
+  onRetry: () => void
+  onReturnToBrowser: () => void
+}) {
+  const t = useT()
   return (
     <div className="flex h-full items-center justify-center bg-background p-6">
       <Card className="max-w-md p-6">
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-rose-400" />
           <div>
-            <h1 className="text-sm font-semibold">FlowOS could not start</h1>
+            <h1 className="text-sm font-semibold">
+              {isServerMode ? t('serverUnavailableTitle') : 'FlowOS could not start'}
+            </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">{message}</p>
-            <Button
-              variant="primary"
-              className="mt-4"
-              onClick={() => window.location.reload()}
-            >
-              <RefreshCw className="size-4" />
-              Reload
-            </Button>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button variant="primary" onClick={onRetry}>
+                <RefreshCw className="size-4" />
+                {isServerMode ? t('serverRetryBtn') : 'Reload'}
+              </Button>
+              {isServerMode && (
+                <Button variant="outline" onClick={onReturnToBrowser}>
+                  <HardDrive className="size-4" />
+                  {t('serverReturnToBrowser')}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </Card>
