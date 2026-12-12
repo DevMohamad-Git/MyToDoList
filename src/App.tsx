@@ -52,6 +52,21 @@ export function App() {
   }>({ open: false })
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.history?.replaceState && window.location.search) {
+      try {
+        const url = new URL(window.location.href)
+        if (url.searchParams.has('launch')) {
+          url.searchParams.delete('launch')
+          const cleanUrl = `${url.pathname}${url.search}${url.hash}`
+          window.history.replaceState(null, '', cleanUrl)
+        }
+      } catch {
+        // Ignore URL cleanup errors
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     void (async () => {
       const resolution = await detectStartupStorageState()

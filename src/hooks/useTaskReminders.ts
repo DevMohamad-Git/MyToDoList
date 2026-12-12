@@ -10,6 +10,7 @@ import {
   playNotificationChime,
   sendDesktopNotification,
 } from '@/services/notifications'
+import { refreshCurrentDay } from '@/hooks/useCurrentDay'
 import { taskRepo } from '@/storage/taskRepo'
 import type { ID } from '@/types'
 import { dayRange, toDayKey, toISO } from '@/utils/date'
@@ -28,6 +29,7 @@ export function useTaskReminders(workspaceId: ID) {
     if (!workspaceId) return
 
     async function checkReminders() {
+      refreshCurrentDay()
       if (!isPlannerNotificationsEnabled()) return
 
       const now = new Date()

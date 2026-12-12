@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from 'react'
+import { createWorkerTicker } from '@/services/notifications'
 import type { DayKey } from '@/types'
 import { todayKey } from '@/utils/date'
+
+const HEARTBEAT_INTERVAL_MS = 15_000
 
 const listeners = new Set<() => void>()
 let cachedDay: DayKey = todayKey()
 let midnightTimer: ReturnType<typeof setTimeout> | null = null
+let stopHeartbeatTicker: (() => void) | null = null
 let domListenersAttached = false
+let pendingEmitScheduled = false
 
 /**
  * Milliseconds until the next local midnight plus a 50ms cushion so
@@ -47,17 +52,35 @@ function scheduleMidnightTimer(): void {
 
   midnightTimer = setTimeout(() => {
     midnightTimer = null
-    refreshCurrentDay()
+    refreshCurrentDay(true)
   }, msUntilNextMidnight())
+}
+
+function startHeartbeat(): void {
+  if (stopHeartbeatTicker !== null || listeners.size === 0) return
+  stopHeartbeatTicker = createWorkerTicker(() => {
+    refreshCurrentDay(false)
+  }, HEARTBEAT_INTERVAL_MS)
+}
+
+function stopHeartbeat(): void {
+  if (stopHeartbeatTicker !== null) {
+    stopHeartbeatTicker()
+    stopHeartbeatTicker = null
+  }
 }
 
 function handleVisibilityChange(): void {
   if (typeof document !== 'undefined' && document.hidden) return
-  refreshCurrentDay()
+  refreshCurrentDay(true)
 }
 
 function handleWindowActive(): void {
-  refreshCurrentDay()
+  refreshCurrentDay(true)
+}
+
+function handleUserInteraction(): void {
+  refreshCurrentDay(false)
 }
 
 function attachDomListeners(): void {
@@ -66,10 +89,14 @@ function attachDomListeners(): void {
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityChange)
+    document.addEventListener('resume', handleWindowActive)
+    document.addEventListener('pointerdown', handleUserInteraction, { passive: true })
+    document.addEventListener('keydown', handleUserInteraction)
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', handleWindowActive)
     window.addEventListener('pageshow', handleWindowActive)
+    window.addEventListener('online', handleWindowActive)
   }
 }
 
@@ -79,10 +106,14 @@ function detachDomListeners(): void {
 
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
+    document.removeEventListener('resume', handleWindowActive)
+    document.removeEventListener('pointerdown', handleUserInteraction)
+    document.removeEventListener('keydown', handleUserInteraction)
   }
   if (typeof window !== 'undefined') {
     window.removeEventListener('focus', handleWindowActive)
     window.removeEventListener('pageshow', handleWindowActive)
+    window.removeEventListener('online', handleWindowActive)
   }
 }
 
@@ -90,11 +121,11 @@ function detachDomListeners(): void {
  * Re-reads the local calendar day, updates subscribers if midnight passed,
  * and reschedules the next midnight timer (useful after OS sleep/wake).
  */
-export function refreshCurrentDay(): DayKey {
+export function refreshCurrentDay(rescheduleTimer = true): DayKey {
   const next = todayKey()
   const changed = next !== cachedDay
   cachedDay = next
-  if (listeners.size > 0) {
+  if (listeners.size > 0 && (changed || rescheduleTimer)) {
     scheduleMidnightTimer()
   }
   if (changed) {
@@ -105,8 +136,18 @@ export function refreshCurrentDay(): DayKey {
 
 export function getCurrentDayKey(): DayKey {
   const live = todayKey()
-  if (listeners.size === 0) {
+  if (live !== cachedDay) {
     cachedDay = live
+    if (listeners.size > 0 && !pendingEmitScheduled) {
+      pendingEmitScheduled = true
+      queueMicrotask(() => {
+        pendingEmitScheduled = false
+        if (listeners.size > 0) {
+          scheduleMidnightTimer()
+          emit()
+        }
+      })
+    }
   }
   return cachedDay
 }
@@ -118,6 +159,7 @@ function subscribeCurrentDay(listener: () => void): () => void {
   cachedDay = next
   attachDomListeners()
   scheduleMidnightTimer()
+  startHeartbeat()
   if (changed) {
     listener()
   }
@@ -126,6 +168,7 @@ function subscribeCurrentDay(listener: () => void): () => void {
     listeners.delete(listener)
     if (listeners.size === 0) {
       clearMidnightTimer()
+      stopHeartbeat()
       detachDomListeners()
     }
   }

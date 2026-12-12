@@ -370,9 +370,12 @@ try {
   $mutex.Dispose()
 }
 
+$launchStamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$LaunchUrl = "$AppUrl/?launch=$launchStamp"
+
 $browser = Find-Browser
 if ($null -ne $browser) {
-  Start-Process -FilePath $browser.Path -ArgumentList "--app=$AppUrl"
+  Start-Process -FilePath $browser.Path -ArgumentList "--app=$LaunchUrl"
 } else {
-  Start-Process $AppUrl
+  Start-Process $LaunchUrl
 }

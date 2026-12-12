@@ -105,4 +105,61 @@ describe('useCurrentDay', () => {
     addWinSpy.mockRestore()
     removeWinSpy.mockRestore()
   })
+
+  it('updates via periodic heartbeat after OS sleep even when focus and visibilitychange do not fire', () => {
+    vi.setSystemTime(new Date(2026, 11, 11, 22, 0, 0, 0))
+    refreshCurrentDay()
+
+    let observed = ''
+    function Probe() {
+      observed = useCurrentDay()
+      return createElement('span', null, observed)
+    }
+
+    render(createElement(Probe))
+    expect(observed).toBe('2026-12-11')
+
+    // Simulate OS sleep across midnight where monotonic midnight setTimeout stays paused
+    // and neither focus nor visibilitychange fires on wake.
+    vi.setSystemTime(new Date(2026, 11, 12, 10, 0, 0, 0))
+    act(() => {
+      vi.advanceTimersByTime(15_000)
+    })
+
+    expect(observed).toBe('2026-12-12')
+  })
+
+  it('updates immediately on user pointerdown and returns live day for newly mounted subscribers', () => {
+    vi.setSystemTime(new Date(2026, 11, 11, 22, 0, 0, 0))
+    refreshCurrentDay()
+
+    let firstObserved = ''
+    function FirstProbe() {
+      firstObserved = useCurrentDay()
+      return createElement('span', null, firstObserved)
+    }
+
+    render(createElement(FirstProbe))
+    expect(firstObserved).toBe('2026-12-11')
+
+    // Jump clock past midnight while FirstProbe is still subscribed (listeners.size > 0)
+    vi.setSystemTime(new Date(2026, 11, 12, 9, 30, 0, 0))
+
+    let secondObserved = ''
+    function SecondProbe() {
+      secondObserved = useCurrentDay()
+      return createElement('span', null, secondObserved)
+    }
+
+    render(createElement(SecondProbe))
+    expect(secondObserved).toBe('2026-12-12')
+
+    // Jump again and trigger pointerdown
+    vi.setSystemTime(new Date(2026, 11, 13, 9, 30, 0, 0))
+    act(() => {
+      document.dispatchEvent(new Event('pointerdown'))
+    })
+    expect(firstObserved).toBe('2026-12-13')
+    expect(secondObserved).toBe('2026-12-13')
+  })
 })

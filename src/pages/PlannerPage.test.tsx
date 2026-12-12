@@ -221,4 +221,27 @@ describe('PlannerPage midnight rollover, Today button, red time line, and schedu
       expect(backlogAfter?.startDate).toBe(new Date(2026, 11, 12, 10, 0, 0, 0).toISOString())
     })
   })
+
+  it('rolls over from yesterday to today via heartbeat after sleep without focus/visibilitychange', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 11, 23, 0, 0, 0))
+    refreshCurrentDay()
+
+    render(
+      <MemoryRouter>
+        <PlannerPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('جمعه ۲۰ آذر')).toBeInTheDocument()
+
+    // Simulate OS sleep past midnight into Saturday Dec 12, 10:15 without focus/visibilitychange
+    vi.setSystemTime(new Date(2026, 11, 12, 10, 15, 0, 0))
+    await act(async () => {
+      vi.advanceTimersByTime(20_000)
+    })
+
+    expect(screen.getByText('شنبه ۲۱ آذر')).toBeInTheDocument()
+    expect(screen.getByText('10:15')).toBeInTheDocument()
+  })
 })

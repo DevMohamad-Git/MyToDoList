@@ -145,7 +145,10 @@ export function PlannerPage() {
 
   // Live ticker: updates "now" every 20s only while visible and on window focus/wake; global background reminders stay active via useTaskReminders
   useEffect(() => {
-    const syncNow = () => setNow(new Date())
+    const syncNow = () => {
+      refreshCurrentDay()
+      setNow(new Date())
+    }
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', syncNow)
       window.addEventListener('pageshow', syncNow)
