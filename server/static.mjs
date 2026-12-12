@@ -22,6 +22,7 @@ const MIME_TYPES = Object.freeze({
 })
 
 const NO_CACHE_FILES = new Set(['index.html', 'sw.js', 'registerSW.js', 'manifest.webmanifest'])
+const HASHED_ASSET_RE = /-[A-Za-z0-9_-]{6,}\.(js|css|woff2?|ttf|svg|png|jpe?g|webp|ico)$/i
 
 /**
  * Safely map a URL pathname onto `distDir`, rejecting path traversal attempts.
@@ -46,13 +47,13 @@ export function resolveSafeDistPath(distDir, pathname) {
   return candidate
 }
 
-function getCacheControl(filePath, distDir) {
+export function getCacheControl(filePath, distDir) {
   const rel = path.relative(path.resolve(distDir), filePath).replace(/\\/g, '/')
   const base = path.basename(filePath)
   if (NO_CACHE_FILES.has(base) || base.startsWith('workbox-')) {
     return 'no-cache'
   }
-  if (rel.startsWith('assets/')) {
+  if (rel.startsWith('assets/') || HASHED_ASSET_RE.test(base)) {
     return 'public, max-age=31536000, immutable'
   }
   return 'public, max-age=3600'

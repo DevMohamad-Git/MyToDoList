@@ -60,6 +60,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: null,
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'FlowOS',
@@ -76,9 +77,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/api-proxy\//],
+        globPatterns: ['**/*.{js,css,svg,png,woff2}'],
+        navigateFallback: null,
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
           {
@@ -90,6 +93,20 @@ export default defineConfig({
             // Never cache AI provider traffic — it must be live or fail loudly.
             urlPattern: /\/v1\/(chat\/)?completions/,
             handler: 'NetworkOnly',
+          },
+          {
+            // Always prefer fresh index.html from the local server on navigation;
+            // fall back to the cached shell only when offline.
+            urlPattern: ({ request, url }) =>
+              request.mode === 'navigate' &&
+              !url.pathname.startsWith('/api/') &&
+              !url.pathname.startsWith('/api-proxy/'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'flowos-html-navigation',
+              networkTimeoutSeconds: 2,
+              cacheableResponse: { statuses: [200] },
+            },
           },
         ],
       },

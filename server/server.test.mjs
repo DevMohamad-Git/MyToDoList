@@ -30,7 +30,11 @@ describe('FlowOS local server (Stage 1 core)', () => {
     tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-dist-test-'))
     fs.mkdirSync(path.join(tempDistDir, 'assets'), { recursive: true })
     fs.writeFileSync(path.join(tempDistDir, 'index.html'), '<!doctype html><html><body>FlowOS</body></html>')
+    fs.writeFileSync(path.join(tempDistDir, 'sw.js'), 'self.skipWaiting();')
+    fs.writeFileSync(path.join(tempDistDir, 'workbox-abcd1234.js'), '// workbox')
     fs.writeFileSync(path.join(tempDistDir, 'assets', 'app.js'), 'console.log("flowos");')
+    fs.writeFileSync(path.join(tempDistDir, 'assets', 'index-Ab12Cd34.js'), 'console.log("hashed");')
+    fs.writeFileSync(path.join(tempDistDir, 'assets', 'index-Xy98Zw76.css'), 'body{}')
     tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-data-test-'))
     return { distDir: tempDistDir, dataDir: tempDataDir }
   }
@@ -93,8 +97,25 @@ describe('FlowOS local server (Stage 1 core)', () => {
     expect(assetRes.headers.get('content-type')).toContain('application/javascript')
     expect(assetRes.headers.get('cache-control')).toContain('immutable')
 
-    const spaRes = await fetch(`${baseUrl}/tasks`)
+    const hashedJsRes = await fetch(`${baseUrl}/assets/index-Ab12Cd34.js`)
+    expect(hashedJsRes.status).toBe(200)
+    expect(hashedJsRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+
+    const hashedCssRes = await fetch(`${baseUrl}/assets/index-Xy98Zw76.css`)
+    expect(hashedCssRes.status).toBe(200)
+    expect(hashedCssRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+
+    const swRes = await fetch(`${baseUrl}/sw.js`)
+    expect(swRes.status).toBe(200)
+    expect(swRes.headers.get('cache-control')).toBe('no-cache')
+
+    const wbRes = await fetch(`${baseUrl}/workbox-abcd1234.js`)
+    expect(wbRes.status).toBe(200)
+    expect(wbRes.headers.get('cache-control')).toBe('no-cache')
+
+    const spaRes = await fetch(`${baseUrl}/planner`)
     expect(spaRes.status).toBe(200)
+    expect(spaRes.headers.get('cache-control')).toBe('no-cache')
     expect(await spaRes.text()).toContain('FlowOS')
 
     const missingAssetRes = await fetch(`${baseUrl}/assets/missing.js`)
