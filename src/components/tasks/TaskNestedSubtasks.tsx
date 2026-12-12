@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { taskRepo } from '@/storage/taskRepo'
 import type { ID, Task } from '@/types'
 import { TaskRow } from './TaskRow'
@@ -24,7 +24,7 @@ export function TaskNestedSubtasks({
   onStartFocus,
 }: TaskNestedSubtasksProps) {
   const subtasks =
-    useLiveQuery(
+    useReactiveQuery(
       () => taskRepo.subtasks(workspaceId, parentTaskId),
       [workspaceId, parentTaskId],
     ) ?? []

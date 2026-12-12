@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   BarChart2,
   Calendar,
@@ -137,7 +137,7 @@ export function HabitsPage() {
 
   const [timeHorizon, setTimeHorizon] = useState<'endOfMonth' | 'week' | 'past'>('endOfMonth')
 
-  const habits = useLiveQuery(() => habitRepo.list(workspaceId, true), [workspaceId]) ?? []
+  const habits = useReactiveQuery(() => habitRepo.list(workspaceId, true), [workspaceId]) ?? []
   const statsById = useMemo(() => (snapshot ? habitStatsMap(snapshot) : new Map()), [snapshot])
 
   const visible = view === 'active' ? habits.filter((h) => !h.archived) : habits.filter((h) => h.archived)

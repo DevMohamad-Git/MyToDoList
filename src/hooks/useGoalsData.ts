@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '@/database/db'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { goalStats, projectStats, type GoalStats } from '@/services/progress'
 import { habitStreak } from '@/services/streaks'
+import { goalRepo } from '@/storage/goalRepo'
+import { habitRepo } from '@/storage/habitRepo'
+import { projectRepo } from '@/storage/projectRepo'
+import { taskRepo } from '@/storage/taskRepo'
 import { useSettings } from '@/stores/workspace'
 import type { Goal, Habit, HabitEntry, ID, Project, Task } from '@/types'
-import { byOrderThenCreated } from '@/utils/math'
 
 export interface GoalsPortfolioSummary {
   total: number
@@ -46,22 +48,22 @@ export function useGoalsData(workspaceId: ID): {
 } {
   const weekStartsOn = useSettings().planning.weekStartsOn
 
-  const raw = useLiveQuery(
+  const raw = useReactiveQuery(
     async () => {
       if (!workspaceId) return null
       const [goals, projects, tasks, habits, habitEntries] = await Promise.all([
-        db.goals.where('workspaceId').equals(workspaceId).toArray(),
-        db.projects.where('workspaceId').equals(workspaceId).toArray(),
-        db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-        db.habits.where('workspaceId').equals(workspaceId).toArray(),
-        db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
+        goalRepo.list(workspaceId),
+        projectRepo.list(workspaceId),
+        taskRepo.allForWorkspace(workspaceId),
+        habitRepo.list(workspaceId, false),
+        habitRepo.entries(workspaceId),
       ])
 
       return {
-        goals: goals.sort(byOrderThenCreated),
-        projects: projects.sort(byOrderThenCreated),
+        goals,
+        projects,
         tasks,
-        habits: habits.filter((h) => !h.archived).sort(byOrderThenCreated),
+        habits,
         habitEntries,
       }
     },

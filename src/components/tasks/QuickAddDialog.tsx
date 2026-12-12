@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { Paperclip, Plus, Sparkles, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
@@ -96,7 +96,7 @@ export function QuickAddDialog({
   const t = useT()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
-  const projects = useLiveQuery(() => projectRepo.active(workspaceId), [workspaceId]) ?? []
+  const projects = useReactiveQuery(() => projectRepo.active(workspaceId), [workspaceId]) ?? []
 
   const [raw, setRaw] = useState('')
   const [notes, setNotes] = useState('')

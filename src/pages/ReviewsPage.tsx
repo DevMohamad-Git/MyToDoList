@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { Calendar, RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, LoadingState, PageHeader } from '@/components/ui'
@@ -34,8 +34,8 @@ export function ReviewsPage() {
 
   const [weekStartDay, setWeekStartDay] = useState(currentWeekStart)
 
-  const allDaily = useLiveQuery(() => reviewRepo.allDaily(workspaceId), [workspaceId]) ?? []
-  const allWeekly = useLiveQuery(() => reviewRepo.allWeekly(workspaceId), [workspaceId]) ?? []
+  const allDaily = useReactiveQuery(() => reviewRepo.allDaily(workspaceId), [workspaceId]) ?? []
+  const allWeekly = useReactiveQuery(() => reviewRepo.allWeekly(workspaceId), [workspaceId]) ?? []
 
   const existingDaily = useMemo(
     () => allDaily.find((r) => r.day === day),

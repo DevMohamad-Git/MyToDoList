@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   ChevronDown,
   Inbox,
@@ -150,18 +150,18 @@ export function TasksPage() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [search])
 
-  // Database queries via Dexie live query
-  const projects = useLiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
-  const tags = useLiveQuery(() => taskRepo.allTags(workspaceId), [workspaceId]) ?? []
+  // Reactive queries via storage layer
+  const projects = useReactiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
+  const tags = useReactiveQuery(() => taskRepo.allTags(workspaceId), [workspaceId]) ?? []
 
   // Phase 1: Real workspace-level stats (not scoped to temporary UI filters)
-  const globalCounts = useLiveQuery(
+  const globalCounts = useReactiveQuery(
     () => taskRepo.workspaceCounts(workspaceId),
     [workspaceId],
   )
 
   // Phase 1: Subtask and attachment metadata counts without N+1 queries
-  const metadataCounts = useLiveQuery(
+  const metadataCounts = useReactiveQuery(
     () => taskRepo.getMetadataCounts(workspaceId),
     [workspaceId],
   )
@@ -209,7 +209,7 @@ export function TasksPage() {
     return base
   }, [statusView, debouncedSearch, search, projectId, priority, tag])
 
-  const rawTasks = useLiveQuery(
+  const rawTasks = useReactiveQuery(
     () => taskRepo.list(workspaceId, filter),
     [workspaceId, filter],
   )

@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   Award,
   Brain,
@@ -90,7 +90,7 @@ export function AchievementsPage() {
   const [sortBy, setSortBy] = useState<SortOption>('closest')
 
   // Reactive DB ledger for earn-dates
-  const earned = useLiveQuery(() => achievementRepo.list(workspaceId), [workspaceId]) ?? []
+  const earned = useReactiveQuery(() => achievementRepo.list(workspaceId), [workspaceId]) ?? []
 
   // High-performance evaluation with precomputed index
   const progress = useMemo(

@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '@/database/db'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { projectStats, type ProjectStats } from '@/services/progress'
+import { goalRepo } from '@/storage/goalRepo'
+import { projectRepo } from '@/storage/projectRepo'
+import { taskRepo } from '@/storage/taskRepo'
+import { timeRepo } from '@/storage/timeRepo'
 import type { Goal, ID, Project, Task, TimeEntry } from '@/types'
-import { byOrderThenCreated } from '@/utils/math'
 
 export interface PortfolioSummary {
   total: number
@@ -40,25 +42,25 @@ export function useProjectsData(workspaceId: ID): {
   data: ProjectsData | null
   error?: Error | null
 } {
-  const raw = useLiveQuery(
+  const raw = useReactiveQuery(
     async () => {
       if (!workspaceId) return null
       try {
         const [projects, tasks, timeEntries, goals] = await Promise.all([
-          db.projects.where('workspaceId').equals(workspaceId).toArray(),
-          db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-          db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
-          db.goals.where('workspaceId').equals(workspaceId).toArray(),
+          projectRepo.list(workspaceId),
+          taskRepo.allForWorkspace(workspaceId),
+          timeRepo.forWorkspace(workspaceId),
+          goalRepo.list(workspaceId),
         ])
 
         return {
-          projects: (projects ?? []).sort(byOrderThenCreated),
+          projects: projects ?? [],
           tasks: tasks ?? [],
           timeEntries: timeEntries ?? [],
           goals: goals ?? [],
         }
       } catch (err) {
-        console.error('Failed to load project tables from Dexie:', err)
+        console.error('Failed to load project tables:', err)
         return {
           projects: [],
           tasks: [],

@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -190,12 +190,12 @@ export function PlannerPage() {
 
   const { start, end } = dayRange(day)
   const scheduled =
-    useLiveQuery(
+    useReactiveQuery(
       () => taskRepo.scheduledBetween(workspaceId, toISO(start), toISO(end)),
       [workspaceId, day],
     ) ?? []
   const backlogSource =
-    useLiveQuery(
+    useReactiveQuery(
       () =>
         taskRepo.list(workspaceId, {
           status: ['inbox', 'planned', 'in_progress', 'blocked'],
@@ -204,7 +204,7 @@ export function PlannerPage() {
       [workspaceId],
     ) ?? []
   const allOpen =
-    useLiveQuery(
+    useReactiveQuery(
       () =>
         taskRepo.list(workspaceId, {
           status: ['inbox', 'planned', 'in_progress', 'blocked'],
@@ -241,7 +241,7 @@ export function PlannerPage() {
     return [...list].sort((a, b) => urgencyScore(b, now) - urgencyScore(a, now)).slice(0, 15)
   }, [backlogSource, backlogSearch, backlogPriority, now])
 
-  const projectNames = useLiveQuery(
+  const projectNames = useReactiveQuery(
     async () => {
       const rows = await projectRepo.list(workspaceId)
       return new Map(rows.map((p) => [p.id, p]))

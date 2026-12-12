@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   Bell,
   Brain,
@@ -119,25 +119,25 @@ export function FocusPage() {
 
   // Subscriptions
   const openTasks =
-    useLiveQuery(
+    useReactiveQuery(
       () => taskRepo.list(workspaceId, { status: ['inbox', 'planned', 'in_progress', 'blocked'] }),
       [workspaceId],
     ) ?? []
 
-  const projects = useLiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
+  const projects = useReactiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
 
   const todaySessions =
-    useLiveQuery(
+    useReactiveQuery(
       () => focusRepo.forDay(workspaceId, toDayKey(new Date())),
       [workspaceId],
     ) ?? []
 
   const allWorkspaceSessions =
-    useLiveQuery(() => focusRepo.forWorkspace(workspaceId), [workspaceId]) ?? []
+    useReactiveQuery(() => focusRepo.forWorkspace(workspaceId), [workspaceId]) ?? []
 
   const subtasks =
-    useLiveQuery(
+    useReactiveQuery(
       () => (taskId ? taskRepo.subtasks(workspaceId, taskId) : []),
       [workspaceId, taskId],
     ) ?? []

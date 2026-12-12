@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   ArrowLeft,
   CalendarClock,
@@ -48,7 +48,7 @@ import {
   ENTITY_COLORS,
   PROJECT_STATUS_CLASS,
 } from '@/config/constants'
-import { db } from '@/database/db'
+import { goalRepo } from '@/storage/goalRepo'
 import { projectStats } from '@/services/progress'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
@@ -91,17 +91,17 @@ export function ProjectDetailPage() {
   // Task search state
   const [taskSearch, setTaskSearch] = useState('')
 
-  const project = useLiveQuery(
+  const project = useReactiveQuery(
     async () => (projectId ? ((await projectRepo.get(projectId)) ?? null) : null),
     [projectId],
   )
   const tasks =
-    useLiveQuery(
+    useReactiveQuery(
       () =>
         projectId ? taskRepo.byProject(workspaceId, projectId) : Promise.resolve([] as Task[]),
       [workspaceId, projectId],
     ) ?? []
-  const minutes = useLiveQuery(
+  const minutes = useReactiveQuery(
     () =>
       projectId
         ? timeRepo.totalForProject(projectId)
@@ -110,8 +110,8 @@ export function ProjectDetailPage() {
   )
 
   // Linked goals query
-  const goals = useLiveQuery(
-    () => db.goals.where('workspaceId').equals(workspaceId).toArray(),
+  const goals = useReactiveQuery(
+    () => goalRepo.list(workspaceId),
     [workspaceId],
   ) ?? []
 

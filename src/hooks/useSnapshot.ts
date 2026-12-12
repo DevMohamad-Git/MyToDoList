@@ -1,19 +1,19 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { loadSnapshot, type WorkspaceSnapshot } from '@/services/analytics'
 import { useWorkspace } from '@/stores/workspace'
 
 /**
  * Reactive workspace snapshot.
  *
- * `loadSnapshot` issues its reads through Dexie, so wrapping it in `useLiveQuery`
- * makes the whole analytics layer re-derive automatically whenever any underlying
- * table changes — no manual invalidation, and pages stay declarative.
+ * `loadSnapshot` issues its reads through the active storage layer, so wrapping
+ * it in `useReactiveQuery` keeps the whole analytics layer automatically in sync
+ * via Dexie liveQuery in browser mode or SSE/mutation events in server mode.
  *
  * Returns `undefined` on the first render while the read is in flight.
  */
 export function useSnapshot(): WorkspaceSnapshot | undefined {
   const workspace = useWorkspace()
-  return useLiveQuery(
+  return useReactiveQuery(
     () => loadSnapshot(workspace),
     // `updatedAt` changes when settings change, which every derivation depends on.
     [workspace.id, workspace.updatedAt],

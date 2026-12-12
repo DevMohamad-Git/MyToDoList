@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { Download, ExternalLink, Paperclip, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -76,17 +76,17 @@ export function TaskEditorModal({
   const t = useT()
   const language = useI18n((s) => s.language)
   const workspaceId = useWorkspaceId()
-  const task = useLiveQuery(() => (taskId ? taskRepo.get(taskId) : undefined), [taskId])
-  const projects = useLiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
-  const goals = useLiveQuery(() => goalRepo.list(workspaceId), [workspaceId]) ?? []
+  const task = useReactiveQuery(() => (taskId ? taskRepo.get(taskId) : undefined), [taskId])
+  const projects = useReactiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
+  const goals = useReactiveQuery(() => goalRepo.list(workspaceId), [workspaceId]) ?? []
   const subtasks =
-    useLiveQuery(() => (taskId ? taskRepo.subtasks(workspaceId, taskId) : []), [workspaceId, taskId]) ?? []
+    useReactiveQuery(() => (taskId ? taskRepo.subtasks(workspaceId, taskId) : []), [workspaceId, taskId]) ?? []
   const timeEntries =
-    useLiveQuery(() => (taskId ? timeRepo.forTask(taskId) : []), [taskId]) ?? []
+    useReactiveQuery(() => (taskId ? timeRepo.forTask(taskId) : []), [taskId]) ?? []
   const attachments =
-    useLiveQuery(() => (taskId ? attachmentRepo.forTask(taskId) : []), [taskId]) ?? []
+    useReactiveQuery(() => (taskId ? attachmentRepo.forTask(taskId) : []), [taskId]) ?? []
   const siblings =
-    useLiveQuery(
+    useReactiveQuery(
       () => taskRepo.list(workspaceId, { status: ['inbox', 'planned', 'in_progress', 'blocked'] }),
       [workspaceId],
     ) ?? []

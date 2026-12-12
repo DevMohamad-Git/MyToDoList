@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { Check, Copy, HelpCircle, Save, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -15,8 +15,8 @@ import {
 } from '@/components/ui'
 import { computeDayStats } from '@/services/analytics'
 import { ratingFor } from '@/services/scoring'
+import { habitRepo } from '@/storage/habitRepo'
 import { reviewRepo } from '@/storage/reviewRepo'
-import { db } from '@/database/db'
 import type { useSnapshot } from '@/hooks/useSnapshot'
 import { useWorkspaceId } from '@/stores/workspace'
 import { useT } from '@/i18n'
@@ -169,8 +169,8 @@ export function DailyReviewPanel({
     [snapshot.habits],
   )
 
-  const habitEntries = useLiveQuery(
-    () => db.habitEntries.where('[workspaceId+day]').equals([workspaceId, day]).toArray(),
+  const habitEntries = useReactiveQuery(
+    () => habitRepo.entriesBetween(workspaceId, day, day),
     [workspaceId, day],
   ) ?? []
 

@@ -1,4 +1,4 @@
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { CheckCircle2, Circle, CornerDownLeft, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -28,7 +28,7 @@ export function QuickSearchModal({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
 
-  const tasks = useLiveQuery(
+  const tasks = useReactiveQuery(
     () => (open ? taskRepo.allForWorkspace(workspaceId) : Promise.resolve([] as Task[])),
     [workspaceId, open],
     [] as Task[],
