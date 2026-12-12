@@ -2,11 +2,6 @@ import { apiFetchRaw, apiGet, apiPost } from '@/api/client'
 import { defaultWorkspaceSettings } from '@/config/constants'
 import { db, openDatabase } from '@/database/db'
 import { useI18n } from '@/i18n'
-import {
-  getStorageDriver,
-  hasExplicitStorageDriverChoice,
-  setStorageDriver,
-} from '@/storage/driver'
 import { useAppearance } from '@/stores/appearance'
 import type { Attachment, ID, Workspace } from '@/types'
 
@@ -60,22 +55,14 @@ export interface ServerMigrationStatus {
 }
 
 export type StartupStorageResolution =
-  | { action: 'ready_server' }
-  | { action: 'switched_to_server'; dataDir: string }
+  | { action: 'ready_server'; dataDir?: string }
   | {
       action: 'needs_migration'
       serverReachable: true
       dataDir: string
       browserCounts: MigrationCounts
     }
-  | {
-      action: 'stay_browser'
-      serverReachable: boolean
-      dataDir?: string
-      serverHasData?: boolean
-      canMigrate?: boolean
-      browserCounts?: MigrationCounts
-    }
+  | { action: 'server_unavailable' }
 
 export type MigrationStep = 'preparing' | 'backup' | 'importing' | 'attachments' | 'verifying' | 'done' | 'error'
 
@@ -297,71 +284,27 @@ export function buildComparisonRows(
 
 /**
  * Inspect server availability, server emptiness, and browser IndexedDB data at startup.
- * Never alters or deletes IndexedDB records.
+ * IndexedDB is strictly read-only for the migration wizard and is never altered or deleted.
  */
 export async function detectStartupStorageState(): Promise<StartupStorageResolution> {
-  if (getStorageDriver() === 'server') {
-    return { action: 'ready_server' }
-  }
-
-  const explicitChoice = hasExplicitStorageDriverChoice()
   const serverStatus = await fetchServerMigrationStatus(1500)
   if (!serverStatus || !serverStatus.ok) {
-    return { action: 'stay_browser', serverReachable: false }
+    return { action: 'server_unavailable' }
   }
 
-  const browserCounts = await collectBrowserCounts()
-  const hasBrowserWorkspaces = browserCounts.workspaces > 0
-
   if (serverStatus.isEmpty) {
-    if (hasBrowserWorkspaces) {
-      if (!explicitChoice) {
-        return {
-          action: 'needs_migration',
-          serverReachable: true,
-          dataDir: serverStatus.dataDir,
-          browserCounts,
-        }
-      }
+    const browserCounts = await collectBrowserCounts()
+    if (browserCounts.workspaces > 0) {
       return {
-        action: 'stay_browser',
+        action: 'needs_migration',
         serverReachable: true,
         dataDir: serverStatus.dataDir,
-        serverHasData: false,
-        canMigrate: true,
         browserCounts,
       }
     }
-
-    // Both server and IndexedDB are empty -> make server the primary storage driver cleanly.
-    if (!explicitChoice) {
-      setStorageDriver('server')
-      return { action: 'switched_to_server', dataDir: serverStatus.dataDir }
-    }
-    return {
-      action: 'stay_browser',
-      serverReachable: true,
-      dataDir: serverStatus.dataDir,
-      serverHasData: false,
-      canMigrate: false,
-      browserCounts,
-    }
   }
 
-  // Server already has workspaces.
-  if (!explicitChoice) {
-    setStorageDriver('server')
-    return { action: 'switched_to_server', dataDir: serverStatus.dataDir }
-  }
-
-  return {
-    action: 'stay_browser',
-    serverReachable: true,
-    dataDir: serverStatus.dataDir,
-    serverHasData: true,
-    canMigrate: false,
-    browserCounts,
-  }
+  return { action: 'ready_server', dataDir: serverStatus.dataDir }
 }
 
 async function uploadMigratedAttachment(
@@ -669,12 +612,11 @@ export async function migrateBrowserToServer(options: MigrateOptions = {}): Prom
         serverCounts: serverStatus.counts,
         comparison,
         error:
-          'تعداد برخی رکوردها پس از انتقال با داده‌های مرورگر برابر نیست. حالت برنامه روی مرورگر باقی ماند تا بتوانید دوباره تلاش کنید.',
+          'تعداد برخی رکوردها پس از انتقال با داده‌های مرورگر برابر نیست. داده‌های مرورگر دست‌نخورده مانده‌اند و می‌توانید دوباره تلاش کنید.',
       }
     }
 
-    // 5. All counts matched 100% -> make server the active primary storage driver
-    setStorageDriver('server')
+    // 5. All counts matched 100%
     notify('done')
     return {
       ok: true,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const store: Record<string, string> = {}
 const mockStorage = {
@@ -96,6 +96,7 @@ function createMockDirHandle(initialFiles: Record<string, string> = {}) {
 
 describe('Auto-backup service', () => {
   let db: typeof import('@/database/db').db
+  let driverMod: typeof import('@/storage/driver')
   let createTask: typeof import('@/database/factories').createTask
   let createWorkspace: typeof import('@/database/factories').createWorkspace
   let useAssistantStore: typeof import('@/stores/assistantStore').useAssistantStore
@@ -104,14 +105,20 @@ describe('Auto-backup service', () => {
 
   beforeAll(async () => {
     ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
     ;({ createTask, createWorkspace } = await import('@/database/factories'))
     ;({ useAssistantStore } = await import('@/stores/assistantStore'))
     fileSystem = await import('@/storage/fileSystem')
     autoBackup = await import('@/services/autoBackup')
   })
 
+  afterEach(() => {
+    driverMod.resetDriverForTests()
+  })
+
   beforeEach(async () => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     autoBackup.useAutoBackupStore.setState({
       enabledByWorkspace: {},
       lastBackupAtByWorkspace: {},

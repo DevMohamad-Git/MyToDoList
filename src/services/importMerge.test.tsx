@@ -27,6 +27,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configur
 
 describe('Section 4: Import merge mode & external export format', () => {
   let db: typeof import('@/database/db').db
+  let driverMod: typeof import('@/storage/driver')
   let createProject: typeof import('@/database/factories').createProject
   let createTask: typeof import('@/database/factories').createTask
   let createWorkspace: typeof import('@/database/factories').createWorkspace
@@ -39,6 +40,7 @@ describe('Section 4: Import merge mode & external export format', () => {
 
   beforeAll(async () => {
     ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
     ;({ createProject, createTask, createWorkspace } = await import('@/database/factories'))
     ;({ parseAndValidate, importBundle } = await import('@/services/importExport'))
     ;({ useWorkspaceStore } = await import('@/stores/workspace'))
@@ -49,10 +51,12 @@ describe('Section 4: Import merge mode & external export format', () => {
 
   afterEach(() => {
     cleanup()
+    driverMod.resetDriverForTests()
   })
 
   beforeEach(async () => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     useI18n.getState().setLanguage('fa')
     await Promise.all([
       db.workspaces.clear(),

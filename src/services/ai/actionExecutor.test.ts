@@ -1,14 +1,20 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@/database/db'
+import { resetDriverForTests, setStorageDriverForTests } from '@/storage/driver'
 import { executeProposal, rollbackGranular } from './actionExecutor'
 import type { AssistantProposal } from '@/types/assistant'
 
 describe('actionExecutor & granular rollback (Requirement #1)', () => {
   const workspaceId = 'test_ws_1'
 
+  afterEach(() => {
+    resetDriverForTests()
+  })
+
   beforeEach(async () => {
+    setStorageDriverForTests('browser')
     await db.tasks.clear()
     await db.projects.clear()
     await db.habits.clear()

@@ -27,6 +27,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configur
 
 describe('Section 3: Settings tabs, sound sync, scoring normalization & sample workspace', () => {
   let db: typeof import('@/database/db').db
+  let driverMod: typeof import('@/storage/driver')
   let createTask: typeof import('@/database/factories').createTask
   let createWorkspace: typeof import('@/database/factories').createWorkspace
   let useWorkspaceStore: typeof import('@/stores/workspace').useWorkspaceStore
@@ -38,6 +39,7 @@ describe('Section 3: Settings tabs, sound sync, scoring normalization & sample w
 
   beforeAll(async () => {
     ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
     ;({ createTask, createWorkspace } = await import('@/database/factories'))
     ;({ useWorkspaceStore } = await import('@/stores/workspace'))
     ;({ useFocusStore } = await import('@/stores/focusStore'))
@@ -49,10 +51,12 @@ describe('Section 3: Settings tabs, sound sync, scoring normalization & sample w
 
   afterEach(() => {
     cleanup()
+    driverMod.resetDriverForTests()
   })
 
   beforeEach(async () => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     useI18n.getState().setLanguage('fa')
     await Promise.all([
       db.workspaces.clear(),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const store: Record<string, string> = {}
 const mockStorage = {
@@ -21,17 +21,25 @@ Object.defineProperty(window, 'localStorage', { value: mockStorage, configurable
 Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true, writable: true })
 
 type AssistantStoreModule = typeof import('./assistantStore')
+type DriverModule = typeof import('@/storage/driver')
 let mod: AssistantStoreModule
+let driverMod: DriverModule
 
 beforeAll(async () => {
+  driverMod = await import('@/storage/driver')
   mod = await import('./assistantStore')
 })
 
 describe('useAssistantStore', () => {
   const workspaceId = 'test_ws_store'
 
+  afterEach(() => {
+    driverMod.resetDriverForTests()
+  })
+
   beforeEach(() => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     mod.useAssistantStore.setState({
       settings: {
         activeProviderId: 'openrouter',

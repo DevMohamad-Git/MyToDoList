@@ -64,7 +64,7 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
   beforeEach(async () => {
     mockStorage.clear()
     window.history.replaceState(null, '', '/')
-    driverMod.resetDriverUrlSyncForTests()
+    driverMod.resetDriverForTests()
     driverMod.setApiBaseUrl('')
     useI18n.getState().setLanguage('fa')
     await db.workspaces.clear()
@@ -73,7 +73,7 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
 
   afterEach(async () => {
     cleanup()
-    driverMod.resetDriverUrlSyncForTests()
+    driverMod.resetDriverForTests()
     driverMod.setApiBaseUrl('')
     window.history.replaceState(null, '', '/')
     if (serverInstance) {
@@ -97,23 +97,20 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
     return `http://127.0.0.1:${serverInstance.port}`
   }
 
-  it('defaults to browser mode and switches cleanly via ?storage=server and ?storage=browser', () => {
-    expect(driverMod.getStorageDriver()).toBe('browser')
-    expect(driverMod.isServerStorage()).toBe(false)
+  it('uses server mode exclusively by default and ignores ?storage=browser|server and localStorage', () => {
+    expect(driverMod.getStorageDriver()).toBe('server')
+    expect(driverMod.isServerStorage()).toBe(true)
+
+    window.history.replaceState(null, '', '/?storage=browser')
+    expect(driverMod.getStorageDriver()).toBe('server')
+    expect(driverMod.isServerStorage()).toBe(true)
+
+    mockStorage.setItem('flowos.storageDriver', 'browser')
+    expect(driverMod.getStorageDriver()).toBe('server')
 
     window.history.replaceState(null, '', '/?storage=server')
     expect(driverMod.getStorageDriver()).toBe('server')
-    expect(driverMod.isServerStorage()).toBe(true)
-    expect(mockStorage.getItem(driverMod.STORAGE_DRIVER_STORAGE_KEY)).toBe('server')
-
-    // Persists across clean URL navigation
-    window.history.replaceState(null, '', '/')
-    expect(driverMod.getStorageDriver()).toBe('server')
-
-    // Switches back via ?storage=browser
-    window.history.replaceState(null, '', '/?storage=browser')
-    expect(driverMod.getStorageDriver()).toBe('browser')
-    expect(mockStorage.getItem(driverMod.STORAGE_DRIVER_STORAGE_KEY)).toBe('browser')
+    expect(mockStorage.getItem('flowos.storageDriver')).toBe('browser')
   })
 
   it('uploads and downloads attachments and checks health via API client against temp server', async () => {
@@ -146,9 +143,8 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
     expect(downloadedText).toBe('محتوای پیوست آزمایشی')
   })
 
-  it('connects to SSE /api/events via EventSource when available and shows indicator in Settings', async () => {
+  it('connects to SSE /api/events via EventSource when available', async () => {
     const baseUrl = await bootTempServer()
-    driverMod.setStorageDriver('server')
 
     // Minimal EventSource adapter backed by fetch stream for jsdom verification
     class FetchEventSource {
@@ -255,11 +251,13 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
     }
   })
 
-  it('shows compact browser/server indicator in Settings Data & Maintenance tab', async () => {
+  it('hides storage driver indicator and browser mode switches in Settings Data & Maintenance tab', async () => {
     const { SettingsPage } = await import('@/pages/SettingsPage')
     const { createWorkspace } = await import('@/database/factories')
     const ws = createWorkspace({ id: 'ws_ind', name: 'Indicator WS' })
+    driverMod.setStorageDriverForTests('browser')
     await db.workspaces.put(ws)
+    driverMod.resetDriverForTests()
     useWorkspaceStore.setState({
       phase: 'ready',
       error: null,
@@ -269,18 +267,13 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
 
     render(<SettingsPage />)
     fireEvent.click(screen.getByRole('tab', { name: 'داده و نگهداری' }))
-    const indicator = screen.getByTestId('storage-driver-indicator')
-    expect(indicator).toHaveTextContent(/browser/i)
-
-    driverMod.setStorageDriver('server')
-    await waitFor(() => {
-      expect(screen.getByTestId('storage-driver-indicator')).toHaveTextContent(/server/i)
-    })
+    expect(screen.queryByTestId('storage-driver-indicator')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /بازگشت به حالت مرورگر/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /استفاده از سرور محلی/ })).not.toBeInTheDocument()
   })
 
   it('updates useReactiveQuery reactively in server mode on API mutations and SSE events', async () => {
     const baseUrl = await bootTempServer()
-    driverMod.setStorageDriver('server')
 
     const ws = await clientMod.apiPost<{ id: string }>('/api/workspaces', { name: 'SSE React WS' })
 
@@ -316,24 +309,24 @@ describe('Stage 3 Part 1: Storage driver, API client, useReactiveQuery, and serv
     })
   })
 
-  it('shows clear server unavailable error with Return to browser mode button and recovers safely', async () => {
+  it('shows clear server-down error with retry button (no browser switch) and recovers when server comes up', async () => {
     // Point to an unused local port where no server is listening
     driverMod.setApiBaseUrl('http://127.0.0.1:1')
-    window.history.replaceState(null, '', '/?storage=server')
     useWorkspaceStore.setState({ phase: 'loading', error: null, workspaces: [], activeId: null })
 
     render(<App />)
 
-    expect(await screen.findByText('سرور محلی در دسترس نیست')).toBeInTheDocument()
-    const backBtn = screen.getByRole('button', { name: /بازگشت به حالت مرورگر/ })
-    expect(backBtn).toBeInTheDocument()
+    expect(await screen.findByText('سرور بالا نیست')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /بازگشت به حالت مرورگر/ })).not.toBeInTheDocument()
+    const retryBtn = screen.getByRole('button', { name: /تلاش مجدد/ })
+    expect(retryBtn).toBeInTheDocument()
 
-    // Click Return to browser mode -> falls back to IndexedDB without throwing
-    fireEvent.click(backBtn)
+    // Start temp server and click retry -> recovers cleanly in server mode
+    await bootTempServer()
+    fireEvent.click(retryBtn)
 
     await waitFor(() => {
-      expect(driverMod.getStorageDriver()).toBe('browser')
-      expect(window.location.search).not.toContain('storage=server')
+      expect(driverMod.getStorageDriver()).toBe('server')
       expect(useWorkspaceStore.getState().phase).toBe('ready')
     })
   })

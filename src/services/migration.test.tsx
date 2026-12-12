@@ -93,7 +93,7 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
   beforeEach(async () => {
     mockStorage.clear()
     window.history.replaceState(null, '', '/')
-    driverMod.resetDriverUrlSyncForTests()
+    driverMod.resetDriverForTests()
     driverMod.setApiBaseUrl('')
     useI18n.getState().setLanguage('fa')
     useWorkspaceStore.setState({ phase: 'loading', error: null, workspaces: [], activeId: null })
@@ -102,7 +102,7 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
 
   afterEach(async () => {
     cleanup()
-    driverMod.resetDriverUrlSyncForTests()
+    driverMod.resetDriverForTests()
     driverMod.setApiBaseUrl('')
     window.history.replaceState(null, '', '/')
     if (serverInstance) {
@@ -300,7 +300,7 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     )
   }
 
-  it('shows migration wizard when server is empty and IndexedDB has data, migrates everything non-destructively, verifies counts, and allows returning to browser mode', async () => {
+  it('shows migration wizard when server is empty and IndexedDB has data, migrates everything non-destructively, verifies counts, and keeps server-only UI', async () => {
     const { dataDir } = await bootTempServer()
     await seedRichBrowserData()
 
@@ -343,7 +343,7 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     expect(await db.attachments.count()).toBe(2)
     expect(await db.activity.count()).toBe(1)
 
-    // Continue into app & verify Settings -> Data & Maintenance has "بازگشت به حالت مرورگر"
+    // Continue into app & verify Settings -> Data & Maintenance has NO browser switch buttons or indicator
     fireEvent.click(screen.getByRole('button', { name: /ادامه با سرور محلی/ }))
     await waitFor(() => {
       expect(useWorkspaceStore.getState().phase).toBe('ready')
@@ -353,12 +353,9 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     cleanup()
     render(<SettingsPage />)
     fireEvent.click(screen.getByRole('tab', { name: 'داده و نگهداری' }))
-    const backBtn = await screen.findByRole('button', { name: /بازگشت به حالت مرورگر/ })
-    fireEvent.click(backBtn)
-
-    await waitFor(() => {
-      expect(driverMod.getStorageDriver()).toBe('browser')
-    })
+    expect(screen.queryByRole('button', { name: /بازگشت به حالت مرورگر/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /استفاده از سرور محلی/ })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('storage-driver-indicator')).not.toBeInTheDocument()
   })
 
   it('is idempotent when re-run and creates zero duplicate records', async () => {
@@ -370,8 +367,6 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     expect(first.allMatched).toBe(true)
     expect(driverMod.getStorageDriver()).toBe('server')
 
-    // Re-run migration after resetting to browser mode
-    driverMod.setStorageDriver('browser')
     const second = await migrationMod.migrateBrowserToServer()
     expect(second.ok).toBe(true)
     expect(second.allMatched).toBe(true)
@@ -379,7 +374,7 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     expect(second.comparison.every((r) => r.matched)).toBe(true)
   })
 
-  it('stays in browser mode with a clear error when migration fails mid-way and recovers cleanly on retry without duplicates', async () => {
+  it('preserves IndexedDB with a clear error when migration fails mid-way and recovers cleanly on retry without duplicates', async () => {
     await bootTempServer()
     await seedRichBrowserData()
 
@@ -393,8 +388,8 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     expect(failed.ok).toBe(false)
     expect(failed.allMatched).toBe(false)
     expect(failed.error).toContain('Simulated disk write interruption')
-    // Must stay in browser mode and preserve IndexedDB
-    expect(driverMod.getStorageDriver()).toBe('browser')
+    // Must stay in server mode and preserve IndexedDB
+    expect(driverMod.getStorageDriver()).toBe('server')
     expect(await db.tasks.count()).toBe(3)
     expect(await db.attachments.count()).toBe(2)
 
@@ -406,18 +401,18 @@ describe('Stage 4: Non-destructive Browser -> Server Migration & Server-First St
     expect(driverMod.getStorageDriver()).toBe('server')
   })
 
-  it('switches automatically to server mode on clean browser startup when server already has data', async () => {
+  it('boots cleanly in server mode on clean browser startup when server already has data', async () => {
     await bootTempServer()
     await seedRichBrowserData()
     await migrationMod.migrateBrowserToServer()
 
-    // Simulate clean browser origin (no stored driver choice, empty IndexedDB)
+    // Simulate clean browser origin (empty IndexedDB)
     mockStorage.clear()
-    driverMod.resetDriverUrlSyncForTests()
+    driverMod.resetDriverForTests()
     await clearIndexedDb()
 
     const resolution = await migrationMod.detectStartupStorageState()
-    expect(resolution.action).toBe('switched_to_server')
+    expect(resolution.action).toBe('ready_server')
     expect(driverMod.getStorageDriver()).toBe('server')
   })
 })

@@ -138,7 +138,7 @@ export async function apiFetchRaw(path: string, options: ApiRequestOptions = {})
     const message =
       isAbort && !externalSignal?.aborted
         ? 'اتصال به سرور محلی FlowOS زمان‌بر شد و پاسخی دریافت نشد.'
-        : 'سرور محلی FlowOS در دسترس نیست. مطمئن شوید سرور روشن است یا به حالت مرورگر برگردید.'
+        : 'سرور محلی FlowOS در دسترس نیست. مطمئن شوید سرور روشن است و دوباره تلاش کنید.'
     if (!suppressConnectionError && !externalSignal?.aborted) {
       setServerConnectionError(message)
     }
@@ -167,7 +167,7 @@ async function parseErrorResponse(res: Response, suppressConnectionError: boolea
 
   const unavailable = isServerUnavailableStatus(res.status, text)
   const message = unavailable
-    ? 'سرور محلی FlowOS پاسخ نمی‌دهد. مطمئن شوید سرور روشن است یا به حالت مرورگر برگردید.'
+    ? 'سرور محلی FlowOS پاسخ نمی‌دهد. مطمئن شوید سرور روشن است و دوباره تلاش کنید.'
     : parsedMessage || `HTTP ${res.status} (${res.statusText || 'Error'})`
 
   if (unavailable && !suppressConnectionError) {

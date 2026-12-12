@@ -114,7 +114,7 @@ export function MigrationWizardModal({
         ) : (
           <>
             <Button variant="ghost" onClick={onClose} disabled={running}>
-              {isFa ? 'بعداً (ماندن در حالت مرورگر)' : 'Later (stay in browser mode)'}
+              {isFa ? 'بعداً' : 'Later'}
             </Button>
             <Button variant="primary" onClick={() => void handleStartMigration()} disabled={running}>
               {running ? (
@@ -177,8 +177,8 @@ export function MigrationWizardModal({
               <CheckCircle2 className="size-4 shrink-0" />
               <span>
                 {isFa
-                  ? 'انتقال با موفقیت انجام شد و تعداد تمام رکوردها برابر است. حالت پیش‌فرض روی سرور قرار گرفت.'
-                  : 'Migration succeeded and all record counts match. Storage mode is now set to Server.'}
+                  ? 'انتقال با موفقیت انجام شد و تعداد تمام رکوردها برابر است.'
+                  : 'Migration succeeded and all record counts match.'}
               </span>
             </div>
             {result.backupFilename && (
@@ -201,8 +201,8 @@ export function MigrationWizardModal({
               <AlertTriangle className="size-4 shrink-0" />
               <span>
                 {isFa
-                  ? 'انتقال کامل نشد — برنامه روی حالت مرورگر باقی ماند'
-                  : 'Migration did not complete — stayed in browser mode'}
+                  ? 'انتقال کامل نشد'
+                  : 'Migration did not complete'}
               </span>
             </div>
             <p className="text-muted-foreground leading-relaxed">{result.error}</p>

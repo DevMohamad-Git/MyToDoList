@@ -1395,14 +1395,10 @@ export const fa: Dictionary = {
   dashNewHabit: 'عادت جدید',
   dashStartFocusSession: 'شروع تمرکز',
 
-  // Storage driver & server fallback
-  setStorageDriverLabel: 'ذخیره‌سازی',
-  setStorageDriverBrowser: 'browser (مرورگر)',
-  setStorageDriverServer: 'server (سرور)',
-  serverUnavailableTitle: 'سرور محلی در دسترس نیست',
+  // Server connection fallback
+  serverUnavailableTitle: 'سرور بالا نیست',
   serverUnavailableDesc:
-    'برنامه روی حالت ذخیره‌سازی سرور قرار دارد، اما سرور محلی FlowOS پاسخ نمی‌دهد. می‌توانید سرور را روشن کرده و دوباره تلاش کنید یا به حالت مرورگر برگردید.',
+    'سرور محلی FlowOS پاسخ نمی‌دهد. مطمئن شوید سرور روشن است و دوباره تلاش کنید.',
   serverRetryBtn: 'تلاش مجدد',
-  serverReturnToBrowser: 'بازگشت به حالت مرورگر',
 }
 

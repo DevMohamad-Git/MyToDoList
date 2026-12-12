@@ -1397,15 +1397,11 @@ export const en = {
   dashNewHabit: 'New habit',
   dashStartFocusSession: 'Start focus',
 
-  // Storage driver & server fallback
-  setStorageDriverLabel: 'Storage',
-  setStorageDriverBrowser: 'browser (IndexedDB)',
-  setStorageDriverServer: 'server (SQLite)',
-  serverUnavailableTitle: 'Local server is unavailable',
+  // Server connection fallback
+  serverUnavailableTitle: 'Local server is not running',
   serverUnavailableDesc:
-    'FlowOS is configured to use local server storage, but the server is not responding. Start the local server and retry, or return to browser storage.',
+    'FlowOS local server is not responding. Make sure the local server is running and try again.',
   serverRetryBtn: 'Retry',
-  serverReturnToBrowser: 'Return to browser mode',
 } as const
 
 export type TranslationKey = keyof typeof en

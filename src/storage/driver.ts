@@ -2,8 +2,6 @@ import { create } from 'zustand'
 
 export type StorageDriver = 'browser' | 'server'
 
-export const STORAGE_DRIVER_STORAGE_KEY = 'flowos.storageDriver'
-
 export interface DataChangeEvent {
   entity: string
   action?: string
@@ -33,8 +31,7 @@ export const useStorageRuntimeStore = create<StorageRuntimeState>()((set) => ({
 }))
 
 let apiBaseUrl = ''
-let memoryDriverFallback: StorageDriver = 'browser'
-let lastSyncedSearch = ''
+let activeDriver: StorageDriver = 'server'
 
 export function setApiBaseUrl(url: string): void {
   const normalized = url.replace(/\/+$/, '')
@@ -51,76 +48,24 @@ export function getApiBaseUrl(): string {
   return apiBaseUrl
 }
 
-function safeReadStorage(key: string): string | null {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem(key)
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return null
-}
-
-function safeWriteStorage(key: string, value: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(key, value)
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-}
-
-function syncDriverFromUrlIfNeeded(): void {
-  if (typeof window === 'undefined') return
-  const search = window.location?.search ?? ''
-  if (search === lastSyncedSearch) return
-  lastSyncedSearch = search
-  if (!search) return
-
-  try {
-    const params = new URLSearchParams(search)
-    const param = params.get('storage')
-    if (param === 'server') {
-      memoryDriverFallback = 'server'
-      safeWriteStorage(STORAGE_DRIVER_STORAGE_KEY, 'server')
-    } else if (param === 'browser' || param === 'indexeddb') {
-      memoryDriverFallback = 'browser'
-      safeWriteStorage(STORAGE_DRIVER_STORAGE_KEY, 'browser')
-    }
-  } catch {
-    // Ignore malformed query string
-  }
-}
-
 /**
- * Determine the active storage driver.
- * Safety rule: default is ALWAYS `'browser'` (IndexedDB).
- * `'server'` is only activated via `?storage=server` (persisted in localStorage)
- * or explicit `setStorageDriver('server')`.
+ * Return the active storage driver.
+ * Local SQLite server is the only storage mode in the application.
  */
 export function getStorageDriver(): StorageDriver {
-  syncDriverFromUrlIfNeeded()
-  const stored = safeReadStorage(STORAGE_DRIVER_STORAGE_KEY)
-  if (stored === 'server') return 'server'
-  if (stored === 'browser') return 'browser'
-  return typeof localStorage !== 'undefined' ? 'browser' : memoryDriverFallback
-}
-
-export function hasExplicitStorageDriverChoice(): boolean {
-  syncDriverFromUrlIfNeeded()
-  const stored = safeReadStorage(STORAGE_DRIVER_STORAGE_KEY)
-  return stored === 'server' || stored === 'browser'
+  return activeDriver
 }
 
 export function isServerStorage(): boolean {
   return getStorageDriver() === 'server'
 }
 
-export function setStorageDriver(driver: StorageDriver): void {
-  memoryDriverFallback = driver
-  safeWriteStorage(STORAGE_DRIVER_STORAGE_KEY, driver)
+/**
+ * @internal Test-only hook for legacy unit suites that seed fake-indexeddb
+ * without running a local HTTP server. Never exposed in user-facing code.
+ */
+export function setStorageDriverForTests(driver: StorageDriver): void {
+  activeDriver = driver
   if (driver === 'browser') {
     closeServerEventStream()
     useStorageRuntimeStore.getState().setServerConnectionError(null)
@@ -128,27 +73,6 @@ export function setStorageDriver(driver: StorageDriver): void {
     ensureServerEventStream()
   }
   useStorageRuntimeStore.getState().bumpDriverVersion()
-}
-
-/**
- * Switch back to IndexedDB browser mode and clear any `?storage=server` query param
- * so reloading stays in browser mode without touching IndexedDB data.
- */
-export function switchToBrowserMode(): void {
-  if (typeof window !== 'undefined' && window.history?.replaceState) {
-    try {
-      const url = new URL(window.location.href)
-      if (url.searchParams.has('storage')) {
-        url.searchParams.delete('storage')
-        const nextUrl = `${url.pathname}${url.search}${url.hash}`
-        window.history.replaceState(null, '', nextUrl)
-        lastSyncedSearch = url.search
-      }
-    } catch {
-      // Ignore history API errors in constrained environments
-    }
-  }
-  setStorageDriver('browser')
 }
 
 export function useStorageDriver(): StorageDriver {
@@ -260,10 +184,10 @@ export function subscribeDataChanges(listener: ChangeListener): () => void {
   }
 }
 
-/** Test helper to reset internal URL cache when simulating navigation in tests. */
-export function resetDriverUrlSyncForTests(): void {
-  lastSyncedSearch = ''
-  memoryDriverFallback = 'browser'
+/** Test helper to reset storage driver state back to server-only default. */
+export function resetDriverForTests(): void {
+  activeDriver = 'server'
   closeServerEventStream()
   useStorageRuntimeStore.getState().setServerConnectionError(null)
+  useStorageRuntimeStore.getState().bumpDriverVersion()
 }

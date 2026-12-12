@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const store: Record<string, string> = {}
 const mockStorage = {
@@ -32,6 +32,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 })
 
 let db: typeof import('@/database/db').db
+let driverMod: typeof import('@/storage/driver')
 let createGoal: typeof import('@/database/factories').createGoal
 let createTask: typeof import('@/database/factories').createTask
 let createWorkspace: typeof import('@/database/factories').createWorkspace
@@ -49,6 +50,7 @@ let useI18n: typeof import('@/i18n').useI18n
 describe('FlowOS stabilization & data reliability', () => {
   beforeAll(async () => {
     ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
     ;({ createGoal, createTask, createWorkspace } = await import('@/database/factories'))
     ;({ defaultWorkspaceSettings } = await import('@/config/constants'))
     ;({ goalStats } = await import('@/services/progress'))
@@ -60,8 +62,13 @@ describe('FlowOS stabilization & data reliability', () => {
     ;({ useI18n } = await import('@/i18n'))
   })
 
+  afterEach(() => {
+    driverMod.resetDriverForTests()
+  })
+
   beforeEach(async () => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     await Promise.all([
       db.workspaces.clear(),
       db.projects.clear(),

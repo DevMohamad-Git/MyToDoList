@@ -28,6 +28,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configur
 
 describe('PlannerPage midnight rollover, Today button, red time line, and scheduling', () => {
   let db: typeof import('@/database/db').db
+  let driverMod: typeof import('@/storage/driver')
   let createTask: typeof import('@/database/factories').createTask
   let createWorkspace: typeof import('@/database/factories').createWorkspace
   let defaultWorkspaceSettings: typeof import('@/config/constants').defaultWorkspaceSettings
@@ -38,6 +39,7 @@ describe('PlannerPage midnight rollover, Today button, red time line, and schedu
 
   beforeAll(async () => {
     ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
     ;({ createTask, createWorkspace } = await import('@/database/factories'))
     ;({ defaultWorkspaceSettings } = await import('@/config/constants'))
     ;({ useWorkspaceStore } = await import('@/stores/workspace'))
@@ -49,10 +51,12 @@ describe('PlannerPage midnight rollover, Today button, red time line, and schedu
   afterEach(() => {
     cleanup()
     vi.useRealTimers()
+    driverMod.resetDriverForTests()
   })
 
   beforeEach(async () => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     useI18n.getState().setLanguage('fa')
     await Promise.all([db.workspaces.clear(), db.tasks.clear(), db.activity.clear(), db.meta.clear()])
     const baseSettings = defaultWorkspaceSettings()

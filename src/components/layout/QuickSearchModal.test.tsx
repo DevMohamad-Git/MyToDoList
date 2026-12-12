@@ -28,6 +28,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configur
 
 describe('Sidebar & Quick Search (Ctrl+K)', () => {
   let db: typeof import('@/database/db').db
+  let driverMod: typeof import('@/storage/driver')
   let createTask: typeof import('@/database/factories').createTask
   let createWorkspace: typeof import('@/database/factories').createWorkspace
   let useWorkspaceStore: typeof import('@/stores/workspace').useWorkspaceStore
@@ -36,6 +37,7 @@ describe('Sidebar & Quick Search (Ctrl+K)', () => {
 
   beforeAll(async () => {
     ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
     ;({ createTask, createWorkspace } = await import('@/database/factories'))
     ;({ useWorkspaceStore } = await import('@/stores/workspace'))
     ;({ useI18n } = await import('@/i18n'))
@@ -44,10 +46,12 @@ describe('Sidebar & Quick Search (Ctrl+K)', () => {
 
   afterEach(() => {
     cleanup()
+    driverMod.resetDriverForTests()
   })
 
   beforeEach(async () => {
     mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
     useI18n.getState().setLanguage('fa')
     await Promise.all([db.workspaces.clear(), db.tasks.clear(), db.meta.clear()])
     const ws = createWorkspace({ id: 'ws_nav', name: 'Nav WS' })

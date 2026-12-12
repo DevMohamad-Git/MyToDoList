@@ -124,7 +124,7 @@ describe.each(['browser', 'server'] as const)(
     beforeEach(async () => {
       mockStorage.clear()
       window.history.replaceState(null, '', '/')
-      driverMod.resetDriverUrlSyncForTests()
+      driverMod.resetDriverForTests()
       driverMod.setApiBaseUrl('')
 
       await Promise.all([
@@ -157,14 +157,14 @@ describe.each(['browser', 'server'] as const)(
         expect(serverInstance.dataDir).toBe(dataDir)
         expect(serverInstance.dataDir.toLowerCase()).not.toContain('d:\\flowos-data')
         driverMod.setApiBaseUrl(`http://127.0.0.1:${serverInstance.port}`)
-        driverMod.setStorageDriver('server')
+        driverMod.setStorageDriverForTests('server')
       } else {
-        driverMod.setStorageDriver('browser')
+        driverMod.setStorageDriverForTests('browser')
       }
     })
 
     afterEach(async () => {
-      driverMod.resetDriverUrlSyncForTests()
+      driverMod.resetDriverForTests()
       driverMod.setApiBaseUrl('')
       if (serverInstance) {
         await serverInstance.close()

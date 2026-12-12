@@ -11,7 +11,6 @@ import {
   Database,
   Download,
   Flame,
-  FolderOpen,
   HardDrive,
   History,
   Hourglass,
@@ -57,7 +56,7 @@ import {
   DEFAULT_SCORING_WEIGHTS,
 } from '@/config/constants'
 import { LANGUAGES, t, useI18n, useT, type TranslationKey } from '@/i18n'
-import { estimateStorage, SCHEMA_VERSION } from '@/database/db'
+import { SCHEMA_VERSION } from '@/database/db'
 import { seedDemoWorkspace } from '@/database/seed'
 import {
   exportFilename,
@@ -82,11 +81,7 @@ import {
   type LocalSnapshotMeta,
 } from '@/services/dbMaintenance'
 import { activityRepo } from '@/storage/activityRepo'
-import { downloadBlob, fsCapabilities, linkFolder, pickTextFile, unlinkFolder } from '@/storage/fileSystem'
-import { setStorageDriver, switchToBrowserMode, useStorageDriver } from '@/storage/driver'
-import { fetchServerMigrationStatus, type ServerMigrationStatus } from '@/services/migration'
-import { MigrationWizardModal } from '@/components/migration/MigrationWizardModal'
-import { runAutoBackup, useAutoBackupStore } from '@/services/autoBackup'
+import { downloadBlob, pickTextFile } from '@/storage/fileSystem'
 import { workspaceRepo, type DeepPartial } from '@/storage/workspaceRepo'
 import { achievementRepo } from '@/storage/reviewRepo'
 import { AssistantSettingsCard } from '@/components/assistant/AssistantSettingsCard'
@@ -248,9 +243,6 @@ export function SettingsPage() {
   }, [workspace.id, workspace.name, workspace.description])
 
   const appearance = useAppearance()
-  const storageDriver = useStorageDriver()
-  const [serverProbe, setServerProbe] = useState<ServerMigrationStatus | null>(null)
-  const [migrationModalOpen, setMigrationModalOpen] = useState(false)
   const [exportOptions, setExportOptions] = useState<Required<ExportOptions>>({
     includeAttachments: false,
     includeActivity: true,
@@ -264,7 +256,6 @@ export function SettingsPage() {
   const [clearAllSnapshotsOpen, setClearAllSnapshotsOpen] = useState(false)
   const [snapshotToRestore, setSnapshotToRestore] = useState<LocalSnapshotMeta | null>(null)
   const [snapshotToDelete, setSnapshotToDelete] = useState<LocalSnapshotMeta | null>(null)
-  const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
   const [lastExportName, setLastExportName] = useState<string | null>(null)
   const [pendingImport, setPendingImport] = useState<{
     bundle: ExportBundle
@@ -303,40 +294,9 @@ export function SettingsPage() {
   }, [workspace.id])
 
   useEffect(() => {
-    if (storageDriver === 'browser') {
-      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
-    } else {
-      setStorage(null)
-    }
     void runDiagnostics()
     void refreshSnapshots()
-  }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots, storageDriver])
-
-  useEffect(() => {
-    if (activeTab !== 'data') return
-    let cancelled = false
-    void fetchServerMigrationStatus(1500).then((status) => {
-      if (!cancelled) setServerProbe(status)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [activeTab, storageDriver])
-
-  const capabilities = fsCapabilities()
-  const autoBackupEnabled = useAutoBackupStore((s) => s.isEnabled(workspace.id))
-  const setAutoBackupEnabled = useAutoBackupStore((s) => s.setEnabled)
-  const refreshFolderState = useAutoBackupStore((s) => s.refreshFolderState)
-  const renewPermission = useAutoBackupStore((s) => s.renewPermission)
-  const linkedFolderName = useAutoBackupStore((s) => s.folderName)
-  const folderPermission = useAutoBackupStore((s) => s.permissionStatus)
-  const isBackingUp = useAutoBackupStore((s) => s.isBackingUp)
-  const lastBackupAt = useAutoBackupStore((s) => s.lastBackupAtByWorkspace[workspace.id])
-  const autoBackupError = useAutoBackupStore((s) => s.lastError)
-
-  useEffect(() => {
-    void refreshFolderState(workspace.id)
-  }, [workspace.id, refreshFolderState])
+  }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots])
 
   async function saveIdentity() {
     if (!name.trim()) {
@@ -363,7 +323,6 @@ export function SettingsPage() {
         archiveCompletedDays: null,
       })
       await runDiagnostics()
-      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       await refresh()
       toast.success(
         t('setOptimizationSuccess', {
@@ -384,7 +343,6 @@ export function SettingsPage() {
     try {
       const meta = await createLocalSnapshot(workspace.id)
       await refreshSnapshots()
-      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       toast.success(t('setSnapshotSaved', { size: formatBytes(meta.sizeBytes) }))
     } catch (error) {
       toast.error((error as Error).message || 'Snapshot failed')
@@ -401,7 +359,6 @@ export function SettingsPage() {
         await refresh()
         await runDiagnostics()
         await refreshSnapshots()
-        if (storageDriver === 'browser') void estimateStorage().then(setStorage)
         setSnapshotToRestore(null)
         setSnapshotsModalOpen(false)
         toast.success(t('setSnapshotRestored'))
@@ -420,7 +377,6 @@ export function SettingsPage() {
     try {
       await deleteSnapshot(workspace.id, meta.id)
       await refreshSnapshots()
-      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       setSnapshotToDelete(null)
       toast.success(t('setSnapshotDeleted'))
     } catch (error) {
@@ -435,7 +391,6 @@ export function SettingsPage() {
     try {
       const count = await clearAllSnapshots(workspace.id)
       await refreshSnapshots()
-      if (storageDriver === 'browser') void estimateStorage().then(setStorage)
       setClearAllSnapshotsOpen(false)
       setSnapshotsModalOpen(false)
       toast.success(t('setAllSnapshotsCleared', { count }))
@@ -1224,50 +1179,23 @@ export function SettingsPage() {
                 title={t('setData')}
                 description={t('setDataDesc')}
                 icon={<Database className="size-4" />}
-                actions={
-                  <span
-                    data-testid="storage-driver-indicator"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-                  >
-                    <span
-                      className={cn(
-                        'size-1.5 rounded-full',
-                        storageDriver === 'server' ? 'bg-emerald-500' : 'bg-sky-500',
-                      )}
-                    />
-                    <span>
-                      {t('setStorageDriverLabel')}:{' '}
-                      {storageDriver === 'server'
-                        ? t('setStorageDriverServer')
-                        : t('setStorageDriverBrowser')}
-                    </span>
-                  </span>
-                }
               />
               <CardBody className="flex flex-col gap-4">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <StatTile
                     label={t('setStorageUsed')}
                     value={
-                      storage
-                        ? formatBytes(storage.usage)
-                        : diagnostics?.storageEstimate
-                          ? formatBytes(diagnostics.storageEstimate.usage)
-                          : '—'
+                      diagnostics?.storageEstimate
+                        ? formatBytes(diagnostics.storageEstimate.usage)
+                        : '—'
                     }
-                    hint={
-                      storageDriver === 'server'
-                        ? t('setStorageDriverServer')
-                        : storage
-                          ? t('setOfQuota', { q: formatBytes(storage.quota) })
-                          : t('setEstUnavailable')
-                    }
+                    hint="SQLite"
                     icon={<HardDrive className="size-4" />}
                   />
                   <StatTile
                     label={t('setSchemaVersion')}
                     value={`v${SCHEMA_VERSION}`}
-                    hint={storageDriver === 'server' ? 'SQLite' : t('setLocalDb')}
+                    hint="SQLite"
                     icon={<Database className="size-4" />}
                   />
                   <StatTile
@@ -1276,89 +1204,6 @@ export function SettingsPage() {
                     hint={lastExportName ?? t('setNoExportYet')}
                     icon={<Download className="size-4" />}
                   />
-                </div>
-
-                {/* Storage Mode & Browser <-> Server Switching */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                  <div className="flex items-center gap-3">
-                    <HardDrive className="size-4 text-accent shrink-0" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">
-                        {storageDriver === 'server'
-                          ? language === 'fa'
-                            ? 'حالت ذخیره‌سازی: سرور محلی (SQLite)'
-                            : 'Storage mode: Local Server (SQLite)'
-                          : language === 'fa'
-                            ? 'حالت ذخیره‌سازی: مرورگر (IndexedDB)'
-                            : 'Storage mode: Browser (IndexedDB)'}
-                      </p>
-                      <p className="text-2xs text-muted-foreground">
-                        {storageDriver === 'server'
-                          ? language === 'fa'
-                            ? `داده‌ها روی دیسک (${serverProbe?.dataDir ?? 'D:\\FlowOS-Data'}) ذخیره می‌شوند. داده‌های مرورگر دست‌نخورده باقی مانده‌اند.`
-                            : `Data is stored on disk (${serverProbe?.dataDir ?? 'D:\\FlowOS-Data'}). Browser IndexedDB data remains untouched.`
-                          : serverProbe?.ok
-                            ? serverProbe.isEmpty
-                              ? language === 'fa'
-                                ? 'سرور محلی در دسترس است و دیتابیس آن خالی است؛ می‌توانید داده‌ها را به سرور منتقل کنید.'
-                                : 'Local server is available and empty. You can migrate your browser data to the server.'
-                              : language === 'fa'
-                                ? 'سرور محلی در دسترس است و از قبل داده دارد.'
-                                : 'Local server is available and already contains data.'
-                            : language === 'fa'
-                              ? 'داده‌ها در IndexedDB مرورگر نگهداری می‌شوند.'
-                              : 'Data is stored locally in browser IndexedDB.'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {storageDriver === 'server' ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={async () => {
-                          switchToBrowserMode()
-                          await useWorkspaceStore.getState().bootstrap()
-                          toast.info(
-                            language === 'fa'
-                              ? 'به حالت مرورگر (IndexedDB) برگشتید. داده‌های سرور دست‌نخورده باقی ماندند.'
-                              : 'Switched back to browser (IndexedDB) mode. Server data remains intact.',
-                          )
-                        }}
-                      >
-                        <HardDrive className="size-3.5" />
-                        {t('serverReturnToBrowser')}
-                      </Button>
-                    ) : serverProbe?.ok ? (
-                      serverProbe.isEmpty ? (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => setMigrationModalOpen(true)}
-                        >
-                          <HardDrive className="size-3.5" />
-                          {language === 'fa' ? 'انتقال به سرور (D)' : 'Migrate to server (D)'}
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={async () => {
-                            setStorageDriver('server')
-                            await useWorkspaceStore.getState().bootstrap()
-                            toast.success(
-                              language === 'fa'
-                                ? 'حالت ذخیره‌سازی به سرور محلی تغییر کرد.'
-                                : 'Switched to local server storage.',
-                            )
-                          }}
-                        >
-                          <Database className="size-3.5" />
-                          {language === 'fa' ? 'استفاده از سرور محلی' : 'Use local server'}
-                        </Button>
-                      )
-                    ) : null}
-                  </div>
                 </div>
 
                 {/* Local Snapshot / Restore Point */}
@@ -1412,115 +1257,7 @@ export function SettingsPage() {
                     <Upload className="size-4" />
                     {t('setImportFile')}
                   </Button>
-                  {storageDriver === 'browser' &&
-                    (capabilities.directoryPicker ? (
-                      <Button
-                        variant="secondary"
-                        onClick={async () => {
-                          const result = await linkFolder(workspace.id)
-                          if (result.ok) {
-                            await refreshFolderState(workspace.id)
-                            toast.success(t('toastLinkedFolder', { name: result.value.name }))
-                          } else {
-                            toast.error(result.error)
-                          }
-                        }}
-                      >
-                        <FolderOpen className="size-4" />
-                        {linkedFolderName ? t('setChangeFolder') : t('setLinkFolder')}
-                      </Button>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">{t('setNoFolderLink')}</p>
-                    ))}
                 </div>
-
-                {storageDriver === 'browser' && capabilities.directoryPicker && (
-                  <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                    <Toggle
-                      checked={autoBackupEnabled}
-                      disabled={!linkedFolderName}
-                      onChange={(v) => setAutoBackupEnabled(workspace.id, v)}
-                      label={t('setAutoBackupTitle')}
-                      description={t('setAutoBackupDesc')}
-                      icon={<HardDrive className="size-4 text-accent" />}
-                    />
-                    <p className="text-2xs text-muted-foreground">{t('setAutoBackupCloudTip')}</p>
-
-                    {linkedFolderName && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-foreground">
-                            {t('setLinkedFolderLabel', { name: linkedFolderName })}
-                          </span>
-                          {folderPermission === 'granted' ? (
-                            <span className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-500">
-                              {t('setAccessGranted')}
-                            </span>
-                          ) : folderPermission === 'prompt' || folderPermission === 'denied' ? (
-                            <span className="rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-500">
-                              {t('setAccessSuspended')}
-                            </span>
-                          ) : null}
-                          <span className="text-2xs text-muted-foreground">
-                            {lastBackupAt
-                              ? t('setLastAutoBackup', { time: new Date(lastBackupAt).toLocaleString() })
-                              : t('setNoAutoBackupYet')}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {(folderPermission === 'prompt' || folderPermission === 'denied') && (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={async () => {
-                                const ok = await renewPermission(workspace.id)
-                                if (ok) toast.success(t('toastAccessRenewed'))
-                                else toast.error(useAutoBackupStore.getState().lastError ?? t('setAccessSuspended'))
-                              }}
-                            >
-                              <RotateCcw className="size-3.5" />
-                              {t('setRenewAccess')}
-                            </Button>
-                          )}
-                          {folderPermission === 'granted' && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isBackingUp}
-                              onClick={async () => {
-                                const res = await runAutoBackup(workspace.id, { force: true })
-                                if (res.status === 'written') toast.success(t('toastBackupWritten'))
-                                else if (res.status === 'unchanged') toast.info(t('toastBackupUnchanged'))
-                                else if (res.status === 'error') toast.error(res.error)
-                              }}
-                            >
-                              <Save className="size-3.5" />
-                              {t('setBackupNow')}
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={async () => {
-                              setAutoBackupEnabled(workspace.id, false)
-                              await unlinkFolder(workspace.id)
-                              await refreshFolderState(workspace.id)
-                              toast.info(t('toastFolderUnlinked'))
-                            }}
-                          >
-                            <Trash2 className="size-3.5" />
-                            {t('setUnlinkFolder')}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    {autoBackupError && (
-                      <p className="text-2xs text-rose-500">{autoBackupError}</p>
-                    )}
-                  </div>
-                )}
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
@@ -1672,11 +1409,9 @@ export function SettingsPage() {
                   <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
                     <span className="font-medium text-foreground">{t('setStorageBreakdown')}</span>
                     <span>
-                      {storage
-                        ? formatBytes(storage.usage)
-                        : diagnostics?.storageEstimate
-                          ? formatBytes(diagnostics.storageEstimate.usage)
-                          : '—'}
+                      {diagnostics?.storageEstimate
+                        ? formatBytes(diagnostics.storageEstimate.usage)
+                        : '—'}
                     </span>
                   </div>
                   <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/60 flex gap-0.5">
@@ -2088,16 +1823,6 @@ export function SettingsPage() {
         }}
         title={t('setResetAchTitle')}
         message={t('setResetAchMsg')}
-      />
-      <MigrationWizardModal
-        open={migrationModalOpen}
-        dataDir={serverProbe?.dataDir}
-        onClose={() => setMigrationModalOpen(false)}
-        onCompleted={async () => {
-          await useWorkspaceStore.getState().bootstrap()
-          const nextStatus = await fetchServerMigrationStatus(1500)
-          setServerProbe(nextStatus)
-        }}
       />
     </>
   )
