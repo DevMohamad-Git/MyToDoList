@@ -302,5 +302,15 @@ describe('FlowOS Stage 7: launcher, drive D: safety, single-instance lock, and c
     expect(launcherPs1).toContain('server.log')
     expect(launcherPs1).toContain('server.pid')
     expect(launcherPs1).toContain('Test-IsFlowOSServerProcess')
+
+    // Browser launch safety: -WindowStyle Normal, standalone title matching (no false tab match), fallback + error logging
+    expect(launcherPs1).toMatch(/Start-Process\s+-FilePath\s+\$browser\.Path\s+-ArgumentList\s+@\("--app=\$Url"\)\s+-WindowStyle\s+Normal/)
+    expect(launcherPs1).toMatch(/Start-Process\s+-FilePath\s+\$Url\s+-WindowStyle\s+Normal/)
+    expect(launcherPs1).toContain('IsWindowVisible')
+    expect(launcherPs1).toContain(' - Google Chrome')
+    expect(launcherPs1).toContain(' - Microsoft Edge')
+    expect(launcherPs1).toContain('-AllowFocusExisting')
+    expect(launcherPs1).toContain(".Trim('\"')")
+    expect(launcherPs1).toContain('Failed to launch')
   })
 })

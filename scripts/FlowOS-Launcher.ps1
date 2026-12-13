@@ -434,7 +434,7 @@ function Find-Browser {
   )) {
     if (Test-Path $regPath) {
       $val = (Get-ItemProperty $regPath -ErrorAction SilentlyContinue).'(default)'
-      if ($val) { $chromeCandidates += $val }
+      if ($val) { $chromeCandidates += $val.Trim().Trim('"') }
     }
   }
   foreach ($candidate in $chromeCandidates) {
@@ -454,7 +454,7 @@ function Find-Browser {
   )) {
     if (Test-Path $regPath) {
       $val = (Get-ItemProperty $regPath -ErrorAction SilentlyContinue).'(default)'
-      if ($val) { $edgeCandidates += $val }
+      if ($val) { $edgeCandidates += $val.Trim().Trim('"') }
     }
   }
   foreach ($candidate in $edgeCandidates) {
@@ -468,44 +468,125 @@ function Find-Browser {
 
 function Focus-ExistingFlowOSWindow {
   try {
-    $flowProc = Get-Process -Name 'chrome', 'msedge' -ErrorAction SilentlyContinue |
-      Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -match 'FlowOS' } |
-      Select-Object -First 1
-    if ($null -eq $flowProc) { return $false }
-
-    if (-not ('FlowOSWin32Focus' -as [type])) {
+    if (-not ('FlowOSWin32WindowHelper' -as [type])) {
       Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
-public static class FlowOSWin32Focus {
+using System.Text;
+
+public static class FlowOSWin32WindowHelper {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+
+  public static IntPtr FindStandaloneFlowOSWindow(out string matchedTitle) {
+    IntPtr found = IntPtr.Zero;
+    string foundTitle = null;
+
+    EnumWindows((hWnd, lParam) => {
+      if (!IsWindowVisible(hWnd)) return true;
+      int len = GetWindowTextLength(hWnd);
+      if (len <= 0) return true;
+
+      var sb = new StringBuilder(len + 1);
+      GetWindowText(hWnd, sb, sb.Capacity);
+      string title = sb.ToString().Trim();
+      if (string.IsNullOrEmpty(title)) return true;
+
+      // Never match normal browser tabs (e.g. "... FlowOS ... - Google Chrome").
+      if (title.EndsWith(" - Google Chrome", StringComparison.OrdinalIgnoreCase) ||
+          title.EndsWith(" - Microsoft Edge", StringComparison.OrdinalIgnoreCase)) {
+        return true;
+      }
+
+      // Match only genuine FlowOS standalone app window titles ("FlowOS" or "... | FlowOS").
+      bool isFlowTitle = string.Equals(title, "FlowOS", StringComparison.Ordinal) ||
+                         title.EndsWith(" | FlowOS", StringComparison.Ordinal);
+      if (!isFlowTitle) return true;
+
+      uint pid = 0;
+      GetWindowThreadProcessId(hWnd, out pid);
+      if (pid == 0) return true;
+
+      try {
+        string procName = Process.GetProcessById((int)pid).ProcessName;
+        if (!string.Equals(procName, "chrome", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(procName, "msedge", StringComparison.OrdinalIgnoreCase)) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
+
+      found = hWnd;
+      foundTitle = title;
+      return false;
+    }, IntPtr.Zero);
+
+    matchedTitle = foundTitle;
+    return found;
+  }
 }
 '@ -ErrorAction Stop
     }
 
-    $hwnd = $flowProc.MainWindowHandle
-    if ([FlowOSWin32Focus]::IsIconic($hwnd)) {
-      [FlowOSWin32Focus]::ShowWindow($hwnd, 9) | Out-Null
+    $matchedTitle = $null
+    $hwnd = [FlowOSWin32WindowHelper]::FindStandaloneFlowOSWindow([ref]$matchedTitle)
+    if ($hwnd -eq [IntPtr]::Zero) {
+      return $false
     }
-    [FlowOSWin32Focus]::SetForegroundWindow($hwnd) | Out-Null
+
+    if ([FlowOSWin32WindowHelper]::IsIconic($hwnd)) {
+      [FlowOSWin32WindowHelper]::ShowWindow($hwnd, 9) | Out-Null
+    } else {
+      [FlowOSWin32WindowHelper]::ShowWindow($hwnd, 5) | Out-Null
+    }
+    [FlowOSWin32WindowHelper]::SetForegroundWindow($hwnd) | Out-Null
+    Write-FlowOSLog -Level 'INFO' -Message "Focused existing FlowOS standalone window ('$matchedTitle', hwnd=$hwnd)."
     return $true
   } catch {
+    Write-FlowOSLog -Level 'WARN' -Message "Could not inspect/focus existing FlowOS window: $($_.Exception.Message)"
     return $false
   }
 }
 
 function Open-OrFocusFlowOSBrowser {
-  param([string]$Url)
-  if (Focus-ExistingFlowOSWindow) {
+  param(
+    [string]$Url,
+    [switch]$AllowFocusExisting
+  )
+  if ($AllowFocusExisting -and (Focus-ExistingFlowOSWindow)) {
     return
   }
+
   $browser = Find-Browser
   if ($null -ne $browser) {
-    Start-Process -FilePath $browser.Path -ArgumentList "--app=$Url"
+    Write-FlowOSLog -Level 'INFO' -Message "Launching $($browser.Name) standalone window: $($browser.Path) --app=$Url"
+    try {
+      Start-Process -FilePath $browser.Path -ArgumentList @("--app=$Url") -WindowStyle Normal -ErrorAction Stop | Out-Null
+      return
+    } catch {
+      Write-FlowOSLog -Level 'WARN' -Message "Failed to launch $($browser.Name) standalone window ($($_.Exception.Message)); falling back to default browser."
+    }
   } else {
-    Start-Process $Url
+    Write-FlowOSLog -Level 'INFO' -Message "Chrome/Edge not found; falling back to default browser for $Url."
+  }
+
+  try {
+    Start-Process -FilePath $Url -WindowStyle Normal -ErrorAction Stop | Out-Null
+  } catch {
+    $errMsg = "خطا در باز کردن پنجره مرورگر برای $Url`n`nFailed to open browser window for $Url`: $($_.Exception.Message)"
+    Show-FlowOSError -Title 'FlowOS - خطا در باز کردن مرورگر' -Message $errMsg
+    exit 1
   }
 }
 
@@ -592,8 +673,8 @@ try {
   if (Test-PortListening $Port) {
     $existingHealth = Get-FlowOSHealth
     if ($null -ne $existingHealth) {
-      Write-FlowOSLog -Level 'INFO' -Message "FlowOS server already running on $AppUrl (PID $($existingHealth.pid)); focusing browser."
-      Open-OrFocusFlowOSBrowser -Url $AppUrl
+      Write-FlowOSLog -Level 'INFO' -Message "FlowOS server already running on $AppUrl (PID $($existingHealth.pid)); opening or focusing standalone window."
+      Open-OrFocusFlowOSBrowser -Url $AppUrl -AllowFocusExisting
       exit 0
     }
 
