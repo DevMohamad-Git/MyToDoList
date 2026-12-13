@@ -4,7 +4,7 @@ import { App } from '@/App'
 import { initI18n } from '@/i18n'
 import { initAppearance } from '@/stores/appearance'
 import { initPageVisibility } from '@/utils/visibility'
-import { registerServiceWorkerUpdates } from '@/utils/pwa'
+import { cleanupLegacyPwa } from '@/utils/pwa'
 import 'vazirmatn/Vazirmatn-font-face.css'
 import '@/index.css'
 
@@ -19,7 +19,7 @@ import '@/index.css'
 initAppearance()
 initI18n()
 initPageVisibility()
-registerServiceWorkerUpdates()
+void cleanupLegacyPwa()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Root element #root is missing from index.html')

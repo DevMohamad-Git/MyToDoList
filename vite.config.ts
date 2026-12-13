@@ -1,7 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
 
 const apiProxy = {
@@ -58,55 +57,6 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: null,
-      includeAssets: ['favicon.svg'],
-      manifest: {
-        name: 'FlowOS',
-        short_name: 'FlowOS',
-        description: 'Local-first personal productivity operating system.',
-        theme_color: '#0b0d10',
-        background_color: '#0b0d10',
-        display: 'standalone',
-        start_url: '/',
-        icons: [
-          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,svg,png,woff2}'],
-        navigateFallback: null,
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-        runtimeCaching: [
-          {
-            // Never cache local server API or proxy traffic.
-            urlPattern: /^https?:\/\/[^/]+\/api(-proxy)?\//,
-            handler: 'NetworkOnly',
-          },
-          {
-            // Never cache AI provider traffic — it must be live or fail loudly.
-            urlPattern: /\/v1\/(chat\/)?completions/,
-            handler: 'NetworkOnly',
-          },
-          {
-            // Never serve index.html from Service Worker cache on navigation;
-            // always hit the local server even if cold startup takes > 2s.
-            urlPattern: ({ request, url }) =>
-              request.mode === 'navigate' &&
-              !url.pathname.startsWith('/api/') &&
-              !url.pathname.startsWith('/api-proxy/'),
-            handler: 'NetworkOnly',
-          },
-        ],
-      },
-      devOptions: { enabled: false },
-    }),
   ],
   resolve: {
     alias: {
