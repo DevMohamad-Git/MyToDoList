@@ -1448,5 +1448,39 @@ export const fa: Dictionary = {
   serverUnavailableDesc:
     'سرور محلی FlowOS پاسخ نمی‌دهد. مطمئن شوید سرور روشن است و دوباره تلاش کنید.',
   serverRetryBtn: 'تلاش مجدد',
+
+  // AI Assistant & Server Secrets Vault (Stage 6)
+  aiVaultPrivacyNoticeTitle: 'خزانه امن کلیدهای API روی سرور (secrets.json):',
+  aiVaultPrivacyNoticeDesc:
+    'کلیدهای API شما در فایل secrets.json داخل پوشه داده محلی نگهداری می‌شوند، هرگز در خروجی‌ها و بکاپ‌ها قرار نمی‌گیرند و سرور هرگز کلید خام را به مرورگر برنمی‌گرداند.',
+  aiKeyStoredOnServer: 'ذخیره شده روی سرور ••••{last4}',
+  aiKeyStoredOnServerNoLast4: 'ذخیره شده روی سرور',
+  aiKeyNotConfigured: 'تنظیم نشده',
+  aiKeyServerStatusLabel: 'وضعیت کلید روی سرور:',
+  aiKeyEnterPlaceholder: 'کلید API خود را اینجا وارد کنید…',
+  aiKeyReplacePlaceholder: 'برای جایگزینی، کلید جدید را وارد کنید…',
+  aiSaveKeyBtn: 'ذخیره روی سرور',
+  aiDeleteKeyBtn: 'حذف کلید',
+  aiKeySavedSuccess: 'کلید API با امنیت روی سرور (secrets.json) ذخیره شد.',
+  aiKeySaveError: 'خطا در ذخیره کلید API روی سرور.',
+  aiKeyDeletedSuccess: 'کلید API از سرور حذف شد.',
+  aiKeyDeleteConfirmTitle: 'حذف کلید API از سرور',
+  aiKeyDeleteConfirmMsg: 'آیا مطمئن هستید که می‌خواهید کلید ذخیره‌شده برای {provider} را از secrets.json حذف کنید؟',
+  aiKeyNeedInputOrServer: 'لطفاً ابتدا کلید API را وارد کرده یا روی سرور ذخیره کنید.',
+  aiLegacyKeysTitle: 'کلیدهای API قدیمی در حافظه مرورگر (localStorage) پیدا شد',
+  aiLegacyKeysSyncedDesc:
+    '{count} کلید از حافظه مرورگر در خزانه سرور (secrets.json) ذخیره شده است، اما نسخه قدیمی در حافظه مرورگر تا تأیید صریح شما نگه داشته می‌شود.',
+  aiLegacyKeysUnsyncedDesc:
+    '{count} کلید قدیمی هنوز در localStorage مرورگر وجود دارد. آن‌ها را به‌صورت ایمن به سرور (secrets.json) منتقل کنید.',
+  aiMigrateLegacyKeysBtn: 'انتقال کلیدها به سرور',
+  aiLegacyKeysMigratedSuccess: 'کلیدهای قدیمی با موفقیت در secrets.json سرور ذخیره شدند. حافظه مرورگر دست‌نخورده باقی ماند.',
+  aiClearBrowserKeysBtn: 'پاک کردن کلیدهای قدیمی از حافظه مرورگر',
+  aiClearBrowserKeysTitle: 'پاک کردن کلیدهای قدیمی از حافظه مرورگر',
+  aiClearBrowserKeysMsg:
+    'کلیدهای شما روی سرور محلی (secrets.json) ذخیره شده‌اند. پاک کردن نسخه قدیمی از localStorage فقط کپی موجود در حافظه مرورگر را حذف می‌کند و تأثیری روی سرور ندارد. ادامه می‌دهید؟',
+  aiClearBrowserKeysConfirm: 'پاک کردن از مرورگر',
+  aiBrowserKeysCleared: 'کلیدهای قدیمی از حافظه مرورگر پاک شدند.',
+  aiSearchKeyPlaceholder: 'کلید جستجوی وب را وارد کنید…',
+  aiNoKeyBadge: 'بدون کلید',
 }
 

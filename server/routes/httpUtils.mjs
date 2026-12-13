@@ -1,5 +1,21 @@
 const MAX_JSON_BYTES = 4 * 1024 * 1024
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+
+export function isLocalhostRequest(req) {
+  const remote = req?.socket?.remoteAddress
+  if (remote && !LOOPBACK_ADDRS.has(remote)) {
+    return false
+  }
+  const hostHeader = String(req?.headers?.host || '').toLowerCase()
+  if (hostHeader) {
+    const hostname = hostHeader.replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1')
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '::1') {
+      return false
+    }
+  }
+  return true
+}
 
 export function sendJson(res, statusCode, payload) {
   if (res.headersSent) return

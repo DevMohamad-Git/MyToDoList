@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from '@/storage/driver'
 import type { AIProviderId, AIProviderState } from '@/types/assistant'
 
 export const DEFAULT_AI_PROVIDERS: Record<AIProviderId, AIProviderState> = {
@@ -125,13 +126,40 @@ export function getProviderBaseUrl(providerId: AIProviderId, customBaseUrl?: str
   }
 }
 
+export function resolveProxyEndpoint(path: string): string {
+  const base = getApiBaseUrl()
+  if (!base || !path.startsWith('/')) return path
+  return `${base}${path}`
+}
+
+export function getProxyRequestConfig(
+  provider: Pick<AIProviderState, 'id' | 'customBaseUrl'>,
+  pathSuffix: string,
+): { endpoint: string; extraHeaders: Record<string, string> } {
+  const useProxy = typeof window !== 'undefined'
+  const baseUrl = getProviderBaseUrl(provider.id, provider.customBaseUrl).replace(/\/$/, '')
+
+  if (useProxy && provider.id === 'custom') {
+    return {
+      endpoint: resolveProxyEndpoint(`/api-proxy/custom${pathSuffix}`),
+      extraHeaders: { 'X-FlowOS-Target-Url': baseUrl },
+    }
+  }
+
+  return {
+    endpoint: useProxy ? resolveProxyEndpoint(`${baseUrl}${pathSuffix}`) : `${baseUrl}${pathSuffix}`,
+    extraHeaders: {},
+  }
+}
+
 export function getProviderHeaders(providerId: AIProviderId, apiKey: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   }
 
-  if (apiKey) {
-    headers['Authorization'] = `Bearer ${apiKey}`
+  const trimmedKey = apiKey?.trim()
+  if (trimmedKey) {
+    headers['Authorization'] = `Bearer ${trimmedKey}`
   }
 
   if (providerId === 'openrouter') {
@@ -144,14 +172,19 @@ export function getProviderHeaders(providerId: AIProviderId, apiKey: string): Re
 
 /**
  * Dynamically fetch available models from the provider endpoint.
+ * When `provider.apiKey` is empty in server mode, the local proxy injects the key from `secrets.json`.
  */
 export async function fetchProviderModels(provider: AIProviderState): Promise<string[]> {
-  const baseUrl = getProviderBaseUrl(provider.id, provider.customBaseUrl).replace(/\/$/, '')
-  const headers = getProviderHeaders(provider.id, provider.apiKey)
+  const { endpoint: baseEndpoint, extraHeaders } = getProxyRequestConfig(provider, '/models')
+  const trimmedKey = provider.apiKey?.trim() || ''
+  const headers = {
+    ...getProviderHeaders(provider.id, trimmedKey),
+    ...extraHeaders,
+  }
 
-  let endpoint = `${baseUrl}/models`
-  if (provider.id === 'gemini') {
-    endpoint = `${baseUrl}/models?key=${encodeURIComponent(provider.apiKey)}`
+  let endpoint = baseEndpoint
+  if (provider.id === 'gemini' && trimmedKey) {
+    endpoint = `${baseEndpoint}?key=${encodeURIComponent(trimmedKey)}`
   }
 
   try {

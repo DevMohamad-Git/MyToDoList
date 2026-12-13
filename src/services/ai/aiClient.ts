@@ -7,7 +7,7 @@ import type {
   WebSearchSource,
 } from '@/types/assistant'
 import type { ID } from '@/types'
-import { getProviderBaseUrl, getProviderHeaders } from './providers'
+import { getProviderHeaders, getProxyRequestConfig } from './providers'
 import { queryWorkspaceData } from './queryData'
 import { buildSystemPrompt, validateAndParseResponse } from './promptTemplates'
 import { executeWebSearch } from './webSearch'
@@ -19,6 +19,8 @@ export interface CallAssistantOptions {
   provider: AIProviderState
   searchSettings: SearchSettings
   webSearchEnabled: boolean
+  hasServerKey?: boolean
+  hasServerSearchKey?: boolean
   customInstructions?: string
   signal?: AbortSignal
 }
@@ -49,11 +51,14 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
     provider,
     searchSettings,
     webSearchEnabled,
+    hasServerKey = false,
+    hasServerSearchKey = false,
     customInstructions,
     signal,
   } = options
 
-  if (!provider.apiKey?.trim()) {
+  const trimmedKey = provider.apiKey?.trim() || ''
+  if (!trimmedKey && !hasServerKey) {
     return {
       message: 'کلید API برای این ارائه‌دهنده وارد نشده است. لطفاً در بخش تنظیمات دستیار، کلید معتبر را وارد کنید.',
       error: 'بدون کلید API',
@@ -63,11 +68,11 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
   // 1. Gather workspace data via read-only tool
   const workspaceData = await queryWorkspaceData(workspaceId)
 
-  // 2. Perform web search if enabled and search key is available
+  // 2. Perform web search if enabled and search key is available (either inline or on server)
   let webSources: WebSearchSource[] = []
-  if (webSearchEnabled && searchSettings.apiKey?.trim()) {
+  if (webSearchEnabled && (searchSettings.apiKey?.trim() || hasServerSearchKey)) {
     try {
-      webSources = await executeWebSearch(userPrompt, searchSettings)
+      webSources = await executeWebSearch(userPrompt, searchSettings, hasServerSearchKey)
     } catch {
       webSources = []
     }
@@ -79,14 +84,19 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
   const systemPrompt = buildSystemPrompt(workspaceData, customInstructions, webSources)
 
   const recentHistory = conversationHistory.slice(-6)
-  const baseUrl = getProviderBaseUrl(provider.id, provider.customBaseUrl).replace(/\/$/, '')
   const modelToUse = provider.selectedModel || provider.availableModels[0] || 'gpt-4o-mini'
 
   // Helper for fetch call supporting both Native Gemini API and OpenAI-compatible endpoints
   async function makeRequest(overrideUserPrompt?: string, assistantHistorySnippet?: string) {
     // ---------------------------------------------------- Google Gemini Native REST
     if (provider.id === 'gemini') {
-      const geminiEndpoint = `${baseUrl}/models/${modelToUse}:generateContent?key=${encodeURIComponent(provider.apiKey)}`
+      const { endpoint: rawEndpoint } = getProxyRequestConfig(
+        provider,
+        `/models/${modelToUse}:generateContent`,
+      )
+      const geminiEndpoint = trimmedKey
+        ? `${rawEndpoint}?key=${encodeURIComponent(trimmedKey)}`
+        : rawEndpoint
 
       const geminiContents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = []
 
@@ -152,8 +162,11 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
     }
 
     // ---------------------------------------------------- OpenAI-compatible (OpenRouter, Groq, Mistral, Cerebras, Custom)
-    const endpoint = `${baseUrl}/chat/completions`
-    const headers = getProviderHeaders(provider.id, provider.apiKey)
+    const { endpoint, extraHeaders } = getProxyRequestConfig(provider, '/chat/completions')
+    const headers = {
+      ...getProviderHeaders(provider.id, trimmedKey),
+      ...extraHeaders,
+    }
 
     const messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
       { role: 'system', content: systemPrompt },
@@ -275,23 +288,31 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
 
 /**
  * Fast ping / connection test for a provider.
+ * Supports both an unsaved draft key (`provider.apiKey`) and a saved server secret (`hasServerKey`).
  */
-export async function testProviderConnection(provider: AIProviderState): Promise<{
+export async function testProviderConnection(
+  provider: AIProviderState,
+  hasServerKey = false,
+): Promise<{
   ok: boolean
   latencyMs?: number
   error?: string
 }> {
-  if (!provider.apiKey?.trim()) {
+  const trimmedKey = provider.apiKey?.trim() || ''
+  if (!trimmedKey && !hasServerKey) {
     return { ok: false, error: 'کلید API خالی است.' }
   }
 
   const start = performance.now()
-  const baseUrl = getProviderBaseUrl(provider.id, provider.customBaseUrl).replace(/\/$/, '')
   const modelToUse = provider.selectedModel || provider.availableModels[0] || 'gpt-4o-mini'
 
   try {
     if (provider.id === 'gemini') {
-      const endpoint = `${baseUrl}/models/${modelToUse}:generateContent?key=${encodeURIComponent(provider.apiKey)}`
+      const { endpoint: rawEndpoint } = getProxyRequestConfig(
+        provider,
+        `/models/${modelToUse}:generateContent`,
+      )
+      const endpoint = trimmedKey ? `${rawEndpoint}?key=${encodeURIComponent(trimmedKey)}` : rawEndpoint
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -326,8 +347,11 @@ export async function testProviderConnection(provider: AIProviderState): Promise
     }
 
     // OpenAI-compatible providers
-    const endpoint = `${baseUrl}/chat/completions`
-    const headers = getProviderHeaders(provider.id, provider.apiKey)
+    const { endpoint, extraHeaders } = getProxyRequestConfig(provider, '/chat/completions')
+    const headers = {
+      ...getProviderHeaders(provider.id, trimmedKey),
+      ...extraHeaders,
+    }
 
     const res = await fetch(endpoint, {
       method: 'POST',

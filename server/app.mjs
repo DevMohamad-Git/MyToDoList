@@ -16,6 +16,7 @@ import { handleProxyRequest } from './proxy.mjs'
 import { createEntitiesRouter } from './routes/entities.mjs'
 import { sendJson } from './routes/httpUtils.mjs'
 import { createMaintenanceRouter } from './routes/maintenance.mjs'
+import { createSecretsRouter } from './routes/secrets.mjs'
 import { createStorageRouter } from './routes/storage.mjs'
 import { handleStaticRequest } from './static.mjs'
 import { AUTO_BACKUP_DEBOUNCE_MS, createAutoBackupManager } from './storage/backups.mjs'
@@ -67,6 +68,7 @@ export function createFlowOSApp(options = {}) {
     eventBus: mutationBus,
   })
   const handleEntitiesRoute = createEntitiesRouter(store, mutationBus)
+  const handleSecretsRoute = createSecretsRouter(dataDir)
   const sqliteCheckPromise = checkSqliteAvailable()
 
   async function handler(req, res) {
@@ -124,10 +126,12 @@ export function createFlowOSApp(options = {}) {
       await handleProxyRequest(req, res, url, {
         fetchFn: options.fetchFn,
         targets: options.proxyTargets,
+        dataDir,
       })
       return
     }
 
+    if (await handleSecretsRoute(req, res, url)) return
     if (await handleStorageRoute(req, res, url)) return
     if (await handleMaintenanceRoute(req, res, url)) return
     if (await handleEntitiesRoute(req, res, url)) return

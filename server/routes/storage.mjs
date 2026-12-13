@@ -4,25 +4,9 @@ import { deleteStorageAttachment, listStorageAttachments } from '../db/maintenan
 import { deleteBackupFile, listBackupFiles } from '../storage/backups.mjs'
 import { getStorageStats, hideDataDir, openDataDirInExplorer, showDataDir } from '../storage/dataDir.mjs'
 import { writeFileAtomicSync } from '../storage/safeFs.mjs'
-import { readAttachmentUpload, readJsonBody, sendJson } from './httpUtils.mjs'
+import { isLocalhostRequest, readAttachmentUpload, readJsonBody, sendJson } from './httpUtils.mjs'
 
 const MIGRATION_MAX_JSON_BYTES = 64 * 1024 * 1024
-const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-
-function isLocalhostRequest(req) {
-  const remote = req?.socket?.remoteAddress
-  if (remote && !LOOPBACK_ADDRS.has(remote)) {
-    return false
-  }
-  const hostHeader = String(req?.headers?.host || '').toLowerCase()
-  if (hostHeader) {
-    const hostname = hostHeader.replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1')
-    if (hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '::1') {
-      return false
-    }
-  }
-  return true
-}
 
 function stripSecretsFromMigrationBackup(input) {
   if (!input || typeof input !== 'object') return {}

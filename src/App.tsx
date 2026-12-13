@@ -20,6 +20,7 @@ import { ReviewsPage } from '@/pages/ReviewsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { TasksPage } from '@/pages/TasksPage'
 import { clearServerConnectionError, useStorageRuntimeStore } from '@/storage/driver'
+import { useAssistantStore } from '@/stores/assistantStore'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { detectStartupStorageState, type MigrationCounts } from '@/services/migration'
 
@@ -70,6 +71,7 @@ export function App() {
         return
       }
       await bootstrap()
+      void useAssistantStore.getState().syncSecretsOnStartup()
     },
     [bootstrap],
   )
@@ -102,6 +104,7 @@ export function App() {
       onCompleted={async () => {
         clearServerConnectionError()
         await bootstrap()
+        void useAssistantStore.getState().syncSecretsOnStartup()
       }}
     />
   )

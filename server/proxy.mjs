@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream'
+import { getSecretForProvider } from './storage/secrets.mjs'
 
 export const PROXY_TARGETS = Object.freeze({
   openrouter: 'https://openrouter.ai/api/v1',
@@ -26,6 +27,7 @@ const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'accept-encoding',
   'origin',
   'referer',
+  'x-flowos-target-url',
 ])
 
 const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
@@ -41,12 +43,24 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   'content-encoding',
 ])
 
+const BEARER_PROVIDERS = new Set(['openrouter', 'groq', 'mistral', 'cerebras', 'custom', 'jina'])
 const MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024
+
+function validateCustomTargetBase(rawBase) {
+  if (typeof rawBase !== 'string' || !rawBase.trim()) return null
+  try {
+    const parsed = new URL(rawBase.trim())
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.toString().replace(/\/+$/, '')
+  } catch {
+    return null
+  }
+}
 
 /**
  * Map a `/api-proxy/<provider>/...` path + query string to an upstream URL.
  */
-export function resolveProxyTarget(pathname, search = '', targets = PROXY_TARGETS) {
+export function resolveProxyTarget(pathname, search = '', targets = PROXY_TARGETS, customTargetBase = '') {
   if (!pathname.startsWith('/api-proxy/')) return null
   const afterPrefix = pathname.slice('/api-proxy/'.length)
   if (!afterPrefix) return null
@@ -55,7 +69,10 @@ export function resolveProxyTarget(pathname, search = '', targets = PROXY_TARGET
   const provider = slashIdx === -1 ? afterPrefix : afterPrefix.slice(0, slashIdx)
   const restPath = slashIdx === -1 ? '' : afterPrefix.slice(slashIdx)
 
-  const base = targets[provider]
+  let base = targets[provider]
+  if (!base && provider === 'custom') {
+    base = validateCustomTargetBase(customTargetBase)
+  }
   if (!base) return null
 
   const cleanBase = base.replace(/\/+$/, '')
@@ -108,13 +125,79 @@ function buildForwardHeaders(rawHeaders) {
 }
 
 /**
+ * Inject stored server-side API secret for the target provider when the client
+ * did not supply an explicit raw key in the request.
+ */
+function injectProviderSecret({ provider, upstreamUrl, headers, bodyBuffer, secretKey }) {
+  if (!secretKey) {
+    return { upstreamUrl, bodyBuffer }
+  }
+
+  if (BEARER_PROVIDERS.has(provider)) {
+    if (!headers.get('authorization')?.trim()) {
+      headers.set('Authorization', `Bearer ${secretKey}`)
+    }
+    return { upstreamUrl, bodyBuffer }
+  }
+
+  if (provider === 'serper') {
+    if (!headers.get('x-api-key')?.trim()) {
+      headers.set('X-API-KEY', secretKey)
+    }
+    return { upstreamUrl, bodyBuffer }
+  }
+
+  if (provider === 'exa') {
+    if (!headers.get('x-api-key')?.trim()) {
+      headers.set('x-api-key', secretKey)
+    }
+    return { upstreamUrl, bodyBuffer }
+  }
+
+  if (provider === 'gemini') {
+    if (!headers.get('x-goog-api-key')?.trim()) {
+      const parsed = new URL(upstreamUrl)
+      if (!parsed.searchParams.get('key')?.trim()) {
+        parsed.searchParams.set('key', secretKey)
+      }
+      return { upstreamUrl: parsed.toString(), bodyBuffer }
+    }
+    return { upstreamUrl, bodyBuffer }
+  }
+
+  if (provider === 'tavily') {
+    if (!headers.get('authorization')?.trim() && bodyBuffer && bodyBuffer.length > 0) {
+      try {
+        const parsed = JSON.parse(bodyBuffer.toString('utf8'))
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          if (typeof parsed.api_key !== 'string' || !parsed.api_key.trim()) {
+            parsed.api_key = secretKey
+            return {
+              upstreamUrl,
+              bodyBuffer: Buffer.from(JSON.stringify(parsed), 'utf8'),
+            }
+          }
+        }
+      } catch {
+        // Leave non-JSON bodies untouched
+      }
+    }
+    return { upstreamUrl, bodyBuffer }
+  }
+
+  return { upstreamUrl, bodyBuffer }
+}
+
+/**
  * Forward `/api-proxy/*` requests to upstream AI / web-search APIs via Node fetch.
  */
 export async function handleProxyRequest(req, res, url, options = {}) {
   const fetchFn = options.fetchFn || globalThis.fetch
   const targets = options.targets || PROXY_TARGETS
+  const rawTargetHeader = req.headers?.['x-flowos-target-url']
+  const customTargetBase = Array.isArray(rawTargetHeader) ? rawTargetHeader[0] : rawTargetHeader || ''
 
-  const resolved = resolveProxyTarget(url.pathname, url.search, targets)
+  const resolved = resolveProxyTarget(url.pathname, url.search, targets, customTargetBase)
   if (!resolved) {
     sendJson(res, 404, { ok: false, error: 'Unknown proxy provider' })
     return
@@ -144,10 +227,25 @@ export async function handleProxyRequest(req, res, url, options = {}) {
 
   try {
     const headers = buildForwardHeaders(req.headers)
-    const upstreamRes = await fetchFn(resolved.upstreamUrl, {
+    const secretKey =
+      typeof options.getSecretFn === 'function'
+        ? options.getSecretFn(resolved.provider)
+        : options.dataDir
+          ? getSecretForProvider(options.dataDir, resolved.provider)
+          : null
+
+    const injected = injectProviderSecret({
+      provider: resolved.provider,
+      upstreamUrl: resolved.upstreamUrl,
+      headers,
+      bodyBuffer,
+      secretKey,
+    })
+
+    const upstreamRes = await fetchFn(injected.upstreamUrl, {
       method,
       headers,
-      body: hasBody ? bodyBuffer : undefined,
+      body: hasBody ? injected.bodyBuffer : undefined,
       signal: controller.signal,
     })
 

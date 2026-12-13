@@ -20,6 +20,7 @@ import {
 import { QuestionCard } from '@/components/assistant/QuestionCard'
 import { TreePreviewCard } from '@/components/assistant/TreePreviewCard'
 import { DiffPreviewCard } from '@/components/assistant/DiffPreviewCard'
+import { useT } from '@/i18n'
 import { useAssistantStore } from '@/stores/assistantStore'
 import { useWorkspace } from '@/stores/workspace'
 import type { AIProviderId } from '@/types/assistant'
@@ -49,6 +50,7 @@ const STARTER_PROMPTS = [
 ]
 
 export function AssistantPage() {
+  const t = useT()
   const workspace = useWorkspace()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -59,10 +61,12 @@ export function AssistantPage() {
 
   const {
     settings,
+    serverSecrets,
     conversations,
     activeConversationId,
     isGenerating,
     activeError,
+    loadSecretStatus,
     loadConversations,
     createConversation,
     selectConversation,
@@ -79,10 +83,11 @@ export function AssistantPage() {
     stopGenerating,
   } = useAssistantStore()
 
-  // Initialize conversations from IndexedDB
+  // Initialize conversations & server secret status
   useEffect(() => {
     void loadConversations(workspace.id)
-  }, [workspace.id, loadConversations])
+    void loadSecretStatus({ autoMigrate: true }).catch(() => {})
+  }, [workspace.id, loadConversations, loadSecretStatus])
 
   // Scroll to bottom on new messages
   const activeConv = conversations.find((c) => c.id === activeConversationId)
@@ -121,7 +126,9 @@ export function AssistantPage() {
   }
 
   const activeProvider = settings.providers[settings.activeProviderId]
-  const hasApiKey = Boolean(activeProvider?.apiKey?.trim())
+  const hasApiKey = Boolean(
+    activeProvider?.apiKey?.trim() || serverSecrets.providers[settings.activeProviderId]?.hasKey,
+  )
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background">
@@ -146,11 +153,16 @@ export function AssistantPage() {
               onChange={(e) => setActiveProvider(e.target.value as AIProviderId)}
               className="bg-transparent font-medium text-foreground focus:outline-hidden"
             >
-              {Object.values(settings.providers).map((prov) => (
-                <option key={prov.id} value={prov.id}>
-                  {prov.name} {prov.apiKey ? '✓' : '(بدون کلید)'}
-                </option>
-              ))}
+              {Object.values(settings.providers).map((prov) => {
+                const provHasKey = Boolean(
+                  prov.apiKey?.trim() || serverSecrets.providers[prov.id]?.hasKey,
+                )
+                return (
+                  <option key={prov.id} value={prov.id}>
+                    {prov.name} {provHasKey ? '✓' : `(${t('aiNoKeyBadge')})`}
+                  </option>
+                )
+              })}
             </select>
 
             <span className="text-border">|</span>

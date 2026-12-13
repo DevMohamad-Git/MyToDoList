@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -7,9 +8,12 @@ import {
   Eye,
   EyeOff,
   Globe,
+  HardDriveUpload,
+  KeyRound,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Zap,
 } from 'lucide-react'
 import {
@@ -18,12 +22,14 @@ import {
   Card,
   CardBody,
   CardHeader,
+  ConfirmDialog,
   Field,
   Input,
   Textarea,
   Toggle,
   toast,
 } from '@/components/ui'
+import { useT } from '@/i18n'
 import { useAssistantStore } from '@/stores/assistantStore'
 import { fetchProviderModels } from '@/services/ai/providers'
 import { testProviderConnection } from '@/services/ai/aiClient'
@@ -36,10 +42,19 @@ interface AssistantSettingsCardProps {
 }
 
 export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProps) {
+  const t = useT()
   const {
     settings,
+    serverSecrets,
+    legacyLocalKeys,
+    loadSecretStatus,
+    saveProviderKey,
+    deleteProviderKey,
+    saveSearchKey,
+    deleteSearchKey,
+    migrateLegacyKeysToServer,
+    clearLegacyLocalKeys,
     setActiveProvider,
-    setProviderKey,
     setProviderModel,
     setProviderCustomBaseUrl,
     setAvailableModels,
@@ -53,10 +68,25 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
 
   const [expandedProvider, setExpandedProvider] = useState<AIProviderId | null>(settings.activeProviderId)
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({})
+  const [draftKeys, setDraftKeys] = useState<Partial<Record<AIProviderId, string>>>({})
+  const [draftSearchKey, setDraftSearchKey] = useState('')
+  const [savingKeyId, setSavingKeyId] = useState<string | null>(null)
+  const [deletingKeyBusy, setDeletingKeyBusy] = useState(false)
+  const [migratingLegacy, setMigratingLegacy] = useState(false)
+  const [confirmClearLegacyOpen, setConfirmClearLegacyOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: AIProviderId | SearchProviderId
+    label: string
+    kind: 'provider' | 'search'
+  } | null>(null)
   const [testingId, setTestingId] = useState<string | null>(null)
   const [fetchingModelsId, setFetchingModelsId] = useState<string | null>(null)
   const [customModelInputs, setCustomModelInputs] = useState<Record<string, string>>({})
   const [isCustomModelActive, setIsCustomModelActive] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    void loadSecretStatus({ autoMigrate: true }).catch(() => {})
+  }, [loadSecretStatus])
 
   const toggleShowKey = (id: string) => {
     setShowKeys((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -68,15 +98,91 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
     toast.success('کلید کپی شد')
   }
 
+  const formatServerStatusLabel = (status?: { hasKey: boolean; last4: string | null }) => {
+    if (!status?.hasKey) return t('aiKeyNotConfigured')
+    return status.last4
+      ? t('aiKeyStoredOnServer', { last4: status.last4 })
+      : t('aiKeyStoredOnServerNoLast4')
+  }
+
+  const handleSaveProviderKey = async (provId: AIProviderId) => {
+    const draft = (draftKeys[provId] ?? '').trim()
+    if (!draft) return
+    setSavingKeyId(provId)
+    try {
+      await saveProviderKey(provId, draft)
+      setDraftKeys((prev) => ({ ...prev, [provId]: '' }))
+      toast.success(t('aiKeySavedSuccess'))
+    } catch (err) {
+      toast.error((err as Error).message || t('aiKeySaveError'))
+    } finally {
+      setSavingKeyId(null)
+    }
+  }
+
+  const handleSaveSearchKey = async () => {
+    const draft = draftSearchKey.trim()
+    if (!draft) return
+    setSavingKeyId('search')
+    try {
+      await saveSearchKey(settings.search.provider, draft)
+      setDraftSearchKey('')
+      toast.success(t('aiKeySavedSuccess'))
+    } catch (err) {
+      toast.error((err as Error).message || t('aiKeySaveError'))
+    } finally {
+      setSavingKeyId(null)
+    }
+  }
+
+  const handleConfirmDeleteKey = async () => {
+    if (!deleteTarget) return
+    setDeletingKeyBusy(true)
+    try {
+      if (deleteTarget.kind === 'provider') {
+        await deleteProviderKey(deleteTarget.id as AIProviderId)
+      } else {
+        await deleteSearchKey(deleteTarget.id as SearchProviderId)
+      }
+      toast.success(t('aiKeyDeletedSuccess'))
+      setDeleteTarget(null)
+    } catch (err) {
+      toast.error((err as Error).message || t('aiKeySaveError'))
+    } finally {
+      setDeletingKeyBusy(false)
+    }
+  }
+
+  const handleMigrateLegacy = async () => {
+    setMigratingLegacy(true)
+    try {
+      const ok = await migrateLegacyKeysToServer()
+      if (ok) {
+        toast.success(t('aiLegacyKeysMigratedSuccess'))
+      }
+    } catch (err) {
+      toast.error((err as Error).message || t('aiKeySaveError'))
+    } finally {
+      setMigratingLegacy(false)
+    }
+  }
+
   const handleTestConnection = async (provId: AIProviderId) => {
     const prov = settings.providers[provId]
-    if (!prov.apiKey?.trim()) {
-      toast.error('لطفاً ابتدا کلید API را وارد کنید.')
+    const draft = (draftKeys[provId] ?? '').trim()
+    const hasServerKey = Boolean(serverSecrets.providers[provId]?.hasKey)
+    const inlineKey = draft || prov.apiKey?.trim() || ''
+
+    if (!inlineKey && !hasServerKey) {
+      toast.error(t('aiKeyNeedInputOrServer'))
       return
     }
 
     setTestingId(provId)
-    const res = await testProviderConnection(prov)
+    const res = await testProviderConnection(
+      inlineKey ? { ...prov, apiKey: inlineKey } : { ...prov, apiKey: '' },
+      hasServerKey,
+    )
     setTestingId(null)
 
     if (res.ok) {
@@ -90,14 +196,20 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
 
   const handleFetchModels = async (provId: AIProviderId) => {
     const prov = settings.providers[provId]
-    if (!prov.apiKey?.trim()) {
-      toast.error('برای دریافت مدل‌ها، ابتدا کلید API را وارد کنید.')
+    const draft = (draftKeys[provId] ?? '').trim()
+    const hasServerKey = Boolean(serverSecrets.providers[provId]?.hasKey)
+    const inlineKey = draft || prov.apiKey?.trim() || ''
+
+    if (!inlineKey && !hasServerKey) {
+      toast.error(t('aiKeyNeedInputOrServer'))
       return
     }
 
     setFetchingModelsId(provId)
     try {
-      const models = await fetchProviderModels(prov)
+      const models = await fetchProviderModels(
+        inlineKey ? { ...prov, apiKey: inlineKey } : { ...prov, apiKey: '' },
+      )
       setAvailableModels(provId, models)
       toast.success(`${models.length} مدل با موفقیت از سرور دریافت شد.`)
     } catch (err) {
@@ -106,6 +218,17 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
       setFetchingModelsId(null)
     }
   }
+
+  const hasUnsyncedLegacyKeys =
+    (Object.keys(legacyLocalKeys.providers) as AIProviderId[]).some(
+      (id) => !serverSecrets.providers[id]?.hasKey,
+    ) ||
+    (Object.keys(legacyLocalKeys.search) as SearchProviderId[]).some(
+      (id) => !serverSecrets.search[id]?.hasKey,
+    )
+
+  const currentSearchSecret = serverSecrets.search[settings.search.provider]
+  const hasSearchKey = Boolean(currentSearchSecret?.hasKey || settings.search.apiKey?.trim())
 
   return (
     <Card className="border-border">
@@ -116,13 +239,57 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
       />
 
       <CardBody className="flex flex-col gap-5 p-4 sm:p-5">
-        {/* Privacy & Local Notice */}
+        {/* Privacy & Server Vault Notice */}
         <div className="flex items-start gap-2.5 rounded-xl border border-accent/20 bg-accent/5 p-3 text-xs text-accent">
           <ShieldCheck className="size-4 shrink-0 mt-0.5" />
           <div className="leading-relaxed">
-            <strong>حفظ حریم خصوصی و محرمانگی:</strong> تمامی داده‌های شما به‌صورت محلی در مرورگر پردازش می‌شوند. تنها پیام‌های گفتگو جهت تحلیل به ارائه‌دهنده انتخاب‌شده ارسال می‌شوند. کلیدهای API صرفاً در حافظه محلی ذخیره شده و هرگز در فایل‌های خروجی و پشتیبان قرار نمی‌گیرند.
+            <strong>{t('aiVaultPrivacyNoticeTitle')}</strong> {t('aiVaultPrivacyNoticeDesc')}
           </div>
         </div>
+
+        {/* Legacy localStorage Keys Migration / Cleanup Banner */}
+        {legacyLocalKeys.hasAny ? (
+          <div className="flex flex-col gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs">
+            <div className="flex items-start gap-2.5 text-amber-500">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <div className="space-y-1 leading-relaxed">
+                <div className="font-semibold">{t('aiLegacyKeysTitle')}</div>
+                <div className="text-muted-foreground">
+                  {hasUnsyncedLegacyKeys
+                    ? t('aiLegacyKeysUnsyncedDesc', { count: legacyLocalKeys.count })
+                    : t('aiLegacyKeysSyncedDesc', { count: legacyLocalKeys.count })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {hasUnsyncedLegacyKeys ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={migratingLegacy}
+                  onClick={() => void handleMigrateLegacy()}
+                  className="gap-1.5 text-xs"
+                >
+                  <HardDriveUpload className="size-3.5" />
+                  <span>{t('aiMigrateLegacyKeysBtn')}</span>
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setConfirmClearLegacyOpen(true)}
+                className="gap-1.5 text-xs text-rose-400 hover:text-rose-300"
+              >
+                <Trash2 className="size-3.5" />
+                <span>{t('aiClearBrowserKeysBtn')}</span>
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {/* ------------------------------------------- AI Providers List -- */}
         <div className="space-y-3">
@@ -137,7 +304,15 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
               const isSelected = settings.activeProviderId === provId
               const isExpanded = expandedProvider === provId
               const isKeyVisible = Boolean(showKeys[provId])
-              const hasKey = Boolean(prov.apiKey?.trim())
+              const draftKey = draftKeys[provId] ?? ''
+              const serverSecret = serverSecrets.providers[provId]
+              const hasServerKey = Boolean(serverSecret?.hasKey)
+              const hasKey = Boolean(hasServerKey || prov.apiKey?.trim())
+              const serverStatusText = serverSecret?.hasKey
+                ? formatServerStatusLabel(serverSecret)
+                : prov.apiKey?.trim()
+                  ? t('aiKeyStoredOnServerNoLast4')
+                  : t('aiKeyNotConfigured')
 
               return (
                 <div
@@ -173,11 +348,11 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
 
                       {hasKey ? (
                         <Badge className="hidden sm:inline-flex border-emerald-500/30 bg-emerald-500/10 text-emerald-500">
-                          دارای کلید
+                          {serverStatusText}
                         </Badge>
                       ) : (
                         <Badge className="hidden sm:inline-flex border-border bg-muted/60 text-muted-foreground">
-                          بدون کلید
+                          {t('aiKeyNotConfigured')}
                         </Badge>
                       )}
 
@@ -210,15 +385,51 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                         </div>
                       ) : null}
 
-                      {/* API Key Input */}
+                      {/* Server Key Status Row */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/50 px-2.5 py-2 text-[11px]">
+                        <div className="flex items-center gap-1.5 text-muted-foreground">
+                          <KeyRound className="size-3.5 text-accent" />
+                          <span>{t('aiKeyServerStatusLabel')}</span>
+                          <span
+                            className={cn(
+                              'font-medium',
+                              hasKey ? 'text-emerald-500' : 'text-muted-foreground',
+                            )}
+                          >
+                            {serverStatusText}
+                          </span>
+                        </div>
+                        {hasServerKey ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({ id: provId, label: prov.name, kind: 'provider' })
+                            }
+                            className="h-6 gap-1 px-2 text-[11px] text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                          >
+                            <Trash2 className="size-3" />
+                            <span>{t('aiDeleteKeyBtn')}</span>
+                          </Button>
+                        ) : null}
+                      </div>
+
+                      {/* API Key Input (New / Replace — never stores raw key in localStorage) */}
                       <Field label="کلید API:" htmlFor={`key-${provId}`}>
                         <div className="flex items-center gap-1.5">
                           <Input
                             id={`key-${provId}`}
                             type={isKeyVisible ? 'text' : 'password'}
-                            value={prov.apiKey}
-                            onChange={(e) => setProviderKey(provId, e.target.value)}
-                            placeholder="کلید API خود را اینجا وارد کنید…"
+                            value={draftKey}
+                            onChange={(e) =>
+                              setDraftKeys((prev) => ({ ...prev, [provId]: e.target.value }))
+                            }
+                            placeholder={
+                              hasServerKey
+                                ? t('aiKeyReplacePlaceholder')
+                                : t('aiKeyEnterPlaceholder')
+                            }
                             className="h-8 text-xs font-mono"
                           />
                           <Button
@@ -234,11 +445,21 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                             variant="secondary"
                             size="icon-sm"
                             type="button"
-                            onClick={() => handleCopyKey(prov.apiKey)}
+                            onClick={() => handleCopyKey(draftKey)}
                             title="کپی کلید"
-                            disabled={!prov.apiKey}
+                            disabled={!draftKey}
                           >
                             <Copy className="size-3.5" />
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            type="button"
+                            className="h-8 shrink-0 text-xs"
+                            disabled={!draftKey.trim() || savingKeyId === provId}
+                            onClick={() => void handleSaveProviderKey(provId)}
+                          >
+                            {t('aiSaveKeyBtn')}
                           </Button>
                         </div>
                         {prov.keyUrl ? (
@@ -269,7 +490,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                         </Field>
                       ) : null}
 
-                      {/* Model Selection & Dynamic Fetch (Requirement #4) */}
+                      {/* Model Selection & Dynamic Fetch */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-medium text-foreground">مدل فعال:</span>
@@ -330,7 +551,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                               variant="secondary"
                               size="sm"
                               className="h-8 gap-1 text-[11px]"
-                              disabled={fetchingModelsId === provId || !prov.apiKey}
+                              disabled={fetchingModelsId === provId || (!hasKey && !draftKey.trim())}
                               onClick={() => void handleFetchModels(provId)}
                               title="دریافت مدل‌های زنده از Endpoint سرور"
                             >
@@ -363,7 +584,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                           variant="secondary"
                           size="sm"
                           className="gap-1 text-xs"
-                          disabled={testingId === provId || !prov.apiKey}
+                          disabled={testingId === provId || (!hasKey && !draftKey.trim())}
                           onClick={() => void handleTestConnection(provId)}
                         >
                           <Zap className={cn('size-3 text-amber-500', testingId === provId && 'animate-pulse')} />
@@ -384,9 +605,24 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
 
         {/* ----------------------------------------- Web Search Settings -- */}
         <div className="space-y-3 rounded-xl border border-border bg-card p-3.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Globe className="size-4 text-accent" />
-            <span>جستجوی اینترنت (Web Search):</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+              <Globe className="size-4 text-accent" />
+              <span>جستجوی اینترنت (Web Search):</span>
+            </div>
+            <Badge
+              className={cn(
+                hasSearchKey
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+                  : 'border-border bg-muted/60 text-muted-foreground',
+              )}
+            >
+              {currentSearchSecret?.hasKey
+                ? formatServerStatusLabel(currentSearchSecret)
+                : hasSearchKey
+                  ? t('aiKeyStoredOnServerNoLast4')
+                  : t('aiKeyNotConfigured')}
+            </Badge>
           </div>
 
           <p className="text-[11px] text-muted-foreground leading-relaxed">
@@ -413,9 +649,13 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                 <Input
                   id="search-key"
                   type={showKeys['search'] ? 'text' : 'password'}
-                  value={settings.search.apiKey}
-                  onChange={(e) => setSearchSettings({ apiKey: e.target.value })}
-                  placeholder="کلید Tavily / Serper را وارد کنید…"
+                  value={draftSearchKey}
+                  onChange={(e) => setDraftSearchKey(e.target.value)}
+                  placeholder={
+                    currentSearchSecret?.hasKey
+                      ? t('aiKeyReplacePlaceholder')
+                      : t('aiSearchKeyPlaceholder')
+                  }
                   className="h-8 text-xs font-mono"
                 />
                 <Button
@@ -426,6 +666,34 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                 >
                   {showKeys['search'] ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                 </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  type="button"
+                  className="h-8 shrink-0 text-xs"
+                  disabled={!draftSearchKey.trim() || savingKeyId === 'search'}
+                  onClick={() => void handleSaveSearchKey()}
+                >
+                  {t('aiSaveKeyBtn')}
+                </Button>
+                {currentSearchSecret?.hasKey ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
+                    onClick={() =>
+                      setDeleteTarget({
+                        id: settings.search.provider,
+                        label: settings.search.provider.toUpperCase(),
+                        kind: 'search',
+                      })
+                    }
+                    title={t('aiDeleteKeyBtn')}
+                    className="text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                ) : null}
               </div>
             </Field>
           </div>
@@ -498,6 +766,35 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
           </Button>
         </div>
       </CardBody>
+
+      {/* Confirm deleting a key from server secrets.json */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deletingKeyBusy && setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDeleteKey()}
+        title={t('aiKeyDeleteConfirmTitle')}
+        message={t('aiKeyDeleteConfirmMsg', { provider: deleteTarget?.label ?? '' })}
+        confirmLabel={t('cDelete')}
+        cancelLabel={t('cCancel')}
+        destructive
+        busy={deletingKeyBusy}
+      />
+
+      {/* Confirm clearing legacy keys from browser localStorage */}
+      <ConfirmDialog
+        open={confirmClearLegacyOpen}
+        onClose={() => setConfirmClearLegacyOpen(false)}
+        onConfirm={() => {
+          clearLegacyLocalKeys()
+          setConfirmClearLegacyOpen(false)
+          toast.success(t('aiBrowserKeysCleared'))
+        }}
+        title={t('aiClearBrowserKeysTitle')}
+        message={t('aiClearBrowserKeysMsg')}
+        confirmLabel={t('aiClearBrowserKeysConfirm')}
+        cancelLabel={t('cCancel')}
+        destructive
+      />
     </Card>
   )
 }

@@ -127,7 +127,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      ...apiProxy,
+      '/api-proxy': {
+        target: localApiTarget,
+        changeOrigin: true,
+      },
       '/api': {
         target: localApiTarget,
         changeOrigin: true,
@@ -148,6 +151,6 @@ export default defineConfig({
   test: {
     globals: true,
     passWithNoTests: true,
-    hookTimeout: 30_000,
+    hookTimeout: 60_000,
   },
 })

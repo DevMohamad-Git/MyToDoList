@@ -1450,6 +1450,40 @@ export const en = {
   serverUnavailableDesc:
     'FlowOS local server is not responding. Make sure the local server is running and try again.',
   serverRetryBtn: 'Retry',
+
+  // AI Assistant & Server Secrets Vault (Stage 6)
+  aiVaultPrivacyNoticeTitle: 'Secure Server Key Vault (secrets.json):',
+  aiVaultPrivacyNoticeDesc:
+    'API keys are stored only in secrets.json inside the local server data directory, are never included in exports or backups, and are never returned in raw form to the browser.',
+  aiKeyStoredOnServer: 'Stored on server ••••{last4}',
+  aiKeyStoredOnServerNoLast4: 'Stored on server',
+  aiKeyNotConfigured: 'Not configured',
+  aiKeyServerStatusLabel: 'Server key status:',
+  aiKeyEnterPlaceholder: 'Enter your API key…',
+  aiKeyReplacePlaceholder: 'Enter a new key to replace…',
+  aiSaveKeyBtn: 'Save to server',
+  aiDeleteKeyBtn: 'Remove key',
+  aiKeySavedSuccess: 'API key saved securely to server.',
+  aiKeySaveError: 'Failed to save API key to server.',
+  aiKeyDeletedSuccess: 'API key removed from server.',
+  aiKeyDeleteConfirmTitle: 'Remove API key from server',
+  aiKeyDeleteConfirmMsg: 'Are you sure you want to remove the stored API key for {provider} from secrets.json?',
+  aiKeyNeedInputOrServer: 'Please enter an API key or save one on the server first.',
+  aiLegacyKeysTitle: 'Old API keys detected in browser memory (localStorage)',
+  aiLegacyKeysSyncedDesc:
+    '{count} key(s) from browser memory are synced to server secrets.json, while the old browser copy is still kept until you confirm clearing it.',
+  aiLegacyKeysUnsyncedDesc:
+    '{count} old key(s) still exist in browser localStorage. Migrate them safely to server secrets.json without deleting them automatically.',
+  aiMigrateLegacyKeysBtn: 'Migrate keys to server',
+  aiLegacyKeysMigratedSuccess: 'Old API keys saved to server secrets.json. Browser memory remains intact.',
+  aiClearBrowserKeysBtn: 'Clear old keys from browser memory',
+  aiClearBrowserKeysTitle: 'Clear old API keys from browser memory',
+  aiClearBrowserKeysMsg:
+    'Your keys are safely stored on the local server (secrets.json). Clearing the old localStorage copy removes them only from browser memory without affecting the server vault. Continue?',
+  aiClearBrowserKeysConfirm: 'Clear from browser',
+  aiBrowserKeysCleared: 'Old API keys were cleared from browser localStorage.',
+  aiSearchKeyPlaceholder: 'Enter search API key…',
+  aiNoKeyBadge: 'No key',
 } as const
 
 export type TranslationKey = keyof typeof en
