@@ -5,25 +5,40 @@ import path from 'node:path'
 const IS_WINDOWS = process.platform === 'win32'
 
 /**
- * Ensure the root/drive of `dataDir` exists, then create `dataDir`, `blobs/`,
- * and `backups/` without touching existing contents, and apply Hidden (`+h`, no `+s`).
+ * Verify that the root/drive of `dataDir` exists without creating any folders.
+ * Never falls back to `C:` when the configured or default drive is missing.
  */
-export function ensureDataDir(dataDir) {
+export function assertDataDirDriveExists(dataDir) {
   const resolved = path.resolve(dataDir)
   const parsed = path.parse(resolved)
 
   if (parsed.root && !fs.existsSync(parsed.root)) {
     const driveLabel = parsed.root.replace(/\\+$/, '')
-    throw new Error(
+    const err = new Error(
       `Data drive "${driveLabel}" does not exist for "${resolved}". Refusing to fall back to C:. Connect drive ${driveLabel} or set FLOWOS_DATA_DIR to a valid location.`,
     )
+    err.code = 'EFLOWOS_MISSING_DRIVE'
+    throw err
   }
+  return resolved
+}
+
+/**
+ * Ensure the root/drive of `dataDir` exists, then create `dataDir`, `blobs/`,
+ * and `backups/` without touching existing contents, and apply Hidden (`+h`, no `+s`)
+ * on initial setup.
+ */
+export function ensureDataDir(dataDir) {
+  const resolved = assertDataDirDriveExists(dataDir)
+  const alreadyInitialized = fs.existsSync(path.join(resolved, 'flowos.db'))
 
   fs.mkdirSync(resolved, { recursive: true })
   fs.mkdirSync(path.join(resolved, 'blobs'), { recursive: true })
   fs.mkdirSync(path.join(resolved, 'backups'), { recursive: true })
 
-  hideDataDir(resolved)
+  if (!alreadyInitialized) {
+    hideDataDir(resolved)
+  }
   return resolved
 }
 

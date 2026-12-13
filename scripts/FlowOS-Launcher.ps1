@@ -1,6 +1,7 @@
-param(
+﻿param(
   [switch]$Stop,
-  [switch]$SetupShortcuts
+  [switch]$SetupShortcuts,
+  [switch]$NoGui
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,12 +10,68 @@ $ProjectDir = Split-Path -Parent $PSScriptRoot
 $Port = 5173
 $AppUrl = "http://localhost:$Port"
 $HealthUrl = "$AppUrl/api/health"
+$DefaultDataDir = 'D:\FlowOS-Data'
 $StateDir = Join-Path $env:LOCALAPPDATA 'FlowOS'
 $ServerPidFile = Join-Path $StateDir 'server.pid'
 $LegacyPidFile = Join-Path $StateDir 'preview.pid'
 $ServerLogFile = Join-Path $StateDir 'server.log'
+$ServerStderrFile = Join-Path $StateDir 'server.stderr.log'
 $ServerEntry = Join-Path $ProjectDir 'server\index.mjs'
-$ViteBin = Join-Path $ProjectDir 'node_modules\vite\bin\vite.js'
+$DistIndex = Join-Path $ProjectDir 'dist\index.html'
+$MaxLogBytes = 1048576
+
+function Write-FlowOSLog {
+  param(
+    [string]$Message,
+    [ValidateSet('INFO', 'WARN', 'ERROR')]
+    [string]$Level = 'INFO'
+  )
+  try {
+    if (-not (Test-Path $StateDir)) {
+      New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+    }
+    if (Test-Path $ServerLogFile) {
+      $len = (Get-Item $ServerLogFile -ErrorAction SilentlyContinue).Length
+      if ($len -gt $MaxLogBytes) {
+        $rotated = "$ServerLogFile.1"
+        Remove-Item $rotated -Force -ErrorAction SilentlyContinue
+        Move-Item $ServerLogFile $rotated -Force -ErrorAction SilentlyContinue
+      }
+    }
+    $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+    Add-Content -Path $ServerLogFile -Value "[$stamp] [$Level] $Message" -Encoding UTF8
+  } catch {
+    # Ignore logging failures
+  }
+}
+
+function Test-CanShowGui {
+  if ($NoGui) { return $false }
+  return [Environment]::UserInteractive
+}
+
+function Show-FlowOSError {
+  param(
+    [string]$Message,
+    [string]$Title = 'FlowOS - Error'
+  )
+  Write-FlowOSLog -Level 'ERROR' -Message $Message
+  if (Test-CanShowGui) {
+    try {
+      Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+      [System.Windows.Forms.MessageBox]::Show(
+        $Message,
+        $Title,
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Error
+      ) | Out-Null
+      return
+    } catch {
+      # Fall back to console error below
+    }
+  }
+  Write-Error $Message
+}
 
 function Test-PortOnHost {
   param([string]$TargetHost, [int]$TargetPort)
@@ -40,48 +97,156 @@ function Test-PortListening {
          (Test-PortOnHost -TargetHost '::1' -TargetPort $TargetPort)
 }
 
-function Test-ServerHealth {
+function Get-FlowOSHealth {
   try {
     $resp = Invoke-RestMethod -Uri $HealthUrl -Method Get -TimeoutSec 2 -ErrorAction Stop
-    return ($null -ne $resp -and $resp.ok -eq $true)
+    if ($null -ne $resp -and $resp.ok -eq $true -and $resp.service -eq 'flowos-server') {
+      return $resp
+    }
   } catch {
-    return $false
+    # Not FlowOS or not ready yet
+  }
+  return $null
+}
+
+function Test-ServerHealth {
+  return ($null -ne (Get-FlowOSHealth))
+}
+
+function Resolve-FlowOSDataDirStrict {
+  $customRaw = $env:FLOWOS_DATA_DIR
+  if ($null -ne $customRaw -and $customRaw.Trim().Length -gt 0) {
+    $resolvedCustom = [System.IO.Path]::GetFullPath($customRaw.Trim())
+    $customRoot = [System.IO.Path]::GetPathRoot($resolvedCustom)
+    if ($customRoot -and -not (Test-Path $customRoot)) {
+      $driveLabel = $customRoot.TrimEnd('\')
+      Show-FlowOSError -Title 'FlowOS - مسیر داده در دسترس نیست' -Message (
+        "درایو ""$driveLabel"" برای مسیر تنظیم‌شده FLOWOS_DATA_DIR وجود ندارد:`n$resolvedCustom`n`nبرنامه به‌صورت خودکار هیچ پوشه یا دیتابیسی روی درایو C: نمی‌سازد.`n`nData drive ""$driveLabel"" does not exist for FLOWOS_DATA_DIR=""$resolvedCustom"". Refusing to fall back to C:."
+      )
+      exit 1
+    }
+    return $resolvedCustom
+  }
+
+  $defaultRoot = [System.IO.Path]::GetPathRoot($DefaultDataDir)
+  if (Test-Path $defaultRoot) {
+    return $DefaultDataDir
+  }
+
+  # Drive D: is missing and FLOWOS_DATA_DIR is not set -> NEVER create anything on C: automatically.
+  if (-not (Test-CanShowGui)) {
+    Show-FlowOSError -Message (
+      "Data drive ""D:"" does not exist for default path ""$DefaultDataDir"". Refusing to fall back to C:. Connect drive D: or set FLOWOS_DATA_DIR explicitly."
+    )
+    exit 1
+  }
+
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+  } catch {
+    Show-FlowOSError -Message "Drive D: is unavailable ($DefaultDataDir) and Windows Forms dialog could not load. Set FLOWOS_DATA_DIR explicitly. Refusing to fall back to C:."
+    exit 1
+  }
+
+  $promptMsg = @(
+    "درایو D: روی این سیستم در دسترس نیست (مسیر پیش‌فرض: $DefaultDataDir)."
+    "برای جلوگیری از پر شدن درایو C:، FlowOS به‌صورت خودکار هیچ پوشه یا دیتابیسی روی درایو C: نمی‌سازد."
+    ""
+    "آیا می‌خواهید مسیر جایگزین را به‌صورت دستی انتخاب و تأیید کنید؟"
+    "(با انتخاب No اجرا بدون ساخت هیچ فایلی متوقف می‌شود.)"
+    ""
+    "Drive D: is not available (default: $DefaultDataDir). FlowOS will NOT create any folder or database on C: automatically."
+    "Do you want to explicitly choose and confirm an alternate data folder?"
+  ) -join "`n"
+
+  $answer = [System.Windows.Forms.MessageBox]::Show(
+    $promptMsg,
+    'FlowOS - درایو D: در دسترس نیست / Drive D: Unavailable',
+    [System.Windows.Forms.MessageBoxButtons]::YesNo,
+    [System.Windows.Forms.MessageBoxIcon]::Warning,
+    [System.Windows.Forms.MessageBoxDefaultButton]::Button2
+  )
+
+  if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) {
+    Write-FlowOSLog -Level 'ERROR' -Message "Drive D: is missing ($DefaultDataDir) and user declined choosing an alternate path. Aborted without writing to C:."
+    exit 1
+  }
+
+  $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+  $dialog.Description = 'پوشه ذخیره‌سازی داده‌های FlowOS را انتخاب کنید / Select folder for FlowOS data'
+  $dialog.ShowNewFolderButton = $true
+  $pickResult = $dialog.ShowDialog()
+  if ($pickResult -ne [System.Windows.Forms.DialogResult]::OK -or [string]::IsNullOrWhiteSpace($dialog.SelectedPath)) {
+    Write-FlowOSLog -Level 'ERROR' -Message 'Alternate data folder selection was cancelled. Aborted without writing to C:.'
+    exit 1
+  }
+
+  $selectedPath = [System.IO.Path]::GetFullPath($dialog.SelectedPath.Trim())
+  $leaf = Split-Path -Leaf $selectedPath
+  if ($leaf -ieq 'FlowOS-Data') {
+    $candidatePath = $selectedPath
+  } else {
+    $candidatePath = Join-Path $selectedPath 'FlowOS-Data'
+  }
+
+  $confirmMsg = @(
+    "آیا صریحاً تأیید می‌کنید که داده‌های FlowOS (دیتابیس، پیوست‌ها و بکاپ‌ها) در این مسیر ذخیره شوند؟"
+    ""
+    "$candidatePath"
+    ""
+    "Explicitly confirm storing FlowOS data in this folder?"
+  ) -join "`n"
+
+  $confirmed = [System.Windows.Forms.MessageBox]::Show(
+    $confirmMsg,
+    'FlowOS - تأیید مسیر جایگزین / Confirm Alternate Data Path',
+    [System.Windows.Forms.MessageBoxButtons]::YesNo,
+    [System.Windows.Forms.MessageBoxIcon]::Question,
+    [System.Windows.Forms.MessageBoxDefaultButton]::Button2
+  )
+
+  if ($confirmed -ne [System.Windows.Forms.DialogResult]::Yes) {
+    Write-FlowOSLog -Level 'ERROR' -Message "User cancelled confirmation for alternate path '$candidatePath'. Aborted."
+    exit 1
+  }
+
+  Write-FlowOSLog -Level 'INFO' -Message "User explicitly confirmed alternate data directory: $candidatePath"
+  return $candidatePath
+}
+
+function Set-DataDirHiddenIfNew {
+  param([string]$DataDirPath)
+  # Apply Windows Hidden flag (+h) only without System flag,
+  # and avoid re-hiding if the user already initialized & unhid the folder from Settings.
+  if (-not (Test-Path $DataDirPath)) { return }
+  $dbFile = Join-Path $DataDirPath 'flowos.db'
+  if (-not (Test-Path $dbFile)) {
+    try {
+      & attrib.exe +h "$DataDirPath" | Out-Null
+    } catch {
+      # Non-fatal; server ensureDataDir also handles +h without +s
+    }
   }
 }
 
-function Test-DistOutdated {
-  param([string]$RootDir)
-  $distIndex = Join-Path $RootDir 'dist\index.html'
-  if (-not (Test-Path $distIndex)) {
+function Test-IsFlowOSServerProcess {
+  param([int]$ProcessId)
+  $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+  if (-not $proc -or $proc.ProcessName -ne 'node') {
+    return $false
+  }
+  try {
+    $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
+    if ($null -eq $cim) { return $false }
+    if (-not $cim.CommandLine) { return $true }
+    $escapedDir = [Regex]::Escape($ProjectDir)
+    $isProjectProc = $cim.CommandLine -match $escapedDir
+    $isFlowServer = $cim.CommandLine -match 'server[\\/]index\.mjs'
+    return ($isProjectProc -and $isFlowServer)
+  } catch {
+    # If WMI is unavailable, trust the PID read directly from FlowOS server.pid
     return $true
   }
-  $distTime = (Get-Item $distIndex).LastWriteTimeUtc
-
-  $watchFiles = @(
-    (Join-Path $RootDir 'index.html'),
-    (Join-Path $RootDir 'package.json'),
-    (Join-Path $RootDir 'vite.config.ts'),
-    (Join-Path $RootDir 'tsconfig.json'),
-    (Join-Path $RootDir 'tsconfig.app.json')
-  )
-  foreach ($f in $watchFiles) {
-    if ((Test-Path $f) -and ((Get-Item $f).LastWriteTimeUtc -gt $distTime)) {
-      return $true
-    }
-  }
-
-  foreach ($dirName in @('src', 'public')) {
-    $dirPath = Join-Path $RootDir $dirName
-    if (Test-Path $dirPath) {
-      $newer = Get-ChildItem -Path $dirPath -Recurse -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTimeUtc -gt $distTime } |
-        Select-Object -First 1
-      if ($null -ne $newer) {
-        return $true
-      }
-    }
-  }
-  return $false
 }
 
 function Stop-PidFileProcess {
@@ -91,9 +256,13 @@ function Stop-PidFileProcess {
     $rawPid = (Get-Content $Path -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($rawPid -match '^\d+$') {
       $procId = [int]$rawPid
-      $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
-      if ($proc -and $proc.ProcessName -eq 'node') {
+      if (Test-IsFlowOSServerProcess -ProcessId $procId) {
         Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+        try {
+          Wait-Process -Id $procId -Timeout 5 -ErrorAction SilentlyContinue
+        } catch {
+          # Ignore timeout/already-exited
+        }
         $stopped = $true
       }
     }
@@ -102,8 +271,36 @@ function Stop-PidFileProcess {
   return $stopped
 }
 
+function Clear-StaleDataDirLock {
+  param([string]$TargetDataDir)
+  if ([string]::IsNullOrWhiteSpace($TargetDataDir)) { return }
+  $root = [System.IO.Path]::GetPathRoot($TargetDataDir)
+  if ($root -and -not (Test-Path $root)) { return }
+  $lockFile = Join-Path $TargetDataDir '.flowos.lock'
+  if (-not (Test-Path $lockFile)) { return }
+  try {
+    $lockObj = Get-Content $lockFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $lockPid = [int]$lockObj.pid
+    if ($lockPid -gt 0) {
+      $alive = Get-Process -Id $lockPid -ErrorAction SilentlyContinue
+      if ($null -eq $alive) {
+        Remove-Item $lockFile -Force -ErrorAction SilentlyContinue
+      }
+    } else {
+      Remove-Item $lockFile -Force -ErrorAction SilentlyContinue
+    }
+  } catch {
+    Remove-Item $lockFile -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Stop-FlowOSServer {
   $stoppedAny = $false
+  $runningDataDir = $null
+  $health = Get-FlowOSHealth
+  if ($null -ne $health -and $health.dataDir) {
+    $runningDataDir = [string]$health.dataDir
+  }
 
   if (Stop-PidFileProcess -Path $ServerPidFile) { $stoppedAny = $true }
   if (Stop-PidFileProcess -Path $LegacyPidFile) { $stoppedAny = $true }
@@ -115,9 +312,13 @@ function Stop-FlowOSServer {
       if (-not $p.CommandLine) { continue }
       $isProjectProc = $p.CommandLine -match $escapedDir
       $isFlowServer = $p.CommandLine -match 'server[\\/]index\.mjs'
-      $isVitePreview = ($p.CommandLine -match 'vite') -and ($p.CommandLine -match 'preview')
-      if ($isProjectProc -and ($isFlowServer -or $isVitePreview)) {
+      if ($isProjectProc -and $isFlowServer) {
         Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        try {
+          Wait-Process -Id $p.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+        } catch {
+          # Ignore already exited
+        }
         $stoppedAny = $true
       }
     }
@@ -125,12 +326,29 @@ function Stop-FlowOSServer {
     # Ignore WMI query issues
   }
 
+  if ($runningDataDir) {
+    Clear-StaleDataDirLock -TargetDataDir $runningDataDir
+  }
+  $candidateDataDir = if ($env:FLOWOS_DATA_DIR -and $env:FLOWOS_DATA_DIR.Trim()) {
+    $env:FLOWOS_DATA_DIR.Trim()
+  } else {
+    $DefaultDataDir
+  }
+  Clear-StaleDataDirLock -TargetDataDir $candidateDataDir
+
+  if ($stoppedAny) {
+    Write-FlowOSLog -Level 'INFO' -Message 'FlowOS local server stopped via -Stop.'
+  }
   return $stoppedAny
 }
 
 function Start-FlowOSLocalServer {
-  param([string]$NodeExe)
+  param(
+    [string]$NodeExe,
+    [string]$ResolvedDataDir
+  )
   if (-not (Test-Path $ServerEntry)) {
+    Show-FlowOSError -Message "Server entrypoint not found: $ServerEntry"
     return $false
   }
 
@@ -138,31 +356,53 @@ function Start-FlowOSLocalServer {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
   }
 
+  Remove-Item $ServerStderrFile -Force -ErrorAction SilentlyContinue
+
   $prevPort = $env:FLOWOS_PORT
   $prevPidFile = $env:FLOWOS_PID_FILE
+  $prevLogFile = $env:FLOWOS_LOG_FILE
+  $prevDataDir = $env:FLOWOS_DATA_DIR
   try {
     $env:FLOWOS_PORT = "$Port"
     $env:FLOWOS_PID_FILE = $ServerPidFile
+    $env:FLOWOS_LOG_FILE = $ServerLogFile
+    $env:FLOWOS_DATA_DIR = $ResolvedDataDir
 
     $proc = Start-Process -FilePath $NodeExe `
       -ArgumentList @("`"$ServerEntry`"") `
       -WorkingDirectory $ProjectDir `
       -WindowStyle Hidden `
-      -RedirectStandardError $ServerLogFile `
+      -RedirectStandardError $ServerStderrFile `
       -PassThru
   } finally {
     if ($null -eq $prevPort) { Remove-Item Env:FLOWOS_PORT -ErrorAction SilentlyContinue } else { $env:FLOWOS_PORT = $prevPort }
     if ($null -eq $prevPidFile) { Remove-Item Env:FLOWOS_PID_FILE -ErrorAction SilentlyContinue } else { $env:FLOWOS_PID_FILE = $prevPidFile }
+    if ($null -eq $prevLogFile) { Remove-Item Env:FLOWOS_LOG_FILE -ErrorAction SilentlyContinue } else { $env:FLOWOS_LOG_FILE = $prevLogFile }
+    if ($null -eq $prevDataDir) { Remove-Item Env:FLOWOS_DATA_DIR -ErrorAction SilentlyContinue } else { $env:FLOWOS_DATA_DIR = $prevDataDir }
   }
-
-  Set-Content -Path $ServerPidFile -Value $proc.Id -Encoding ASCII
 
   for ($i = 0; $i -lt 60; $i++) {
     if ($proc.HasExited) {
       Remove-Item $ServerPidFile -Force -ErrorAction SilentlyContinue
+      $stderrDetails = ''
+      if (Test-Path $ServerStderrFile) {
+        $stderrDetails = (Get-Content $ServerStderrFile -Raw -ErrorAction SilentlyContinue)
+        if ($stderrDetails) { $stderrDetails = $stderrDetails.Trim() }
+      }
+      if ($stderrDetails) {
+        Write-FlowOSLog -Level 'ERROR' -Message "Server stderr: $stderrDetails"
+      }
+      $errDetailText = if ($stderrDetails) { "`n`n$stderrDetails" } else { '' }
+      Show-FlowOSError -Title 'FlowOS - خطا در اجرای سرور محلی' -Message (
+        "سرور محلی FlowOS نتوانست اجرا شود (کد خروج $($proc.ExitCode)). جزئیات در فایل لاگ ذخیره شد:`n$ServerLogFile$errDetailText"
+      )
       return $false
     }
     if (Test-ServerHealth) {
+      if (-not (Test-Path $ServerPidFile)) {
+        Set-Content -Path $ServerPidFile -Value $proc.Id -Encoding ASCII
+      }
+      Set-DataDirHiddenIfNew -DataDirPath $ResolvedDataDir
       return $true
     }
     Start-Sleep -Milliseconds 250
@@ -176,46 +416,10 @@ function Start-FlowOSLocalServer {
     # Ignore cleanup error
   }
   Remove-Item $ServerPidFile -Force -ErrorAction SilentlyContinue
+  Show-FlowOSError -Title 'FlowOS - خطای زمان انتظار سرور' -Message (
+    "زمان انتظار برای آماده شدن سرور محلی روی $HealthUrl به پایان رسید. فایل لاگ را بررسی کنید:`n$ServerLogFile"
+  )
   return $false
-}
-
-function Start-FlowOSVitePreviewFallback {
-  param([string]$NodeExe)
-  if (-not (Test-Path $ViteBin)) {
-    Write-Error 'node_modules\vite\bin\vite.js not found. Run npm install first.'
-    exit 1
-  }
-
-  if (-not (Test-Path $StateDir)) {
-    New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
-  }
-
-  $proc = Start-Process -FilePath $NodeExe `
-    -ArgumentList @("`"$ViteBin`"", 'preview', '--port', "$Port", '--strictPort') `
-    -WorkingDirectory $ProjectDir `
-    -WindowStyle Hidden `
-    -PassThru
-
-  Set-Content -Path $LegacyPidFile -Value $proc.Id -Encoding ASCII
-
-  $ready = $false
-  for ($i = 0; $i -lt 60; $i++) {
-    if ($proc.HasExited) {
-      Remove-Item $LegacyPidFile -Force -ErrorAction SilentlyContinue
-      Write-Error "Fallback preview server exited unexpectedly (code $($proc.ExitCode)). Check if port $Port is already in use."
-      exit 1
-    }
-    if (Test-PortListening $Port) {
-      $ready = $true
-      break
-    }
-    Start-Sleep -Milliseconds 250
-  }
-
-  if (-not $ready) {
-    Write-Error "Timed out waiting for http://localhost:$Port."
-    exit 1
-  }
 }
 
 function Find-Browser {
@@ -262,6 +466,49 @@ function Find-Browser {
   return $null
 }
 
+function Focus-ExistingFlowOSWindow {
+  try {
+    $flowProc = Get-Process -Name 'chrome', 'msedge' -ErrorAction SilentlyContinue |
+      Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -match 'FlowOS' } |
+      Select-Object -First 1
+    if ($null -eq $flowProc) { return $false }
+
+    if (-not ('FlowOSWin32Focus' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FlowOSWin32Focus {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+}
+'@ -ErrorAction Stop
+    }
+
+    $hwnd = $flowProc.MainWindowHandle
+    if ([FlowOSWin32Focus]::IsIconic($hwnd)) {
+      [FlowOSWin32Focus]::ShowWindow($hwnd, 9) | Out-Null
+    }
+    [FlowOSWin32Focus]::SetForegroundWindow($hwnd) | Out-Null
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+function Open-OrFocusFlowOSBrowser {
+  param([string]$Url)
+  if (Focus-ExistingFlowOSWindow) {
+    return
+  }
+  $browser = Find-Browser
+  if ($null -ne $browser) {
+    Start-Process -FilePath $browser.Path -ArgumentList "--app=$Url"
+  } else {
+    Start-Process $Url
+  }
+}
+
 function New-FlowOSShortcut {
   param([string]$ShortcutPath)
   $shell = New-Object -ComObject WScript.Shell
@@ -276,7 +523,7 @@ function New-FlowOSShortcut {
 if ($Stop) {
   $stopped = Stop-FlowOSServer
   if ($stopped) {
-    Write-Host '[FlowOS] Local server stopped.' -ForegroundColor Green
+    Write-Host '[FlowOS] Local server stopped cleanly.' -ForegroundColor Green
   } else {
     Write-Host '[FlowOS] No running FlowOS server was found.' -ForegroundColor Yellow
   }
@@ -328,7 +575,7 @@ if ($SetupShortcuts) {
 Set-Location $ProjectDir
 
 if (-not (Test-Path (Join-Path $ProjectDir 'package.json'))) {
-  Write-Error "package.json not found in $ProjectDir"
+  Show-FlowOSError -Message "package.json not found in $ProjectDir"
   exit 1
 }
 
@@ -337,31 +584,50 @@ $mutexAcquired = $false
 try {
   $mutexAcquired = $mutex.WaitOne(15000)
   if (-not $mutexAcquired) {
-    Write-Error 'Another FlowOS launcher instance is currently starting. Please wait a moment and try again.'
+    Show-FlowOSError -Message 'یک نمونه دیگر از راه‌انداز FlowOS در حال اجراست. لطفاً چند لحظه صبر کنید. / Another FlowOS launcher instance is starting.'
     exit 1
   }
 
-  if (Test-DistOutdated $ProjectDir) {
-    Write-Host '[FlowOS] dist is missing or outdated. Building production bundle...'
-    Stop-FlowOSServer | Out-Null
-    & npm run build
-    if ($LASTEXITCODE -ne 0) {
-      Write-Error 'Production build failed.'
-      exit 1
+  # 1) Single-instance port & /api/health check first: never spawn a second server.
+  if (Test-PortListening $Port) {
+    $existingHealth = Get-FlowOSHealth
+    if ($null -ne $existingHealth) {
+      Write-FlowOSLog -Level 'INFO' -Message "FlowOS server already running on $AppUrl (PID $($existingHealth.pid)); focusing browser."
+      Open-OrFocusFlowOSBrowser -Url $AppUrl
+      exit 0
     }
+
+    Show-FlowOSError -Title 'FlowOS - تداخل پورت 5173' -Message (
+      "پورت $Port روی localhost هم‌اکنون توسط برنامه غیرمرتبط دیگری اشغال شده است (پاسخ $HealthUrl متعلق به FlowOS نیست).`nلطفاً برنامه دیگر را ببندید و دوباره تلاش کنید.`n`nPort $Port on localhost is occupied by another application (not FlowOS). Close the conflicting app and retry."
+    )
+    exit 1
   }
 
-  if (-not (Test-PortListening $Port)) {
-    # Clean up any stale PID files before starting a fresh instance.
-    Remove-Item $ServerPidFile -Force -ErrorAction SilentlyContinue
-    Remove-Item $LegacyPidFile -Force -ErrorAction SilentlyContinue
+  # 2) Ensure production build exists (do NOT fall back to vite preview).
+  if (-not (Test-Path $DistIndex)) {
+    Show-FlowOSError -Title 'FlowOS - فایل بیلد برنامه پیدا نشد' -Message (
+      "فایل بیلدشده dist/index.html پیدا نشد. لطفاً ابتدا دستور npm run build را در پوشه پروژه اجرا کنید.`n`nBuilt frontend dist/index.html not found. Run 'npm run build' in the project folder first."
+    )
+    exit 1
+  }
 
-    $nodeExe = (Get-Command node -ErrorAction Stop).Source
-    $started = Start-FlowOSLocalServer -NodeExe $nodeExe
-    if (-not $started) {
-      Write-Host '[FlowOS] Local server failed to start; falling back to vite preview...' -ForegroundColor Yellow
-      Start-FlowOSVitePreviewFallback -NodeExe $nodeExe
-    }
+  # 3) Validate data directory (default D:\FlowOS-Data). Never auto-create on C:.
+  $resolvedDataDir = Resolve-FlowOSDataDirStrict
+
+  # 4) Clean up stale PID/lock files and launch Node server directly (hidden).
+  Remove-Item $ServerPidFile -Force -ErrorAction SilentlyContinue
+  Remove-Item $LegacyPidFile -Force -ErrorAction SilentlyContinue
+  Clear-StaleDataDirLock -TargetDataDir $resolvedDataDir
+
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($null -eq $nodeCmd) {
+    Show-FlowOSError -Message 'Node.js executable ("node") was not found in PATH.'
+    exit 1
+  }
+
+  $started = Start-FlowOSLocalServer -NodeExe $nodeCmd.Source -ResolvedDataDir $resolvedDataDir
+  if (-not $started) {
+    exit 1
   }
 } finally {
   if ($mutexAcquired) {
@@ -370,12 +636,5 @@ try {
   $mutex.Dispose()
 }
 
-$launchStamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-$LaunchUrl = "$AppUrl/?launch=$launchStamp"
-
-$browser = Find-Browser
-if ($null -ne $browser) {
-  Start-Process -FilePath $browser.Path -ArgumentList "--app=$LaunchUrl"
-} else {
-  Start-Process $LaunchUrl
-}
+Open-OrFocusFlowOSBrowser -Url $AppUrl
+exit 0

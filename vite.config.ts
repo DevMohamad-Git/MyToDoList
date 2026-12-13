@@ -152,5 +152,6 @@ export default defineConfig({
     globals: true,
     passWithNoTests: true,
     hookTimeout: 60_000,
+    maxWorkers: 4,
   },
 })

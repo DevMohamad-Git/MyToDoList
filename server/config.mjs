@@ -49,6 +49,16 @@ export function resolvePidFile(env = process.env) {
 }
 
 /**
+ * Resolve the runtime server log file path under `%LOCALAPPDATA%\FlowOS\server.log`.
+ */
+export function resolveLogFile(env = process.env) {
+  const custom = env.FLOWOS_LOG_FILE?.trim()
+  if (custom) return path.resolve(custom)
+  const localAppData = env.LOCALAPPDATA || env.HOME || env.USERPROFILE || PROJECT_ROOT
+  return path.join(localAppData, 'FlowOS', 'server.log')
+}
+
+/**
  * Read package version synchronously from package.json.
  */
 export function readAppVersion(rootDir = PROJECT_ROOT) {

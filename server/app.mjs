@@ -21,6 +21,7 @@ import { createStorageRouter } from './routes/storage.mjs'
 import { handleStaticRequest } from './static.mjs'
 import { AUTO_BACKUP_DEBOUNCE_MS, createAutoBackupManager } from './storage/backups.mjs'
 import { ensureDataDir, getStorageStats } from './storage/dataDir.mjs'
+import { acquireDataDirLock } from './storage/lock.mjs'
 
 /**
  * Create the main HTTP request handler + initialized SQLite database for FlowOS (Stage 2).
@@ -32,7 +33,18 @@ export function createFlowOSApp(options = {}) {
   const stage = options.stage ?? 2
 
   const dataDir = ensureDataDir(rawDataDir)
-  const dbHandle = openFlowDatabase(dataDir)
+  const releaseDataDirLock =
+    options.lockDataDir === false
+      ? null
+      : acquireDataDirLock(dataDir, { port: options.port ?? DEFAULT_PORT })
+
+  let dbHandle
+  try {
+    dbHandle = openFlowDatabase(dataDir)
+  } catch (err) {
+    releaseDataDirLock?.()
+    throw err
+  }
   const store = createFlowStore(dbHandle.db, dataDir)
   const eventBus = createEventBus()
 
@@ -158,6 +170,8 @@ export function createFlowOSApp(options = {}) {
         dbHandle.close()
       } catch {
         // Ignore double-close
+      } finally {
+        releaseDataDirLock?.()
       }
     },
   }

@@ -12,11 +12,19 @@ if not exist package.json (
   exit /b 1
 )
 
+if /I "%~1"=="-Stop" goto :interactive
+if /I "%~1"=="-SetupShortcuts" goto :interactive
+
+start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0scripts\FlowOS-Launcher.ps1" %*
+exit /b 0
+
+:interactive
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\FlowOS-Launcher.ps1" %*
 if errorlevel 1 (
   echo.
-  echo [FlowOS] Could not launch FlowOS. See the error above.
+  echo [FlowOS] Command failed. See the error above.
   echo.
   pause
   exit /b 1
 )
+exit /b 0
