@@ -1,5 +1,6 @@
-import { Bot, Save, Sparkles } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Bot, Save, Settings, Sparkles, WifiOff } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import {
   Button,
   Card,
@@ -11,13 +12,22 @@ import {
   toast,
 } from '@/components/ui'
 import { computeRangeStats, toScoredTask } from '@/services/analytics'
+import { DEFAULT_AI_PROVIDERS } from '@/services/ai/providers'
+import {
+  buildLocalWeeklyAnalysis,
+  generateWeeklyReviewAiAnalysis,
+  type WeeklyReviewAnalysisInput,
+} from '@/services/ai/weeklyReviewAnalysis'
 import { computeScore, type ScoreResult } from '@/services/scoring'
+import { isServerStorage } from '@/storage/driver'
 import { reviewRepo } from '@/storage/reviewRepo'
 import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { useSnapshot } from '@/hooks/useSnapshot'
+import { useAssistantStore } from '@/stores/assistantStore'
 import { useWorkspaceId } from '@/stores/workspace'
-import { useT } from '@/i18n'
+import { useI18n, useT } from '@/i18n'
 import type { DayKey, WeeklyReview } from '@/types'
+import { cn } from '@/utils/cn'
 import { addDays, formatDayLabel, formatDuration, fromDayKey, toDayKey } from '@/utils/date'
 import { ScoreBreakdownModal } from './ScoreBreakdownModal'
 import { StatInspectModal, type InspectTab } from './StatInspectModal'
@@ -33,6 +43,30 @@ interface WeeklyReviewPanelProps {
   snapshot: NonNullable<ReturnType<typeof useSnapshot>>
 }
 
+function SafeSettingsLink({
+  to,
+  className,
+  children,
+}: {
+  to: string
+  className?: string
+  children: ReactNode
+}) {
+  const inRouter = useInRouterContext()
+  if (inRouter) {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    )
+  }
+  return (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  )
+}
+
 export function WeeklyReviewPanel({
   weekStartDay,
   setWeekStartDay,
@@ -42,8 +76,14 @@ export function WeeklyReviewPanel({
   snapshot,
 }: WeeklyReviewPanelProps) {
   const t = useT()
+  const language = useI18n((s) => s.language)
   const workspaceId = useWorkspaceId()
   const todayStr = useCurrentDay()
+  const activeProviderId = useAssistantStore((s) => s.settings.activeProviderId)
+  const aiProviders = useAssistantStore((s) => s.settings.providers)
+  const serverSecrets = useAssistantStore((s) => s.serverSecrets)
+  const secretsLoaded = useAssistantStore((s) => s.secretsLoaded)
+  const loadSecretStatus = useAssistantStore((s) => s.loadSecretStatus)
 
   // Modals state
   const [inspectTab, setInspectTab] = useState<InspectTab | null>(null)
@@ -144,8 +184,23 @@ export function WeeklyReviewPanel({
   const [isDirty, setIsDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [isGeneratingAi, setIsGeneratingAi] = useState(false)
+  const [aiError, setAiError] = useState<{
+    reason: 'missing_key' | 'quota' | 'network' | 'error'
+    message: string
+  } | null>(null)
   const [saveStatus, setSaveStatus] = useState<'saved' | 'unsaved' | 'saving' | 'idle'>(
     existing ? 'saved' : 'idle',
+  )
+
+  useEffect(() => {
+    if (isServerStorage() && !secretsLoaded) {
+      void loadSecretStatus({ autoMigrate: true }).catch(() => {})
+    }
+  }, [secretsLoaded, loadSecretStatus])
+
+  const activeProvider = aiProviders[activeProviderId] || DEFAULT_AI_PROVIDERS[activeProviderId]
+  const hasConfiguredAiKey = Boolean(
+    activeProvider?.apiKey?.trim() || serverSecrets.providers[activeProviderId]?.hasKey,
   )
 
   // Refs for zero-loss auto-save flush
@@ -218,6 +273,7 @@ export function WeeklyReviewPanel({
     setNextWeekFocus(existing?.nextWeekFocus ?? '')
     setNotes(existing?.notes ?? '')
     setAiAnalysis(existing?.aiAnalysis ?? null)
+    setAiError(null)
     setIsDirty(false)
     setSaveStatus(existing ? 'saved' : 'idle')
   }, [weekStartDay, existing])
@@ -247,88 +303,78 @@ export function WeeklyReviewPanel({
     }
   }, [isDirty, save])
 
-  // Local smart analytical narrative generation
-  const handleGenerateLocalAnalysis = () => {
-    if (!weekStats) return
+  const buildAnalysisInput = useCallback((): WeeklyReviewAnalysisInput => {
+    const elapsedDays = activeDayKeys.length > 0 ? activeDayKeys : [weekStartDay]
+    return {
+      language,
+      weekStartDay,
+      weekEndDay,
+      activeDayCount: Math.max(1, elapsedDays.length),
+      weekDayKeys: elapsedDays,
+      weekStats,
+      scoreResult: weeklyScoreResult,
+      habits: snapshot.habits ?? [],
+      habitEntries: snapshot.habitEntries ?? [],
+      reflection: {
+        highlights: formRef.current.highlights,
+        challenges: formRef.current.challenges,
+        nextWeekFocus: formRef.current.nextWeekFocus,
+        notes: formRef.current.notes,
+      },
+    }
+  }, [
+    language,
+    weekStartDay,
+    weekEndDay,
+    activeDayKeys,
+    weekStats,
+    weeklyScoreResult,
+    snapshot.habits,
+    snapshot.habitEntries,
+  ])
+
+  // Real AI weekly analysis using user's active provider & server secrets proxy
+  const handleGenerateAiAnalysis = async () => {
+    if (!weekStats || isGeneratingAi) return
     setIsGeneratingAi(true)
+    setAiError(null)
 
-    setTimeout(() => {
-      const topDay = weekStats.bestDay ? formatDayLabel(weekStats.bestDay.day) : '—'
-      const lowDay = weekStats.weakestDay ? formatDayLabel(weekStats.weakestDay.day) : '—'
-      const focusHours = (weekStats.focusMinutes / 60).toFixed(1)
-      const rate = weekStats.completionRate
-
-      let performanceText = ''
-      if (rate >= 80) {
-        performanceText = `خروجی اجرایی این هفته بسیار قوی بود. نرخ تکمیل ${rate}٪ نشان می‌دهد برنامه‌ریزی واقع‌بینانه بوده و هماهنگی کم‌نظیری میان زمان‌های پیش‌بینی‌شده و توان تحویل وجود داشته است.`
-      } else if (rate >= 55) {
-        performanceText = `ریتم کاری باثبات با نرخ تکمیل ${rate}٪. بخش اصلی اهداف پوشش داده شده است، اما برای جلوگیری از انتقال تسک‌ها به هفته بعد، شکستن کارهای بزرگ به بخش‌های کوچکتر توصیه می‌شود.`
-      } else {
-        performanceText = `نرخ تکمیل ${rate}٪ نشان می‌دهد که حجم تعهدات ورودی فراتر از ظرفیت زمانی واقعی بوده یا چالش‌های پیش‌بینی‌نشده باعث وقفه در ریتم کار شده‌اند. بازبینی و اولویت‌بندی محدودتر برای هفته پیش‌رو ضروری است.`
+    try {
+      const result = await generateWeeklyReviewAiAnalysis(buildAnalysisInput())
+      if (!result.ok) {
+        setAiError({ reason: result.reason, message: result.error })
+        if (result.reason === 'missing_key') {
+          toast.info(t('reviewsWeeklyAiMissingKeyTitle'))
+        } else {
+          toast.error(result.error)
+        }
+        return
       }
 
-      let focusText = ''
-      const avgSession =
-        weekStats.focusSessions > 0
-          ? Math.round(weekStats.focusMinutes / weekStats.focusSessions)
-          : 0
-
-      if (weekStats.focusMinutes >= 480) {
-        focusText = `تمرکز پایدار و کار عمیق چشمگیر: ثبت ${focusHours} ساعت کار متمرکز در ${weekStats.focusSessions} جلسه (میانگین ${avgSession} دقیقه برای هر نشست). این پیوستگی ستون اصلی بهره‌وری شما بوده است.`
-      } else if (weekStats.focusMinutes >= 120) {
-        focusText = `تلاش‌های تمرکزی متوسط با ${focusHours} ساعت در قالب ${weekStats.focusSessions} نشست. برای بازدهی بیشتر، بلوک‌های تمرکز بدون وقفه را در روزهای اول هفته تثبیت کنید.`
-      } else {
-        focusText = `ساعات کار متمرکز ثبت‌شده (${focusHours} ساعت) محدود بوده است. پیشنهاد می‌شود جلسات Focus Timer را در آغاز روزهای کاری فعال کنید.`
-      }
-
-      const recs: string[] = []
-      if (weekStats.deadlineDiscipline < 75) {
-        recs.push(
-          '۱. مهلت‌های شناور: برای تسک‌های دارای ددلاین حاشیه امن در نظر بگیرید تا فشار انتهای هفته کاهش یابد.',
-        )
-      } else {
-        recs.push(
-          '۱. استمرار انضباط زمانی: رعایت سررسیدها عالی بوده است؛ همین استاندارد را برای هفته بعد حفظ کنید.',
-        )
-      }
-
-      if (weekStats.activeDays < 4) {
-        recs.push(
-          '۲. توزیع پیوسته بار کاری: پخش یکنواخت‌تر تسک‌ها در روزهای هفته از فرسودگی مقطعی جلوگیری می‌کند.',
-        )
-      } else {
-        recs.push(
-          '۲. بهره‌گیری از ثبات کاری: شما در اکثر روزهای هفته فعال بوده‌اید؛ از این مومنتوم برای پیشبرد پروژه‌های بلندمدت بهره ببرید.',
-        )
-      }
-
-      recs.push(
-        `۳. الگوبرداری از اوج عملکرد: بالاترین بازدهی شما در «${topDay}» ثبت شد. شرایط محیطی و برنامه‌ریزی آن روز را برای روزهای دیگر بازآفرینی کنید.`,
-      )
-
-      const narrative = [
-        `### 🏆 گزارش تحلیلی مرور عملکرد هفتگی`,
-        `• **نرخ تکمیل اهداف:** ${rate}٪ (${weekStats.completedTasks} از ${weekStats.plannedTasks} کار برنامه‌ریزی‌شده)`,
-        `• **زمان کار عمیق:** ${focusHours} ساعت (${weekStats.focusSessions} جلسه نشست تمرکز)`,
-        `• **انضباط مهلت‌ها:** ${weekStats.deadlineDiscipline}٪ (${weekStats.metDeadlines} سررسید رعایت‌شده)`,
-        `• **تداوم کاری:** ${weekStats.activeDays} روز فعال از ${activeDayKeys.length} روز سپری‌شده`,
-        `• **روز طلایی:** ${topDay} | **روز نیازمند توجه:** ${lowDay}`,
-        '',
-        `#### 💡 ارزیابی تحلیلی عملکرد:`,
-        performanceText,
-        '',
-        `#### ⏱ وضعیت کار عمیق و تمرکز:`,
-        focusText,
-        '',
-        `#### 🎯 ۳ راهکار راهبردی برای هفته آینده:`,
-        ...recs,
-      ].join('\n')
-
-      setAiAnalysis(narrative)
-      setIsDirty(true)
-      setIsGeneratingAi(false)
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
+      setAiAnalysis(result.analysis)
+      await save(currentWeekStartRef.current, {
+        ...formRef.current,
+        aiAnalysis: result.analysis,
+      })
       toast.success(t('reviewsWeeklyAiGeneratedAt'))
-    }, 350)
+    } finally {
+      setIsGeneratingAi(false)
+    }
+  }
+
+  // Offline deterministic fallback summary (always available without API key or internet)
+  const handleGenerateOfflineFallback = async () => {
+    if (!weekStats || isGeneratingAi) return
+    setAiError(null)
+    const summary = buildLocalWeeklyAnalysis(buildAnalysisInput())
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
+    setAiAnalysis(summary)
+    await save(currentWeekStartRef.current, {
+      ...formRef.current,
+      aiAnalysis: summary,
+    })
+    toast.success(t('reviewsWeeklyAiLocalGenerated'))
   }
 
   // Ctrl+Enter shortcut to save
@@ -443,31 +489,85 @@ export function WeeklyReviewPanel({
           title={t('reviewsWeeklyAiTitle')}
           icon={<Bot className="size-4 text-accent" />}
           actions={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleGenerateLocalAnalysis}
-              disabled={isGeneratingAi}
-            >
-              <Sparkles className="size-3.5 text-accent me-1.5" />
-              {isGeneratingAi
-                ? t('cWorking')
-                : aiAnalysis
-                  ? t('reviewsWeeklyAiRegenerate')
-                  : t('reviewsWeeklyAiGenerate')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleGenerateOfflineFallback()}
+                disabled={isGeneratingAi}
+              >
+                <WifiOff className="size-3.5 text-muted-foreground me-1.5" />
+                {t('reviewsWeeklyAiLocalBtn')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleGenerateAiAnalysis()}
+                disabled={isGeneratingAi}
+              >
+                <Sparkles className={cn('size-3.5 text-accent me-1.5', isGeneratingAi && 'animate-spin')} />
+                {isGeneratingAi
+                  ? t('reviewsWeeklyAiLoading')
+                  : aiAnalysis
+                    ? t('reviewsWeeklyAiRegenerate')
+                    : t('reviewsWeeklyAiGenerate')}
+              </Button>
+            </div>
           }
         />
-        <CardBody>
+        <CardBody className="flex flex-col gap-3">
+          {aiError || (!hasConfiguredAiKey && !isGeneratingAi && !aiAnalysis) ? (
+            <div
+              className={cn(
+                'flex flex-col gap-2.5 rounded-xl border p-3.5 text-xs',
+                aiError && aiError.reason !== 'missing_key'
+                  ? 'border-rose-500/30 bg-rose-500/10 text-rose-500'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+              )}
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    {aiError?.reason === 'missing_key' || !aiError
+                      ? t('reviewsWeeklyAiMissingKeyTitle')
+                      : t('reviewsWeeklyAiErrorTitle')}
+                  </p>
+                  <p className="opacity-90 leading-relaxed">
+                    {aiError ? aiError.message : t('reviewsWeeklyAiMissingKeyHint')}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <SafeSettingsLink
+                  to="/settings?tab=assistant"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <Settings className="size-3.5" />
+                  <span>{t('reviewsWeeklyAiOpenSettings')}</span>
+                </SafeSettingsLink>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleGenerateOfflineFallback()}
+                  disabled={isGeneratingAi}
+                >
+                  <WifiOff className="size-3.5 me-1.5" />
+                  {t('reviewsWeeklyAiLocalBtn')}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           {aiAnalysis ? (
             <div className="rounded-xl border border-accent/20 bg-background/60 p-4 text-sm whitespace-pre-line leading-relaxed">
               {aiAnalysis}
             </div>
-          ) : (
+          ) : !aiError && hasConfiguredAiKey ? (
             <p className="text-xs text-muted-foreground py-2 italic">
               {t('reviewsWeeklyAiEmpty')}
             </p>
-          )}
+          ) : null}
         </CardBody>
       </Card>
 

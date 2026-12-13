@@ -34,6 +34,196 @@ export interface CallAssistantResult {
   isQuotaError?: boolean
 }
 
+export interface ProviderCompletionMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface RequestProviderCompletionOptions {
+  provider: AIProviderState
+  systemPrompt: string
+  messages: ProviderCompletionMessage[]
+  hasServerKey?: boolean
+  temperature?: number
+  signal?: AbortSignal
+}
+
+export class AIProviderError extends Error {
+  isQuota: boolean
+  isMissingKey: boolean
+
+  constructor(message: string, opts?: { isQuota?: boolean; isMissingKey?: boolean }) {
+    super(message)
+    this.name = 'AIProviderError'
+    this.isQuota = Boolean(opts?.isQuota)
+    this.isMissingKey = Boolean(opts?.isMissingKey)
+  }
+}
+
+/**
+ * Low-level provider completion request shared by the Assistant chat and AI analysis features.
+ * Routes through `/api-proxy/*` when running in the browser so server `secrets.json` keys
+ * are injected automatically without exposing secrets in `localStorage`.
+ */
+export async function requestProviderCompletion(
+  options: RequestProviderCompletionOptions,
+): Promise<string> {
+  const {
+    provider,
+    systemPrompt,
+    messages,
+    hasServerKey = false,
+    temperature = 0.3,
+    signal,
+  } = options
+
+  const trimmedKey = provider.apiKey?.trim() || ''
+  if (!trimmedKey && !hasServerKey) {
+    throw new AIProviderError(
+      'کلید API برای این ارائه‌دهنده وارد نشده است. لطفاً در بخش تنظیمات دستیار، کلید معتبر را وارد کنید.',
+      { isMissingKey: true },
+    )
+  }
+
+  const modelToUse = provider.selectedModel || provider.availableModels[0] || 'gpt-4o-mini'
+
+  // ---------------------------------------------------- Google Gemini Native REST
+  if (provider.id === 'gemini') {
+    const { endpoint: rawEndpoint } = getProxyRequestConfig(
+      provider,
+      `/models/${modelToUse}:generateContent`,
+    )
+    const geminiEndpoint = trimmedKey
+      ? `${rawEndpoint}?key=${encodeURIComponent(trimmedKey)}`
+      : rawEndpoint
+
+    const geminiContents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> =
+      messages.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      }))
+
+    const response = await fetch(geminiEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: geminiContents,
+        generationConfig: {
+          temperature,
+        },
+      }),
+      signal,
+    })
+
+    if (!response.ok) {
+      let serverErrorMsg = ''
+      try {
+        const errorData = await response.json()
+        serverErrorMsg = errorData?.error?.message || errorData?.message || ''
+      } catch {
+        serverErrorMsg = await response.text().catch(() => '')
+      }
+
+      if (serverErrorMsg.includes('User location is not supported')) {
+        throw new AIProviderError(
+          'محدودیت جغرافیایی گوگل (User location is not supported): دسترسی به این مدل از IP فعلی شما توسط گوگل مسدود است. لطفاً از فیلترشکن استفاده کنید، یا از ارائه‌دهنده Groq یا مدل رایگان گوگل روی OpenRouter (google/gemini-2.0-flash-exp:free) استفاده نمایید.',
+        )
+      }
+
+      if (response.status === 401 || serverErrorMsg.toLowerCase().includes('api key not valid')) {
+        throw new AIProviderError(
+          `کلید API وارد شده برای گوگل جیمینای نامعتبر است (خطای ۴۰۱): ${serverErrorMsg}`,
+        )
+      }
+
+      if (response.status === 429) {
+        throw new AIProviderError(
+          `سهمیه گوگل به پایان رسیده است (خطای ۴۲۹): ${serverErrorMsg}`,
+          { isQuota: true },
+        )
+      }
+
+      throw new AIProviderError(
+        `خطای سرور گوگل جیمینای (${response.status}): ${serverErrorMsg || response.statusText}`,
+      )
+    }
+
+    const data = await response.json()
+    return (data.candidates?.[0]?.content?.parts?.[0]?.text || '') as string
+  }
+
+  // ---------------------------------------------------- OpenAI-compatible (OpenRouter, Groq, Mistral, Cerebras, Custom)
+  const { endpoint, extraHeaders } = getProxyRequestConfig(provider, '/chat/completions')
+  const headers = {
+    ...getProviderHeaders(provider.id, trimmedKey),
+    ...extraHeaders,
+  }
+
+  const messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    { role: 'system', content: systemPrompt },
+    ...messages.map((m) => ({ role: m.role, content: m.content })),
+  ]
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: modelToUse,
+      messages: messagesPayload,
+      temperature,
+    }),
+    signal,
+  })
+
+  if (!response.ok) {
+    let serverErrorMsg = ''
+    try {
+      const errorData = await response.json()
+      serverErrorMsg = errorData?.error?.message || errorData?.message || ''
+    } catch {
+      serverErrorMsg = await response.text().catch(() => '')
+    }
+
+    if (response.status === 401) {
+      throw new AIProviderError(
+        `کلید API وارد شده نامعتبر است (خطای ۴۰۱): ${serverErrorMsg}`,
+      )
+    }
+
+    if (
+      response.status === 402 ||
+      serverErrorMsg.toLowerCase().includes('balance') ||
+      serverErrorMsg.toLowerCase().includes('credit')
+    ) {
+      throw new AIProviderError(
+        `خطای عدم موجودی (کد ۴۰۲ Payment Required): این مدل در OpenRouter پولی است و نیاز به موجودی دلاری دارد.\nلطفاً از بخش بالای چت یا تنظیمات، یکی از مدل‌های رایگان (دارای پسوند :free) را انتخاب کنید:\n• meta-llama/llama-3.3-70b-instruct:free\n• google/gemini-2.0-flash-exp:free\n• qwen/qwen-2.5-72b-instruct:free\n• deepseek/deepseek-r1:free\n\nپیام دقیق سرور: ${serverErrorMsg}`,
+        { isQuota: true },
+      )
+    }
+
+    if (response.status === 429) {
+      throw new AIProviderError(
+        `سهمیه یا محدودیت نرخ درخواست ارائه‌دهنده به پایان رسیده است (خطای ۴۲۹): ${serverErrorMsg}`,
+        { isQuota: true },
+      )
+    }
+
+    if (response.status === 503) {
+      throw new AIProviderError(
+        `سرورهای ارائه‌دهنده در حال حاضر شلوغ هستند (خطای ۵۰۳): ${serverErrorMsg}`,
+      )
+    }
+
+    throw new AIProviderError(
+      `خطای سرور (${response.status}): ${serverErrorMsg || response.statusText}`,
+    )
+  }
+
+  const data = await response.json()
+  return (data.choices?.[0]?.message?.content || '') as string
+}
+
 /**
  * Sends a chat completion request to the active AI provider.
  * Implements:
@@ -82,160 +272,32 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
 
   // 3. Prepare messages payload
   const systemPrompt = buildSystemPrompt(workspaceData, customInstructions, webSources)
-
   const recentHistory = conversationHistory.slice(-6)
-  const modelToUse = provider.selectedModel || provider.availableModels[0] || 'gpt-4o-mini'
 
-  // Helper for fetch call supporting both Native Gemini API and OpenAI-compatible endpoints
   async function makeRequest(overrideUserPrompt?: string, assistantHistorySnippet?: string) {
-    // ---------------------------------------------------- Google Gemini Native REST
-    if (provider.id === 'gemini') {
-      const { endpoint: rawEndpoint } = getProxyRequestConfig(
-        provider,
-        `/models/${modelToUse}:generateContent`,
+    const historyMessages: ProviderCompletionMessage[] = recentHistory
+      .filter((m): m is AssistantMessage & { role: 'user' | 'assistant' } =>
+        m.role === 'user' || m.role === 'assistant',
       )
-      const geminiEndpoint = trimmedKey
-        ? `${rawEndpoint}?key=${encodeURIComponent(trimmedKey)}`
-        : rawEndpoint
-
-      const geminiContents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = []
-
-      for (const m of recentHistory) {
-        if (m.role === 'user') {
-          geminiContents.push({ role: 'user', parts: [{ text: m.content }] })
-        } else if (m.role === 'assistant') {
-          geminiContents.push({ role: 'model', parts: [{ text: m.content }] })
-        }
-      }
-
-      if (assistantHistorySnippet) {
-        geminiContents.push({ role: 'model', parts: [{ text: assistantHistorySnippet }] })
-      }
-
-      const promptToSend = overrideUserPrompt || userPrompt
-      geminiContents.push({ role: 'user', parts: [{ text: promptToSend }] })
-
-      const response = await fetch(geminiEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: geminiContents,
-          generationConfig: {
-            temperature: 0.3,
-          },
-        }),
-        signal,
-      })
-
-      if (!response.ok) {
-        let serverErrorMsg = ''
-        try {
-          const errorData = await response.json()
-          serverErrorMsg = errorData?.error?.message || errorData?.message || ''
-        } catch {
-          serverErrorMsg = await response.text().catch(() => '')
-        }
-
-        if (serverErrorMsg.includes('User location is not supported')) {
-          throw new Error(
-            'محدودیت جغرافیایی گوگل (User location is not supported): دسترسی به این مدل از IP فعلی شما توسط گوگل مسدود است. لطفاً از فیلترشکن استفاده کنید، یا از ارائه‌دهنده Groq یا مدل رایگان گوگل روی OpenRouter (google/gemini-2.0-flash-exp:free) استفاده نمایید.',
-          )
-        }
-
-        if (response.status === 401 || serverErrorMsg.toLowerCase().includes('api key not valid')) {
-          throw new Error(`کلید API وارد شده برای گوگل جیمینای نامعتبر است (خطای ۴۰۱): ${serverErrorMsg}`)
-        }
-
-        if (response.status === 429) {
-          const err = new Error(`سهمیه گوگل به پایان رسیده است (خطای ۴۲۹): ${serverErrorMsg}`)
-          ;(err as unknown as { isQuota: boolean }).isQuota = true
-          throw err
-        }
-
-        throw new Error(`خطای سرور گوگل جیمینای (${response.status}): ${serverErrorMsg || response.statusText}`)
-      }
-
-      const data = await response.json()
-      const content = data.candidates?.[0]?.content?.parts?.[0]?.text || ''
-      return content as string
-    }
-
-    // ---------------------------------------------------- OpenAI-compatible (OpenRouter, Groq, Mistral, Cerebras, Custom)
-    const { endpoint, extraHeaders } = getProxyRequestConfig(provider, '/chat/completions')
-    const headers = {
-      ...getProviderHeaders(provider.id, trimmedKey),
-      ...extraHeaders,
-    }
-
-    const messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-      { role: 'system', content: systemPrompt },
-    ]
-
-    for (const m of recentHistory) {
-      if (m.role === 'user' || m.role === 'assistant') {
-        messagesPayload.push({
-          role: m.role,
-          content: m.content,
-        })
-      }
-    }
+      .map((m) => ({ role: m.role, content: m.content }))
 
     if (assistantHistorySnippet) {
-      messagesPayload.push({ role: 'assistant', content: assistantHistorySnippet })
+      historyMessages.push({ role: 'assistant', content: assistantHistorySnippet })
     }
 
-    messagesPayload.push({
+    historyMessages.push({
       role: 'user',
       content: overrideUserPrompt || userPrompt,
     })
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: modelToUse,
-        messages: messagesPayload,
-        temperature: 0.3,
-      }),
+    return requestProviderCompletion({
+      provider,
+      systemPrompt,
+      messages: historyMessages,
+      hasServerKey,
+      temperature: 0.3,
       signal,
     })
-
-    if (!response.ok) {
-      let serverErrorMsg = ''
-      try {
-        const errorData = await response.json()
-        serverErrorMsg = errorData?.error?.message || errorData?.message || ''
-      } catch {
-        serverErrorMsg = await response.text().catch(() => '')
-      }
-
-      if (response.status === 401) {
-        throw new Error(`کلید API وارد شده نامعتبر است (خطای ۴۰۱): ${serverErrorMsg}`)
-      }
-
-      if (response.status === 402 || serverErrorMsg.toLowerCase().includes('balance') || serverErrorMsg.toLowerCase().includes('credit')) {
-        throw new Error(
-          `خطای عدم موجودی (کد ۴۰۲ Payment Required): این مدل در OpenRouter پولی است و نیاز به موجودی دلاری دارد.\nلطفاً از بخش بالای چت یا تنظیمات، یکی از مدل‌های رایگان (دارای پسوند :free) را انتخاب کنید:\n• meta-llama/llama-3.3-70b-instruct:free\n• google/gemini-2.0-flash-exp:free\n• qwen/qwen-2.5-72b-instruct:free\n• deepseek/deepseek-r1:free\n\nپیام دقیق سرور: ${serverErrorMsg}`,
-        )
-      }
-
-      if (response.status === 429) {
-        const err = new Error(`سهمیه یا محدودیت نرخ درخواست ارائه‌دهنده به پایان رسیده است (خطای ۴۲۹): ${serverErrorMsg}`)
-        ;(err as unknown as { isQuota: boolean }).isQuota = true
-        throw err
-      }
-
-      if (response.status === 503) {
-        throw new Error(`سرورهای ارائه‌دهنده در حال حاضر شلوغ هستند (خطای ۵۰۳): ${serverErrorMsg}`)
-      }
-
-      throw new Error(`خطای سرور (${response.status}): ${serverErrorMsg || response.statusText}`)
-    }
-
-    const data = await response.json()
-    const content = data.choices?.[0]?.message?.content || ''
-    return content as string
   }
 
   let rawOutput = ''
@@ -243,7 +305,7 @@ export async function callAssistant(options: CallAssistantOptions): Promise<Call
     rawOutput = await makeRequest()
   } catch (err) {
     const errorMsg = (err as Error).message || 'خطا در ارتباط با ارائه‌دهنده هوش مصنوعی.'
-    const isQuota = Boolean((err as unknown as { isQuota?: boolean })?.isQuota)
+    const isQuota = Boolean((err as AIProviderError)?.isQuota)
     return {
       message: errorMsg,
       error: errorMsg,

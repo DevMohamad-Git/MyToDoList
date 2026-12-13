@@ -242,7 +242,20 @@ export function SettingsPage() {
   const setActiveWorkspace = useWorkspaceStore((s) => s.setActive)
   const refresh = useWorkspaceStore((s) => s.refresh)
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general')
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    if (typeof window === 'undefined') return 'general'
+    const param = new URLSearchParams(window.location.search).get('tab')
+    if (
+      param === 'general' ||
+      param === 'planning' ||
+      param === 'scoring' ||
+      param === 'assistant' ||
+      param === 'data'
+    ) {
+      return param
+    }
+    return 'general'
+  })
   const [name, setName] = useState(workspace.name)
   const [description, setDescription] = useState(workspace.description)
   const [busy, setBusy] = useState(false)
