@@ -391,6 +391,21 @@ describe.each(['browser', 'server'] as const)(
       const afterDep = await goalRepo.addTransaction(goal.id, { type: 'deposit', amount: 250, note: 'Bonus' })
       expect(afterDep?.currentAmount).toBe(350)
       const txId = afterDep!.financialTransactions![0].id
+
+      const afterEditDeposit = await goalRepo.updateFinancialTransaction(goal.id, txId, {
+        amount: 400,
+        note: 'Updated Bonus',
+      })
+      expect(afterEditDeposit?.currentAmount).toBe(500)
+      expect(afterEditDeposit?.financialTransactions?.[0].note).toBe('Updated Bonus')
+
+      const afterEditToWithdraw = await goalRepo.updateFinancialTransaction(goal.id, txId, {
+        type: 'withdrawal',
+        amount: 50,
+      })
+      expect(afterEditToWithdraw?.currentAmount).toBe(50)
+      expect(afterEditToWithdraw?.financialTransactions?.[0].type).toBe('withdrawal')
+
       const afterDelTx = await goalRepo.deleteTransaction(goal.id, txId)
       expect(afterDelTx?.currentAmount).toBe(100)
 

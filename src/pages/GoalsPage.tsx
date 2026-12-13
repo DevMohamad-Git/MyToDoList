@@ -60,7 +60,7 @@ import {
   type Task,
 } from '@/types'
 import { cn } from '@/utils/cn'
-import { formatDate, fromDateInput, nowISO, toISO } from '@/utils/date'
+import { formatDate, fromDateInput, nowISO, toDayKey, toISO } from '@/utils/date'
 import { newId } from '@/utils/id'
 
 type GoalView = 'active' | 'achieved' | 'all'
@@ -86,6 +86,14 @@ export function GoalsPage() {
   const [txModalGoal, setTxModalGoal] = useState<Goal | null>(null)
   const [historyModalGoal, setHistoryModalGoal] = useState<Goal | null>(null)
   const [deleting, setDeleting] = useState<Goal | null>(null)
+
+  const activeHistoryGoal = useMemo(
+    () =>
+      historyModalGoal
+        ? (data?.goals.find((g) => g.id === historyModalGoal.id) ?? historyModalGoal)
+        : null,
+    [historyModalGoal, data?.goals],
+  )
 
   const projects = data?.projects ?? []
   const habits = data?.habits ?? []
@@ -357,8 +365,8 @@ export function GoalsPage() {
       />
 
       <GoalHistoryModal
-        goal={historyModalGoal}
-        open={historyModalGoal != null}
+        goal={activeHistoryGoal}
+        open={activeHistoryGoal != null}
         onClose={() => setHistoryModalGoal(null)}
       />
 
@@ -1817,7 +1825,17 @@ function GoalTransactionModal({
 /* Goal Financial History Modal                                               */
 /* -------------------------------------------------------------------------- */
 
-function GoalHistoryModal({
+function parseFinancialAmount(raw: string): number {
+  const normalized = raw
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[,\s٬،]/g, '')
+    .trim()
+  if (!normalized) return Number.NaN
+  return Number(normalized)
+}
+
+export function GoalHistoryModal({
   goal,
   open,
   onClose,
@@ -1827,10 +1845,62 @@ function GoalHistoryModal({
   onClose: () => void
 }) {
   const t = useT()
+  const [editingTxId, setEditingTxId] = useState<string | null>(null)
+  const [editType, setEditType] = useState<'deposit' | 'withdrawal'>('deposit')
+  const [editAmount, setEditAmount] = useState('')
+  const [editNote, setEditNote] = useState('')
+  const [editDate, setEditDate] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) {
+      setEditingTxId(null)
+      setBusy(false)
+    }
+  }, [open, goal?.id])
+
   if (!goal) return null
 
   const txs = [...(goal.financialTransactions ?? [])].reverse()
   const unit = goal.unit || 'تومان'
+
+  function startEditing(tx: FinancialTransaction) {
+    setEditingTxId(tx.id)
+    setEditType(tx.type)
+    setEditAmount(String(tx.amount))
+    setEditNote(tx.note ?? '')
+    setEditDate(toDayKey(tx.date))
+  }
+
+  async function saveEdit(tx: FinancialTransaction) {
+    if (!goal) return
+    const parsedAmount = parseFinancialAmount(editAmount)
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      toast.error(t('goalsTransactionInvalidAmountToast'))
+      return
+    }
+
+    const nextDate =
+      editDate && editDate !== toDayKey(tx.date)
+        ? new Date(`${editDate}T12:00:00`).toISOString()
+        : tx.date
+
+    setBusy(true)
+    try {
+      await goalRepo.updateFinancialTransaction(goal.id, tx.id, {
+        type: editType,
+        amount: parsedAmount,
+        note: editNote,
+        date: nextDate,
+      })
+      toast.success(t('goalsTransactionUpdatedToast'))
+      setEditingTxId(null)
+    } catch (error) {
+      toast.error((error as Error).message || t('goalsTransactionUpdateErrorToast'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Modal
@@ -1846,10 +1916,11 @@ function GoalHistoryModal({
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>
-            هدف: <strong className="text-foreground">{goal.title}</strong>
+            {t('goalsTransactionTargetGoal')}{' '}
+            <strong className="text-foreground">{goal.title}</strong>
           </span>
           <span>
-            موجودی فعلی:{' '}
+            {t('goalsTransactionCurrentBalance')}{' '}
             <strong className="font-mono text-accent">
               {(goal.currentAmount ?? 0).toLocaleString()} {unit}
             </strong>
@@ -1862,60 +1933,162 @@ function GoalHistoryModal({
           </p>
         ) : (
           <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-            {txs.map((tx) => (
-              <div key={tx.id} className="flex items-center justify-between p-2.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <div
-                    className={cn(
-                      'flex size-6 items-center justify-center rounded-full',
-                      tx.type === 'deposit'
-                        ? 'bg-emerald-500/10 text-emerald-500'
-                        : 'bg-rose-500/10 text-rose-500',
-                    )}
-                  >
-                    {tx.type === 'deposit' ? (
-                      <ArrowDownLeft className="size-3.5" />
-                    ) : (
-                      <ArrowUpRight className="size-3.5" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="font-semibold text-foreground">
-                      {tx.type === 'deposit' ? 'واریز' : 'برداشت'}
-                      {tx.note ? (
-                        <span className="ms-1 font-normal text-muted-foreground">
-                          — {tx.note}
-                        </span>
-                      ) : null}
+            {txs.map((tx) => {
+              const isEditing = editingTxId === tx.id
+              if (isEditing) {
+                return (
+                  <div key={tx.id} className="flex flex-col gap-2.5 bg-muted/20 p-3 text-xs">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditType('deposit')}
+                        disabled={busy}
+                        className={cn(
+                          'flex items-center justify-center gap-1 rounded-md border py-1.5 font-semibold transition-colors',
+                          editType === 'deposit'
+                            ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500'
+                            : 'border-border text-muted-foreground hover:bg-muted/40',
+                        )}
+                      >
+                        <ArrowDownLeft className="size-3.5" />
+                        <span>{t('goalsTransactionDepositLabel')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditType('withdrawal')}
+                        disabled={busy}
+                        className={cn(
+                          'flex items-center justify-center gap-1 rounded-md border py-1.5 font-semibold transition-colors',
+                          editType === 'withdrawal'
+                            ? 'border-rose-500 bg-rose-500/10 text-rose-500'
+                            : 'border-border text-muted-foreground hover:bg-muted/40',
+                        )}
+                      >
+                        <ArrowUpRight className="size-3.5" />
+                        <span>{t('goalsTransactionWithdrawalLabel')}</span>
+                      </button>
                     </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {formatDate(tx.date)}
-                    </div>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      'font-mono font-semibold tabular-nums',
-                      tx.type === 'deposit' ? 'text-emerald-500' : 'text-rose-500',
-                    )}
-                  >
-                    {tx.type === 'deposit' ? '+' : '-'}
-                    {tx.amount.toLocaleString()} {unit}
-                  </span>
-                  <IconButton
-                    label={t('goalsTransactionDelete')}
-                    onClick={async () => {
-                      await goalRepo.deleteTransaction(goal.id, tx.id)
-                      toast.success('تراکنش حذف شد و موجودی به‌روزرسانی گردید.')
-                    }}
-                  >
-                    <Trash2 className="size-3 text-muted-foreground hover:text-rose-400" />
-                  </IconButton>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Field label={`${t('goalsTransactionAmount')} (${unit})`} required htmlFor={`tx-edit-amount-${tx.id}`}>
+                        <Input
+                          id={`tx-edit-amount-${tx.id}`}
+                          type="text"
+                          dir="ltr"
+                          value={editAmount}
+                          disabled={busy}
+                          onChange={(e) => setEditAmount(e.target.value)}
+                          className="h-8 font-mono text-xs tabular-nums"
+                        />
+                      </Field>
+                      <Field label={t('goalsTransactionDate')}>
+                        <JalaliDatePicker value={editDate} onChange={setEditDate} />
+                      </Field>
+                    </div>
+
+                    <Field label={t('goalsTransactionNote')} htmlFor={`tx-edit-note-${tx.id}`}>
+                      <Input
+                        id={`tx-edit-note-${tx.id}`}
+                        value={editNote}
+                        disabled={busy}
+                        onChange={(e) => setEditNote(e.target.value)}
+                        placeholder={t('goalsTransactionNotePlaceholder')}
+                        className="h-8 text-xs"
+                      />
+                    </Field>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setEditingTxId(null)}
+                      >
+                        {t('cCancel')}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void saveEdit(tx)}
+                      >
+                        {t('goalsTransactionUpdateAction')}
+                      </Button>
+                    </div>
+                  </div>
+                )
+              }
+
+              return (
+                <div key={tx.id} className="flex items-center justify-between p-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={cn(
+                        'flex size-6 items-center justify-center rounded-full',
+                        tx.type === 'deposit'
+                          ? 'bg-emerald-500/10 text-emerald-500'
+                          : 'bg-rose-500/10 text-rose-500',
+                      )}
+                    >
+                      {tx.type === 'deposit' ? (
+                        <ArrowDownLeft className="size-3.5" />
+                      ) : (
+                        <ArrowUpRight className="size-3.5" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="font-semibold text-foreground">
+                        {tx.type === 'deposit'
+                          ? t('goalsTransactionDepositLabel')
+                          : t('goalsTransactionWithdrawalLabel')}
+                        {tx.note ? (
+                          <span className="ms-1 font-normal text-muted-foreground">
+                            — {tx.note}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {formatDate(tx.date)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        'font-mono font-semibold tabular-nums',
+                        tx.type === 'deposit' ? 'text-emerald-500' : 'text-rose-500',
+                      )}
+                    >
+                      {tx.type === 'deposit' ? '+' : '-'}
+                      {tx.amount.toLocaleString()} {unit}
+                    </span>
+                    <IconButton
+                      label={t('goalsTransactionEdit')}
+                      disabled={busy}
+                      onClick={() => startEditing(tx)}
+                    >
+                      <Pencil className="size-3 text-muted-foreground hover:text-accent" />
+                    </IconButton>
+                    <IconButton
+                      label={t('goalsTransactionDelete')}
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true)
+                        try {
+                          await goalRepo.deleteTransaction(goal.id, tx.id)
+                          toast.success(t('goalsTransactionDeletedToast'))
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3 text-muted-foreground hover:text-rose-400" />
+                    </IconButton>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

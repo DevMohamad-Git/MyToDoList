@@ -213,9 +213,9 @@ export function AssistantPage() {
       </div>
 
       {/* ------------------------------------------------ Main Content -- */}
-      <div className="relative flex flex-1 overflow-hidden">
+      <div className="relative flex flex-1 min-h-0 overflow-hidden">
         {/* Chat Stream Area */}
-        <div className="flex flex-1 flex-col overflow-y-auto px-4 py-4">
+        <div className="flex flex-1 min-h-0 flex-col overflow-y-auto px-4 py-4">
           {/* API Key Missing Alert */}
           {!hasApiKey ? (
             <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-500">

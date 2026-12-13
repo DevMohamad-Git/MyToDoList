@@ -30,16 +30,27 @@ import {
   toast,
 } from '@/components/ui'
 import { ENTITY_COLORS } from '@/config/constants'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
+import { goalRepo } from '@/storage/goalRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { useWorkspaceId } from '@/stores/workspace'
-import { PROJECT_STATUSES, type Project, type ProjectStatus } from '@/types'
+import {
+  PRIORITIES,
+  PROJECT_STATUSES,
+  type Goal,
+  type ID,
+  type Priority,
+  type Project,
+  type ProjectStatus,
+} from '@/types'
+import { cn } from '@/utils/cn'
 import { formatDuration } from '@/utils/date'
 import { byOrderThenCreated } from '@/utils/math'
 import { useProjectsData } from '@/hooks/useProjectsData'
 import { ProjectCard } from '@/components/projects/ProjectCard'
 import { ProjectKanban } from '@/components/projects/ProjectKanban'
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
-import { projectStatusLabel, useT } from '@/i18n'
+import { priorityLabel, projectStatusLabel, useT } from '@/i18n'
 
 type StatusFilter = 'active' | 'planning' | 'on_hold' | 'completed' | 'all'
 type SortBy = 'order' | 'deadline_asc' | 'progress_desc' | 'progress_asc' | 'priority_desc' | 'name_asc'
@@ -420,6 +431,7 @@ function ProjectsPageContent() {
       <CreateProjectModal
         open={createOpen}
         defaultStatus={createDefaultStatus}
+        goals={data?.goals}
         onClose={() => setCreateOpen(false)}
       />
 
@@ -438,10 +450,12 @@ function ProjectsPageContent() {
 export function CreateProjectModal({
   open,
   defaultStatus = 'planning',
+  goals: goalsProp,
   onClose,
 }: {
   open: boolean
   defaultStatus?: ProjectStatus
+  goals?: Goal[]
   onClose: () => void
 }) {
   const t = useT()
@@ -450,13 +464,27 @@ export function CreateProjectModal({
   const [description, setDescription] = useState('')
   const [color, setColor] = useState(ENTITY_COLORS[0])
   const [status, setStatus] = useState<ProjectStatus>(defaultStatus)
+  const [priority, setPriority] = useState<Priority>('medium')
   const [deadline, setDeadline] = useState('')
+  const [selectedGoalIds, setSelectedGoalIds] = useState<ID[]>([])
   const [busy, setBusy] = useState(false)
 
-  // Sync default status when modal opens
+  const queriedGoals = useReactiveQuery(
+    () => (open && goalsProp === undefined && workspaceId ? goalRepo.list(workspaceId, ['active']) : []),
+    [workspaceId, open, goalsProp],
+  )
+
+  const activeGoals = useMemo(
+    () => (goalsProp ?? queriedGoals ?? []).filter((g) => g.status === 'active'),
+    [goalsProp, queriedGoals],
+  )
+
+  // Sync defaults when modal opens
   useEffect(() => {
     if (open) {
       setStatus(defaultStatus)
+      setPriority('medium')
+      setSelectedGoalIds([])
     }
   }, [open, defaultStatus])
 
@@ -464,18 +492,24 @@ export function CreateProjectModal({
     if (!name.trim()) return
     setBusy(true)
     try {
-      await projectRepo.create(workspaceId, {
+      const created = await projectRepo.create(workspaceId, {
         name: name.trim(),
         description: description.trim(),
         color,
         status,
+        priority,
         deadline: deadline ? new Date(`${deadline}T12:00:00`).toISOString() : null,
       })
+      if (selectedGoalIds.length > 0) {
+        await Promise.all(selectedGoalIds.map((goalId) => goalRepo.linkProject(goalId, created.id)))
+      }
       toast.success(t('projectsToastCreated'))
       setName('')
       setDescription('')
       setStatus(defaultStatus)
+      setPriority('medium')
       setDeadline('')
+      setSelectedGoalIds([])
       onClose()
     } catch (error) {
       toast.error((error as Error).message || t('projectsToastCreateError'))
@@ -518,9 +552,10 @@ export function CreateProjectModal({
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t('projectsFieldStatus')}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t('projectsFieldStatus')} htmlFor="np-status">
             <select
+              id="np-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as ProjectStatus)}
               className="h-9 w-full cursor-pointer rounded-lg border border-input bg-background px-3 text-sm focus:border-accent focus:outline-none"
@@ -532,10 +567,55 @@ export function CreateProjectModal({
               ))}
             </select>
           </Field>
+          <Field label={t('projectsFieldPriority')} htmlFor="np-priority">
+            <select
+              id="np-priority"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as Priority)}
+              className="h-9 w-full cursor-pointer rounded-lg border border-input bg-background px-3 text-sm focus:border-accent focus:outline-none"
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {priorityLabel(p)}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label={t('projectsFieldDeadline')}>
             <JalaliDatePicker value={deadline} onChange={(v) => setDeadline(v)} />
           </Field>
         </div>
+        <Field label={t('projectsFieldLinkedGoals')} hint={t('projectsFieldLinkedGoalsHint')}>
+          {activeGoals.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t('projectsNoActiveGoals')}</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {activeGoals.map((goal) => {
+                const selected = selectedGoalIds.includes(goal.id)
+                return (
+                  <button
+                    key={goal.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      setSelectedGoalIds((cur) =>
+                        selected ? cur.filter((id) => id !== goal.id) : [...cur, goal.id],
+                      )
+                    }
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-xs transition-colors',
+                      selected
+                        ? 'border-accent bg-accent/10 font-medium text-accent'
+                        : 'border-border text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {goal.title}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </Field>
         <Field label={t('projectsFieldColour')}>
           <div className="flex flex-wrap gap-1.5">
             {ENTITY_COLORS.map((c) => (

@@ -201,6 +201,78 @@ export const goalRepo = {
     return next
   },
 
+  async updateFinancialTransaction(
+    goalId: ID,
+    transactionId: ID,
+    patch: Partial<Pick<FinancialTransaction, 'type' | 'amount' | 'note' | 'date'>>,
+  ): Promise<Goal | undefined> {
+    const goal = await goalRepo.get(goalId)
+    if (!goal || !goal.financialTransactions) return undefined
+    const existing = goal.financialTransactions.find((t) => t.id === transactionId)
+    if (!existing) return goal
+
+    let nextAmountValue = existing.amount
+    if (patch.amount !== undefined) {
+      const parsed = Number(patch.amount)
+      if (!Number.isFinite(parsed) || parsed <= 0) return goal
+      nextAmountValue = parsed
+    }
+
+    const nextType = patch.type ?? existing.type
+    const nextNote = patch.note !== undefined ? patch.note.trim() : (existing.note ?? '')
+    const nextDate = patch.date !== undefined ? patch.date || existing.date : existing.date
+
+    const current = goal.currentAmount ?? 0
+    const oldSigned = existing.type === 'deposit' ? existing.amount : -existing.amount
+    const newSigned = nextType === 'deposit' ? nextAmountValue : -nextAmountValue
+    const nextBalance = Math.max(0, current - oldSigned + newSigned)
+
+    const transactions = goal.financialTransactions.map((t) =>
+      t.id === transactionId
+        ? {
+            ...t,
+            type: nextType,
+            amount: nextAmountValue,
+            note: nextNote,
+            date: nextDate,
+          }
+        : t,
+    )
+
+    if (isServerStorage()) {
+      const updated = await apiPatchOptional<Goal>(`/api/goals/${encodeURIComponent(goalId)}`, {
+        currentAmount: nextBalance,
+        financialTransactions: transactions,
+      })
+      if (updated) {
+        await logActivity(
+          goal.workspaceId,
+          'goal_updated',
+          'goal',
+          goalId,
+          `Updated financial transaction on goal “${goal.title}”`,
+        )
+      }
+      return updated
+    }
+
+    const next: Goal = {
+      ...goal,
+      currentAmount: nextBalance,
+      financialTransactions: transactions,
+      updatedAt: nowISO(),
+    }
+    await db.goals.put(next)
+    await logActivity(
+      goal.workspaceId,
+      'goal_updated',
+      'goal',
+      goalId,
+      `Updated financial transaction on goal “${goal.title}”`,
+    )
+    return next
+  },
+
   async deleteTransaction(goalId: ID, transactionId: ID): Promise<Goal | undefined> {
     const goal = await goalRepo.get(goalId)
     if (!goal || !goal.financialTransactions) return undefined

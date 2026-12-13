@@ -60,6 +60,8 @@ export function AppShell() {
   }
 
   const isMoreRouteActive = MORE_NAV_ITEMS.some((item) => location.pathname === item.to)
+  const isAssistantRoute =
+    location.pathname === '/assistant' || location.pathname.startsWith('/assistant/')
 
   // Background focus timer status & shell-level context synchronization
   const focusRunning = useFocusStore((s) => s.running)
@@ -218,7 +220,7 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-2 border-b border-border px-3 py-2 lg:hidden">
           <Button
             variant="ghost"
@@ -250,8 +252,18 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1600px] p-4 sm:p-6">
+        <main
+          className={cn(
+            'min-w-0 flex-1 min-h-0',
+            isAssistantRoute ? 'overflow-hidden' : 'overflow-y-auto',
+          )}
+        >
+          <div
+            className={cn(
+              'mx-auto w-full max-w-[1600px]',
+              isAssistantRoute ? 'h-full' : 'p-4 sm:p-6',
+            )}
+          >
             <Outlet />
           </div>
         </main>
