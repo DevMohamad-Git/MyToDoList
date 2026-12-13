@@ -19,9 +19,16 @@ export interface ServiceWorkerLike {
   removeEventListener: (type: 'controllerchange', listener: () => void) => void
 }
 
+const LEGACY_HTML_CACHE_NAME = 'flowos-html-navigation'
+
+export interface CacheStorageLike {
+  delete: (cacheName: string) => Promise<boolean>
+}
+
 export interface RegisterServiceWorkerOptions {
   enabled?: boolean
   serviceWorker?: ServiceWorkerLike
+  cacheStorage?: CacheStorageLike
   reload?: () => void
 }
 
@@ -34,6 +41,9 @@ export function registerServiceWorkerUpdates(
     (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
       ? (navigator.serviceWorker as unknown as ServiceWorkerLike)
       : undefined)
+  const cacheStorage =
+    options.cacheStorage ??
+    (typeof caches !== 'undefined' ? (caches as CacheStorageLike) : undefined)
   const reload =
     options.reload ??
     (() => {
@@ -44,6 +54,11 @@ export function registerServiceWorkerUpdates(
 
   if (!enabled || !sw) {
     return () => {}
+  }
+
+  // Remove any legacy HTML navigation cache left by earlier SW versions.
+  if (cacheStorage) {
+    void cacheStorage.delete(LEGACY_HTML_CACHE_NAME).catch(() => {})
   }
 
   let disposed = false

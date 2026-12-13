@@ -94,8 +94,8 @@ export function PlannerPage() {
   const settings = useSettings()
 
   const today = useCurrentDay()
-  const [day, setDay] = useState(() => today)
-  const prevTodayRef = useRef(today)
+  const [selectedDay, setSelectedDay] = useState<string | null>(null)
+  const day = selectedDay ?? today
   const [zoom, setZoom] = useState<'compact' | 'full'>('compact')
   const [proposal, setProposal] = useState<PlanProposal | null>(null)
   const [reschedulePlan, setReschedulePlan] = useState<ReschedulePlan | null>(null)
@@ -133,14 +133,10 @@ export function PlannerPage() {
   )
   const [permission, setPermission] = useState(getNotificationPermission())
 
-  // Auto-advance the selected day past midnight if the user was viewing "today"
+  // Clear daily transition alerts and refresh clock when local day changes
   useEffect(() => {
-    if (prevTodayRef.current === today) return
-    const previousToday = prevTodayRef.current
-    prevTodayRef.current = today
     alertedTaskIdsRef.current.clear()
     setNow(new Date())
-    setDay((currentDay) => (currentDay === previousToday ? today : currentDay))
   }, [today])
 
   // Live ticker: updates "now" every 20s only while visible and on window focus/wake; global background reminders stay active via useTaskReminders
@@ -327,8 +323,12 @@ export function PlannerPage() {
     }
   }, [now, day, today, plan.blocks, notificationsEnabled, t])
 
+  function handleSelectDay(nextDay: string) {
+    setSelectedDay(nextDay === today ? null : nextDay)
+  }
+
   function shiftDay(delta: number) {
-    setDay(toDayKey(addDays(fromDayKey(day), delta)))
+    handleSelectDay(toDayKey(addDays(fromDayKey(day), delta)))
   }
 
   function handleSlotClick(slotHour: number) {
@@ -688,7 +688,7 @@ export function PlannerPage() {
           </Button>
           <JalaliDatePicker
             value={day}
-            onChange={(v) => v && setDay(v)}
+            onChange={(v) => v && handleSelectDay(v)}
             className="w-44"
           />
           <Button variant="outline" size="icon" aria-label={t('plannerNextDay')} onClick={() => shiftDay(1)}>
@@ -701,7 +701,7 @@ export function PlannerPage() {
               const freshNow = new Date()
               refreshCurrentDay()
               setNow(freshNow)
-              setDay(toDayKey(freshNow))
+              setSelectedDay(null)
             }}
           >
             {t('plannerToday')}

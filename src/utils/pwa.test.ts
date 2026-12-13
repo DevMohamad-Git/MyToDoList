@@ -64,6 +64,22 @@ describe('registerServiceWorkerUpdates', () => {
     expect(mock.listenerCount()).toBe(0)
   })
 
+  it('deletes the legacy flowos-html-navigation cache on startup', async () => {
+    const mock = createMockSW({ state: 'activated' })
+    const deleteCache = vi.fn().mockResolvedValue(true)
+
+    const cleanup = registerServiceWorkerUpdates({
+      enabled: true,
+      serviceWorker: mock.sw,
+      cacheStorage: { delete: deleteCache },
+      reload: vi.fn(),
+    })
+
+    await Promise.resolve()
+    expect(deleteCache).toHaveBeenCalledWith('flowos-html-navigation')
+    cleanup()
+  })
+
   it('does not reload on first-ever Service Worker installation when no prior controller existed', async () => {
     const mock = createMockSW(null)
     const reload = vi.fn()

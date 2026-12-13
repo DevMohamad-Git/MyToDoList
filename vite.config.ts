@@ -95,18 +95,13 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
-            // Always prefer fresh index.html from the local server on navigation;
-            // fall back to the cached shell only when offline.
+            // Never serve index.html from Service Worker cache on navigation;
+            // always hit the local server even if cold startup takes > 2s.
             urlPattern: ({ request, url }) =>
               request.mode === 'navigate' &&
               !url.pathname.startsWith('/api/') &&
               !url.pathname.startsWith('/api-proxy/'),
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'flowos-html-navigation',
-              networkTimeoutSeconds: 2,
-              cacheableResponse: { statuses: [200] },
-            },
+            handler: 'NetworkOnly',
           },
         ],
       },
