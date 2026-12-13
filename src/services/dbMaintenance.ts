@@ -1,15 +1,8 @@
-import { apiDelete, apiGet } from '@/api/client'
+import { apiDelete, apiGet, apiPost, apiRequestJson } from '@/api/client'
 import { db } from '@/database/db'
-import { activityRepo, logActivity } from '@/storage/activityRepo'
-import { attachmentRepo } from '@/storage/attachmentRepo'
+import { logActivity } from '@/storage/activityRepo'
 import { isServerStorage } from '@/storage/driver'
-import { goalRepo } from '@/storage/goalRepo'
-import { habitRepo } from '@/storage/habitRepo'
 import { metaRepo } from '@/storage/metaRepo'
-import { projectRepo } from '@/storage/projectRepo'
-import { reviewRepo } from '@/storage/reviewRepo'
-import { taskRepo } from '@/storage/taskRepo'
-import { focusRepo, timeRepo } from '@/storage/timeRepo'
 import { exportWorkspace, importBundle, serializeBundle, type ExportBundle } from '@/services/importExport'
 import type { ID, Task } from '@/types'
 import { nowISO } from '@/utils/date'
@@ -54,7 +47,6 @@ export interface OptimizationOptions {
   purgeOrphanBlobs?: boolean
   fixDanglingReferences?: boolean
   resyncDurations?: boolean
-  pruneActivityDays?: number | null // e.g. 30, 60, 90 or null to keep all
   archiveCompletedDays?: number | null // e.g. 14, 30 or null
 }
 
@@ -84,7 +76,12 @@ export interface LocalSnapshotMeta {
  * Perform a non-destructive audit of database integrity, orphan records, and space usage.
  */
 export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagnostics> {
-  const serverMode = isServerStorage()
+  if (isServerStorage()) {
+    return apiGet<DatabaseDiagnostics>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/maintenance/diagnose`,
+      { suppressConnectionError: true },
+    )
+  }
 
   const [
     tasks,
@@ -99,51 +96,23 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
     activityLogs,
     attachments,
     blobs,
-  ] = serverMode
-    ? await Promise.all([
-        taskRepo.allForWorkspace(workspaceId),
-        projectRepo.list(workspaceId),
-        goalRepo.list(workspaceId),
-        habitRepo.list(workspaceId, true),
-        habitRepo.entries(workspaceId),
-        timeRepo.forWorkspace(workspaceId),
-        focusRepo.forWorkspace(workspaceId),
-        reviewRepo.allDaily(workspaceId),
-        reviewRepo.allWeekly(workspaceId),
-        activityRepo.recent(workspaceId, 1000),
-        attachmentRepo.forWorkspace(workspaceId),
-        Promise.resolve([] as Array<{ key: string; workspaceId: ID; blob: Blob }>),
-      ])
-    : await Promise.all([
-        db.tasks.where('workspaceId').equals(workspaceId).toArray(),
-        db.projects.where('workspaceId').equals(workspaceId).toArray(),
-        db.goals.where('workspaceId').equals(workspaceId).toArray(),
-        db.habits.where('workspaceId').equals(workspaceId).toArray(),
-        db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
-        db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
-        db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
-        db.dailyReviews.where('workspaceId').equals(workspaceId).toArray(),
-        db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray(),
-        db.activity.where('workspaceId').equals(workspaceId).toArray(),
-        db.attachments.where('workspaceId').equals(workspaceId).toArray(),
-        db.blobs.where('workspaceId').equals(workspaceId).toArray(),
-      ])
+  ] = await Promise.all([
+    db.tasks.where('workspaceId').equals(workspaceId).toArray(),
+    db.projects.where('workspaceId').equals(workspaceId).toArray(),
+    db.goals.where('workspaceId').equals(workspaceId).toArray(),
+    db.habits.where('workspaceId').equals(workspaceId).toArray(),
+    db.habitEntries.where('workspaceId').equals(workspaceId).toArray(),
+    db.timeEntries.where('workspaceId').equals(workspaceId).toArray(),
+    db.focusSessions.where('workspaceId').equals(workspaceId).toArray(),
+    db.dailyReviews.where('workspaceId').equals(workspaceId).toArray(),
+    db.weeklyReviews.where('workspaceId').equals(workspaceId).toArray(),
+    db.activity.where('workspaceId').equals(workspaceId).toArray(),
+    db.attachments.where('workspaceId').equals(workspaceId).toArray(),
+    db.blobs.where('workspaceId').equals(workspaceId).toArray(),
+  ])
 
   let storageEstimate: { usage: number; quota: number } | null = null
-  if (serverMode) {
-    try {
-      const status = await apiGet<{
-        database?: { sizeBytes?: number }
-        attachments?: { totalBytes?: number }
-      }>('/api/storage/status', { suppressConnectionError: true })
-      storageEstimate = {
-        usage: (status.database?.sizeBytes ?? 0) + (status.attachments?.totalBytes ?? 0),
-        quota: 0,
-      }
-    } catch {
-      // Ignore if status endpoint is unavailable
-    }
-  } else if (navigator.storage?.estimate) {
+  if (navigator.storage?.estimate) {
     try {
       const est = await navigator.storage.estimate()
       storageEstimate = { usage: est.usage ?? 0, quota: est.quota ?? 0 }
@@ -162,21 +131,15 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
   let orphanedBlobsBytes = 0
   let blobsTotalBytes = 0
 
-  if (serverMode) {
-    for (const a of attachments) {
-      blobsTotalBytes += a.size ?? 0
-    }
-  } else {
-    const referencedBlobKeys = new Set(
-      attachments.map((a) => a.blobKey).filter((k): k is string => Boolean(k)),
-    )
-    for (const b of blobs) {
-      const size = b.blob?.size ?? 0
-      blobsTotalBytes += size
-      if (!referencedBlobKeys.has(b.key)) {
-        orphanedBlobsCount++
-        orphanedBlobsBytes += size
-      }
+  const referencedBlobKeys = new Set(
+    attachments.map((a) => a.blobKey).filter((k): k is string => Boolean(k)),
+  )
+  for (const b of blobs) {
+    const size = b.blob?.size ?? 0
+    blobsTotalBytes += size
+    if (!referencedBlobKeys.has(b.key)) {
+      orphanedBlobsCount++
+      orphanedBlobsBytes += size
     }
   }
 
@@ -184,7 +147,7 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
   const existingBlobKeys = new Set(blobs.map((b) => b.key))
   let brokenAttachmentsCount = 0
   for (const a of attachments) {
-    if (!serverMode && a.storage === 'indexeddb' && a.blobKey && !existingBlobKeys.has(a.blobKey)) {
+    if (a.storage === 'indexeddb' && a.blobKey && !existingBlobKeys.has(a.blobKey)) {
       brokenAttachmentsCount++
     } else if (a.taskId && !taskMap.has(a.taskId)) {
       brokenAttachmentsCount++
@@ -264,7 +227,6 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
   penalty += desyncedDurationsCount * 2
   penalty += orphanedHabitEntriesCount * 2
   penalty += orphanedTimeEntriesCount * 2
-  if (oldActivityLogsCount > 500) penalty += 5
   if (staleCompletedTasksCount > 50) penalty += 5
 
   const healthScore = Math.max(0, Math.min(100, Math.round(100 - penalty)))
@@ -297,7 +259,7 @@ export async function diagnoseWorkspace(workspaceId: ID): Promise<DatabaseDiagno
       reviewsCount: dailyReviews.length + weeklyReviews.length,
       activityLogsCount: activityLogs.length,
       attachmentsCount: attachments.length,
-      blobsCount: serverMode ? attachments.length : blobs.length,
+      blobsCount: blobs.length,
       blobsTotalBytes,
     },
     anomalies: {
@@ -326,9 +288,20 @@ export async function optimizeAndVacuumWorkspace(
     purgeOrphanBlobs = true,
     fixDanglingReferences = true,
     resyncDurations = true,
-    pruneActivityDays = null,
     archiveCompletedDays = null,
   } = options
+
+  if (isServerStorage()) {
+    return apiPost<OptimizationResult>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/maintenance/optimize`,
+      {
+        purgeOrphanBlobs,
+        fixDanglingReferences,
+        resyncDurations,
+        archiveCompletedDays,
+      },
+    )
+  }
 
   const result: OptimizationResult = {
     freedBytes: 0,
@@ -341,141 +314,6 @@ export async function optimizeAndVacuumWorkspace(
     removedOrphanTimeEntries: 0,
     prunedActivityLogs: 0,
     archivedCompletedTasks: 0,
-  }
-
-  if (isServerStorage()) {
-    const [tasks, projects, goals, habits, habitEntries, timeEntries, attachments] =
-      await Promise.all([
-        taskRepo.allForWorkspace(workspaceId),
-        projectRepo.list(workspaceId),
-        goalRepo.list(workspaceId),
-        habitRepo.list(workspaceId, true),
-        habitRepo.entries(workspaceId),
-        timeRepo.forWorkspace(workspaceId),
-        attachmentRepo.forWorkspace(workspaceId),
-      ])
-
-    const taskMap = new Map<ID, Task>(tasks.map((t) => [t.id, t]))
-    const projectIds = new Set(projects.map((p) => p.id))
-    const goalIds = new Set(goals.map((g) => g.id))
-    const habitIds = new Set(habits.map((h) => h.id))
-
-    for (const a of attachments) {
-      if ((a.taskId && !taskMap.has(a.taskId)) || (a.projectId && !projectIds.has(a.projectId))) {
-        await attachmentRepo.remove(a.id)
-        result.fixedBrokenAttachments++
-      }
-    }
-
-    const durationByTaskId = new Map<ID, number>()
-    for (const te of timeEntries) {
-      if (te.taskId) {
-        durationByTaskId.set(te.taskId, (durationByTaskId.get(te.taskId) ?? 0) + (te.duration || 0))
-      }
-    }
-
-    const archiveCutoff =
-      archiveCompletedDays != null
-        ? new Date(Date.now() - archiveCompletedDays * 24 * 60 * 60 * 1000).toISOString()
-        : null
-
-    for (const t of tasks) {
-      const patch: Partial<Task> = {}
-      let changed = false
-
-      if (fixDanglingReferences) {
-        if (t.parentTaskId && (!taskMap.has(t.parentTaskId) || t.parentTaskId === t.id)) {
-          patch.parentTaskId = null
-          result.fixedParentTasks++
-          changed = true
-        }
-        if (t.dependencies && t.dependencies.length > 0) {
-          const validDeps = t.dependencies.filter((depId) => taskMap.has(depId) && depId !== t.id)
-          if (validDeps.length !== t.dependencies.length) {
-            result.fixedDependencies += t.dependencies.length - validDeps.length
-            patch.dependencies = validDeps
-            changed = true
-          }
-        }
-        if (t.projectId && !projectIds.has(t.projectId)) {
-          patch.projectId = null
-          changed = true
-        }
-        if (t.goalId && !goalIds.has(t.goalId)) {
-          patch.goalId = null
-          changed = true
-        }
-      }
-
-      if (resyncDurations) {
-        const realSum = durationByTaskId.get(t.id) ?? 0
-        if (t.actualDuration !== realSum) {
-          patch.actualDuration = realSum
-          result.resyncedDurations++
-          changed = true
-        }
-      }
-
-      if (
-        archiveCutoff &&
-        !t.archived &&
-        t.status === 'completed' &&
-        t.completedAt &&
-        t.completedAt < archiveCutoff
-      ) {
-        patch.archived = true
-        result.archivedCompletedTasks++
-        changed = true
-      }
-
-      if (changed) {
-        await taskRepo.update(t.id, patch)
-      }
-    }
-
-    for (const he of habitEntries) {
-      if (!habitIds.has(he.habitId)) {
-        await apiDelete(`/api/habit-entries/${encodeURIComponent(he.id)}`)
-        result.removedOrphanHabitEntries++
-      }
-    }
-
-    for (const te of timeEntries) {
-      const patch: { taskId?: ID | null; projectId?: ID | null } = {}
-      let changed = false
-      if (te.taskId && !taskMap.has(te.taskId)) {
-        patch.taskId = null
-        result.removedOrphanTimeEntries++
-        changed = true
-      }
-      if (te.projectId && !projectIds.has(te.projectId)) {
-        patch.projectId = null
-        changed = true
-      }
-      if (changed) {
-        await timeRepo.update(te.id, patch)
-      }
-    }
-
-    if (pruneActivityDays != null && pruneActivityDays > 0) {
-      result.prunedActivityLogs = await activityRepo.pruneOlderThan(workspaceId, pruneActivityDays)
-    }
-
-    await logActivity(
-      workspaceId,
-      'task_updated',
-      'workspace',
-      workspaceId,
-      `Database vacuum & optimization completed: ${result.removedOrphanBlobs} orphaned blobs removed, ${result.resyncedDurations} durations resynced, ${result.prunedActivityLogs} logs pruned`,
-      {
-        freedBytes: result.freedBytes,
-        removedOrphanBlobs: result.removedOrphanBlobs,
-        resyncedDurations: result.resyncedDurations,
-        prunedActivityLogs: result.prunedActivityLogs,
-      },
-    )
-
-    return result
   }
 
   await db.transaction(
@@ -661,20 +499,7 @@ export async function optimizeAndVacuumWorkspace(
         await db.timeEntries.bulkPut(timeEntriesToUpdate)
       }
 
-      // 6. Prune old activity logs if requested
-      if (pruneActivityDays != null && pruneActivityDays > 0) {
-        const cutoffISO = new Date(Date.now() - pruneActivityDays * 24 * 60 * 60 * 1000).toISOString()
-        const oldLogIds = await db.activity
-          .where('workspaceId')
-          .equals(workspaceId)
-          .filter((act) => act.createdAt < cutoffISO)
-          .primaryKeys()
-
-        if (oldLogIds.length > 0) {
-          await db.activity.bulkDelete(oldLogIds)
-          result.prunedActivityLogs = oldLogIds.length
-        }
-      }
+      // Activity logs are preserved permanently and never pruned.
     },
   )
 
@@ -699,6 +524,9 @@ export async function optimizeAndVacuumWorkspace(
  * Creates an instant local snapshot in storage meta (IndexedDB or server SQLite) with unique ID.
  */
 export async function createLocalSnapshot(workspaceId: ID): Promise<LocalSnapshotMeta> {
+  if (isServerStorage()) {
+    return apiPost<LocalSnapshotMeta>(`/api/workspaces/${encodeURIComponent(workspaceId)}/snapshots`, {})
+  }
   const bundle = await exportWorkspace(workspaceId, { includeAttachments: false, includeActivity: true })
   const serialized = serializeBundle(bundle)
   const id = `snap_${Date.now()}`
@@ -720,6 +548,11 @@ export async function createLocalSnapshot(workspaceId: ID): Promise<LocalSnapsho
  * List all saved snapshots for a workspace, ordered newest first.
  */
 export async function listSnapshots(workspaceId: ID): Promise<LocalSnapshotMeta[]> {
+  if (isServerStorage()) {
+    return apiGet<LocalSnapshotMeta[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/snapshots`, {
+      suppressConnectionError: true,
+    })
+  }
   const prefix = `snapshot_${workspaceId}_`
   const legacyKey = `snapshot_workspace_${workspaceId}`
 
@@ -761,6 +594,20 @@ export async function getLatestSnapshot(workspaceId: ID): Promise<LocalSnapshotM
  * Restore workspace state from a specific snapshot or the latest one.
  */
 export async function restoreFromSnapshot(workspaceId: ID, snapshotId?: string): Promise<boolean> {
+  if (isServerStorage()) {
+    let targetId = snapshotId
+    if (!targetId) {
+      const list = await listSnapshots(workspaceId)
+      if (list.length === 0) return false
+      targetId = list[0].id
+    }
+    const res = await apiPost<{ ok: boolean }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/snapshots/${encodeURIComponent(targetId)}/restore`,
+      {},
+    )
+    return Boolean(res.ok)
+  }
+
   let targetKey: string
   if (snapshotId) {
     targetKey = snapshotId === 'legacy' ? `snapshot_workspace_${workspaceId}` : `snapshot_${workspaceId}_${snapshotId}`
@@ -783,6 +630,12 @@ export async function restoreFromSnapshot(workspaceId: ID, snapshotId?: string):
  * Delete a specific snapshot by its ID.
  */
 export async function deleteSnapshot(workspaceId: ID, snapshotId: string): Promise<void> {
+  if (isServerStorage()) {
+    await apiDelete(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/snapshots/${encodeURIComponent(snapshotId)}`,
+    )
+    return
+  }
   const key = snapshotId === 'legacy' ? `snapshot_workspace_${workspaceId}` : `snapshot_${workspaceId}_${snapshotId}`
   await metaRepo.remove(key)
 }
@@ -791,6 +644,13 @@ export async function deleteSnapshot(workspaceId: ID, snapshotId: string): Promi
  * Clear all saved local snapshots for a workspace to free up memory.
  */
 export async function clearAllSnapshots(workspaceId: ID): Promise<number> {
+  if (isServerStorage()) {
+    const { data } = await apiRequestJson<{ ok: boolean; count: number }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/snapshots`,
+      { method: 'DELETE' },
+    )
+    return data.count ?? 0
+  }
   const prefix = `snapshot_${workspaceId}_`
   const legacyKey = `snapshot_workspace_${workspaceId}`
 

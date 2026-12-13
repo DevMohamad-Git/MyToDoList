@@ -115,12 +115,17 @@ function walkDirectoryStats(dirPath) {
     const current = stack.pop()
     const entries = fs.readdirSync(current, { withFileTypes: true })
     for (const entry of entries) {
+      if (entry.name.includes('.tmp.')) continue
       const fullPath = path.join(current, entry.name)
       if (entry.isDirectory()) {
         stack.push(fullPath)
       } else if (entry.isFile()) {
-        fileCount += 1
-        totalBytes += fs.statSync(fullPath).size
+        try {
+          fileCount += 1
+          totalBytes += fs.statSync(fullPath).size
+        } catch {
+          fileCount -= 1
+        }
       }
     }
   }

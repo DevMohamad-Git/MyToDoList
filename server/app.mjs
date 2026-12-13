@@ -15,8 +15,10 @@ import { createEventBus } from './events.mjs'
 import { handleProxyRequest } from './proxy.mjs'
 import { createEntitiesRouter } from './routes/entities.mjs'
 import { sendJson } from './routes/httpUtils.mjs'
+import { createMaintenanceRouter } from './routes/maintenance.mjs'
 import { createStorageRouter } from './routes/storage.mjs'
 import { handleStaticRequest } from './static.mjs'
+import { AUTO_BACKUP_DEBOUNCE_MS, createAutoBackupManager } from './storage/backups.mjs'
 import { ensureDataDir, getStorageStats } from './storage/dataDir.mjs'
 
 /**
@@ -33,9 +35,38 @@ export function createFlowOSApp(options = {}) {
   const store = createFlowStore(dbHandle.db, dataDir)
   const eventBus = createEventBus()
 
+  const autoBackup = createAutoBackupManager({
+    db: dbHandle.db,
+    dataDir,
+    debounceMs: options.autoBackupDebounceMs ?? AUTO_BACKUP_DEBOUNCE_MS,
+    maxDailyBackups: options.maxDailyBackups,
+    enabled: options.autoBackupEnabled !== false,
+    todayKeyFn: options.todayKeyFn,
+  })
+
+  const mutationBus = {
+    emit(event) {
+      eventBus.emit(event)
+      if (!event || event.entity === 'backup') return
+      if (event.entity === 'meta' && String(event.id || '').startsWith('snapshot_')) return
+      autoBackup.schedule(event.workspaceId || null)
+    },
+  }
+
   const getDbDiag = () => getDatabaseDiagnostics(dbHandle.db, dbHandle.dbPath)
-  const handleStorageRoute = createStorageRouter(dataDir, getDbDiag, options.openExplorerFn, store, eventBus)
-  const handleEntitiesRoute = createEntitiesRouter(store, eventBus)
+  const handleStorageRoute = createStorageRouter(dataDir, getDbDiag, options.openExplorerFn, store, mutationBus, {
+    db: dbHandle.db,
+    autoBackup,
+  })
+  const handleMaintenanceRoute = createMaintenanceRouter({
+    db: dbHandle.db,
+    dbPath: dbHandle.dbPath,
+    dataDir,
+    store,
+    getDbDiagnostics: getDbDiag,
+    eventBus: mutationBus,
+  })
+  const handleEntitiesRoute = createEntitiesRouter(store, mutationBus)
   const sqliteCheckPromise = checkSqliteAvailable()
 
   async function handler(req, res) {
@@ -73,6 +104,7 @@ export function createFlowOSApp(options = {}) {
         database: storageStats.database,
         attachments: storageStats.attachments,
         backups: storageStats.backups,
+        autoBackup: autoBackup.getStatus(),
         distExists,
         timestamp: new Date().toISOString(),
       })
@@ -97,6 +129,7 @@ export function createFlowOSApp(options = {}) {
     }
 
     if (await handleStorageRoute(req, res, url)) return
+    if (await handleMaintenanceRoute(req, res, url)) return
     if (await handleEntitiesRoute(req, res, url)) return
 
     if (url.pathname.startsWith('/api/') || url.pathname === '/api') {
@@ -112,9 +145,11 @@ export function createFlowOSApp(options = {}) {
     dbHandle,
     store,
     eventBus,
+    autoBackup,
     handler,
-    dispose: () => {
+    dispose: async () => {
       eventBus.closeAll()
+      await autoBackup.dispose()
       try {
         dbHandle.close()
       } catch {
@@ -182,6 +217,7 @@ export async function startFlowOSServer(options = {}) {
         dataDir: app.dataDir,
         db: app.dbHandle.db,
         store: app.store,
+        autoBackup: app.autoBackup,
         close: async () => {
           app.eventBus.closeAll()
           await Promise.all(
@@ -193,7 +229,7 @@ export async function startFlowOSServer(options = {}) {
                 }),
             ),
           )
-          app.dispose()
+          await app.dispose()
         },
       }
     }
@@ -221,6 +257,7 @@ export async function startFlowOSServer(options = {}) {
       dataDir: app.dataDir,
       db: app.dbHandle.db,
       store: app.store,
+      autoBackup: app.autoBackup,
       close: async () => {
         app.eventBus.closeAll()
         await Promise.all(
@@ -232,7 +269,7 @@ export async function startFlowOSServer(options = {}) {
               }),
           ),
         )
-        app.dispose()
+        await app.dispose()
       },
     }
   } catch (err) {
@@ -245,7 +282,7 @@ export async function startFlowOSServer(options = {}) {
           }),
       ),
     )
-    app.dispose()
+    await app.dispose()
     throw err
   }
 }

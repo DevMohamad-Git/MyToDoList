@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  Archive,
   Award,
   Bell,
   Check,
@@ -10,7 +11,10 @@ import {
   Coffee,
   Database,
   Download,
+  Eye,
+  EyeOff,
   Flame,
+  FolderOpen,
   HardDrive,
   History,
   Hourglass,
@@ -19,6 +23,7 @@ import {
   Moon,
   Palette,
   Paperclip,
+  RefreshCw,
   RotateCcw,
   Save,
   Scale,
@@ -54,9 +59,9 @@ import {
 import {
   ACCENT_COLORS,
   DEFAULT_SCORING_WEIGHTS,
+  SCHEMA_VERSION,
 } from '@/config/constants'
 import { LANGUAGES, t, useI18n, useT, type TranslationKey } from '@/i18n'
-import { SCHEMA_VERSION } from '@/database/db'
 import { seedDemoWorkspace } from '@/database/seed'
 import {
   exportFilename,
@@ -80,8 +85,14 @@ import {
   type DatabaseDiagnostics,
   type LocalSnapshotMeta,
 } from '@/services/dbMaintenance'
-import { activityRepo } from '@/storage/activityRepo'
+import { isServerStorage } from '@/storage/driver'
 import { downloadBlob, pickTextFile } from '@/storage/fileSystem'
+import {
+  serverStorageRepo,
+  type ServerAttachmentItem,
+  type ServerBackupItem,
+  type ServerStorageOverview,
+} from '@/storage/serverStorageRepo'
 import { workspaceRepo, type DeepPartial } from '@/storage/workspaceRepo'
 import { achievementRepo } from '@/storage/reviewRepo'
 import { AssistantSettingsCard } from '@/components/assistant/AssistantSettingsCard'
@@ -264,12 +275,17 @@ export function SettingsPage() {
   } | null>(null)
   const [importMode, setImportMode] = useState<'new_workspace' | 'merge'>('new_workspace')
 
-  // Database health, vacuum & maintenance state
+  // Database health, vacuum & server storage state
+  const serverMode = isServerStorage()
   const [diagnostics, setDiagnostics] = useState<DatabaseDiagnostics | null>(null)
   const [diagLoading, setDiagLoading] = useState(false)
   const [optimizing, setOptimizing] = useState(false)
-  const activityRetentionDays = workspace.settings.activityRetentionDays ?? 0
-  const [pruningLogs, setPruningLogs] = useState(false)
+  const [storageOverview, setStorageOverview] = useState<ServerStorageOverview | null>(null)
+  const [statsRefreshing, setStatsRefreshing] = useState(false)
+  const [backingUpNow, setBackingUpNow] = useState(false)
+  const [folderActionBusy, setFolderActionBusy] = useState(false)
+  const [backupToDelete, setBackupToDelete] = useState<ServerBackupItem | null>(null)
+  const [attachmentToDelete, setAttachmentToDelete] = useState<ServerAttachmentItem | null>(null)
   const [showAdvancedScoring, setShowAdvancedScoring] = useState(false)
 
   const runDiagnostics = useCallback(async () => {
@@ -293,10 +309,24 @@ export function SettingsPage() {
     }
   }, [workspace.id])
 
+  const refreshStorageOverview = useCallback(async () => {
+    if (!serverMode) {
+      setStorageOverview(null)
+      return
+    }
+    try {
+      const overview = await serverStorageRepo.getOverview(workspace.id)
+      setStorageOverview(overview)
+    } catch {
+      // Ignore transient connection error during background refresh
+    }
+  }, [serverMode, workspace.id])
+
   useEffect(() => {
     void runDiagnostics()
     void refreshSnapshots()
-  }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots])
+    void refreshStorageOverview()
+  }, [workspace.id, lastExportName, runDiagnostics, refreshSnapshots, refreshStorageOverview])
 
   async function saveIdentity() {
     if (!name.trim()) {
@@ -319,11 +349,9 @@ export function SettingsPage() {
         purgeOrphanBlobs: true,
         fixDanglingReferences: true,
         resyncDurations: true,
-        pruneActivityDays: activityRetentionDays > 0 ? activityRetentionDays : null,
         archiveCompletedDays: null,
       })
-      await runDiagnostics()
-      await refresh()
+      await Promise.all([runDiagnostics(), refresh(), refreshStorageOverview()])
       toast.success(
         t('setOptimizationSuccess', {
           bytes: formatBytes(res.freedBytes),
@@ -335,6 +363,104 @@ export function SettingsPage() {
       toast.error((error as Error).message || 'Optimization failed')
     } finally {
       setOptimizing(false)
+    }
+  }
+
+  async function handleRefreshAllStats() {
+    setStatsRefreshing(true)
+    try {
+      await Promise.all([runDiagnostics(), refreshSnapshots(), refreshStorageOverview()])
+    } finally {
+      setStatsRefreshing(false)
+    }
+  }
+
+  async function handleRunBackupNow() {
+    setBackingUpNow(true)
+    try {
+      const res = await serverStorageRepo.runBackupNow(workspace.id)
+      await refreshStorageOverview()
+      toast.success(
+        res.result.status === 'unchanged' ? t('setServerBackupUnchanged') : t('setServerBackupDone'),
+      )
+    } catch (error) {
+      toast.error((error as Error).message || 'Backup failed')
+    } finally {
+      setBackingUpNow(false)
+    }
+  }
+
+  async function handleDeleteBackup(backup: ServerBackupItem) {
+    setBusy(true)
+    try {
+      await serverStorageRepo.deleteBackup(backup.filename)
+      await Promise.all([refreshStorageOverview(), runDiagnostics()])
+      setBackupToDelete(null)
+      toast.success(t('setBackupDeletedToast'))
+    } catch (error) {
+      toast.error((error as Error).message || 'Delete backup failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDeleteAttachmentItem(att: ServerAttachmentItem) {
+    setBusy(true)
+    try {
+      await serverStorageRepo.deleteAttachment(att.id)
+      await Promise.all([refreshStorageOverview(), runDiagnostics()])
+      setAttachmentToDelete(null)
+      toast.success(t('setAttachmentDeletedToast', { size: formatBytes(att.size) }))
+    } catch (error) {
+      toast.error((error as Error).message || 'Delete attachment failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleShowDataDir() {
+    setFolderActionBusy(true)
+    try {
+      const res = await serverStorageRepo.showDataDir()
+      setStorageOverview((prev) =>
+        prev ? { ...prev, dataDir: res.dataDir, exists: res.exists, hidden: res.hidden, system: res.system } : prev,
+      )
+      toast.success(t('setDataDirShownToast'))
+    } catch (error) {
+      toast.error((error as Error).message || 'Could not show data folder')
+    } finally {
+      setFolderActionBusy(false)
+    }
+  }
+
+  async function handleHideDataDir() {
+    setFolderActionBusy(true)
+    try {
+      const res = await serverStorageRepo.hideDataDir()
+      setStorageOverview((prev) =>
+        prev ? { ...prev, dataDir: res.dataDir, exists: res.exists, hidden: res.hidden, system: res.system } : prev,
+      )
+      toast.success(t('setDataDirHiddenToast'))
+    } catch (error) {
+      toast.error((error as Error).message || 'Could not hide data folder')
+    } finally {
+      setFolderActionBusy(false)
+    }
+  }
+
+  async function handleOpenDataDir() {
+    setFolderActionBusy(true)
+    try {
+      const res = await serverStorageRepo.openDataDir()
+      if (res.ok) {
+        toast.success(t('setDataDirOpenedToast'))
+      } else {
+        toast.error(res.error || 'Could not open data folder')
+      }
+    } catch (error) {
+      toast.error((error as Error).message || 'Could not open data folder')
+    } finally {
+      setFolderActionBusy(false)
     }
   }
 
@@ -398,20 +524,6 @@ export function SettingsPage() {
       toast.error((error as Error).message || 'Clear failed')
     } finally {
       setBusy(false)
-    }
-  }
-
-  async function handlePruneLogs() {
-    if (activityRetentionDays <= 0) return
-    setPruningLogs(true)
-    try {
-      const count = await activityRepo.pruneOlderThan(workspace.id, activityRetentionDays)
-      await runDiagnostics()
-      toast.success(t('setPrunedLogsToast', { count }))
-    } catch (error) {
-      toast.error((error as Error).message || 'Prune failed')
-    } finally {
-      setPruningLogs(false)
     }
   }
 
@@ -1179,24 +1291,71 @@ export function SettingsPage() {
                 title={t('setData')}
                 description={t('setDataDesc')}
                 icon={<Database className="size-4" />}
+                actions={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={statsRefreshing || diagLoading}
+                    onClick={() => void handleRefreshAllStats()}
+                  >
+                    <RefreshCw
+                      className={cn('size-3.5', (statsRefreshing || diagLoading) && 'animate-spin')}
+                    />
+                    {t('setRefreshStats')}
+                  </Button>
+                }
               />
               <CardBody className="flex flex-col gap-4">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <StatTile
-                    label={t('setStorageUsed')}
+                    label={t('setDbSizeTile')}
                     value={
-                      diagnostics?.storageEstimate
-                        ? formatBytes(diagnostics.storageEstimate.usage)
-                        : '—'
+                      storageOverview
+                        ? formatBytes(storageOverview.database.totalBytes)
+                        : diagnostics?.storageEstimate
+                          ? formatBytes(diagnostics.storageEstimate.usage)
+                          : '—'
                     }
-                    hint="SQLite"
-                    icon={<HardDrive className="size-4" />}
+                    hint={
+                      storageOverview
+                        ? t('setWalLabel', {
+                            db: formatBytes(storageOverview.database.sizeBytes),
+                            wal: formatBytes(storageOverview.database.walSizeBytes),
+                          })
+                        : 'SQLite'
+                    }
+                    icon={<Database className="size-4" />}
                   />
+                  <StatTile
+                    label={t('setAttachmentsSizeTile')}
+                    value={
+                      storageOverview
+                        ? formatBytes(storageOverview.attachments.totalBytes)
+                        : formatBytes(diagnostics?.breakdown.blobsTotalBytes ?? 0)
+                    }
+                    hint={t('setFilesCount', {
+                      count: storageOverview
+                        ? storageOverview.attachments.fileCount
+                        : (diagnostics?.breakdown.attachmentsCount ?? 0),
+                    })}
+                    icon={<Paperclip className="size-4" />}
+                  />
+                  <StatTile
+                    label={t('setBackupsSizeTile')}
+                    value={storageOverview ? formatBytes(storageOverview.backups.totalBytes) : '—'}
+                    hint={t('setFilesCount', {
+                      count: storageOverview ? storageOverview.backups.fileCount : 0,
+                    })}
+                    icon={<Archive className="size-4" />}
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
                   <StatTile
                     label={t('setSchemaVersion')}
                     value={`v${SCHEMA_VERSION}`}
                     hint="SQLite"
-                    icon={<Database className="size-4" />}
+                    icon={<HardDrive className="size-4" />}
                   />
                   <StatTile
                     label={t('setLastExport')}
@@ -1300,6 +1459,233 @@ export function SettingsPage() {
                 </div>
               </CardBody>
             </Card>
+
+            {serverMode && (
+              <>
+                {/* ------------------------------------------------ server auto-backup -- */}
+                <Card>
+                  <CardHeader
+                    title={t('setServerAutoBackupTitle')}
+                    description={t('setServerAutoBackupDesc')}
+                    icon={<Archive className="size-4 text-accent" />}
+                    actions={
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={backingUpNow || busy}
+                        onClick={() => void handleRunBackupNow()}
+                      >
+                        <Save className="size-3.5" />
+                        {backingUpNow ? t('setBackingUp') : t('setBackupNowBtn')}
+                      </Button>
+                    }
+                  />
+                  <CardBody className="flex flex-col gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-xs">
+                      <div className="flex items-center gap-2">
+                        <Clock className="size-4 text-accent shrink-0" />
+                        <span className="font-medium text-foreground">
+                          {storageOverview?.autoBackup?.lastBackupAt
+                            ? t('setLastAutoBackup', {
+                                time: new Date(storageOverview.autoBackup.lastBackupAt).toLocaleString(),
+                              })
+                            : t('setNoAutoBackupYet')}
+                        </span>
+                      </div>
+                      {storageOverview?.backups.dir && (
+                        <code
+                          dir="ltr"
+                          className="rounded bg-card px-2 py-0.5 text-[11px] text-muted-foreground border border-border/50 truncate max-w-full"
+                        >
+                          {storageOverview.backups.dir}
+                        </code>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="mb-2 text-xs font-medium text-foreground">
+                        {t('setServerBackupsListTitle')}
+                      </p>
+                      {!storageOverview || storageOverview.backupsList.length === 0 ? (
+                        <p className="rounded-lg border border-border/50 bg-muted/20 p-3 text-xs text-muted-foreground">
+                          {t('setNoBackupsFound')}
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-2 max-h-64 overflow-y-auto">
+                          {storageOverview.backupsList.map((backup) => {
+                            const badgeLabel =
+                              backup.kind === 'latest'
+                                ? t('setBackupLatestBadge')
+                                : backup.kind === 'daily-json'
+                                  ? t('setBackupDailyJsonBadge')
+                                  : backup.kind === 'daily-db'
+                                    ? t('setBackupDailyDbBadge')
+                                    : backup.kind === 'pre-migration'
+                                      ? t('setBackupPreMigrationBadge')
+                                      : null
+                            return (
+                              <div
+                                key={backup.filename}
+                                className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card px-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span dir="ltr" className="font-mono font-medium text-foreground truncate">
+                                      {backup.filename}
+                                    </span>
+                                    {badgeLabel && (
+                                      <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent border border-accent/20">
+                                        {badgeLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground tabular-nums">
+                                    <span>{new Date(backup.modifiedAt).toLocaleString()}</span>
+                                    <span>·</span>
+                                    <span>{formatBytes(backup.sizeBytes)}</span>
+                                  </div>
+                                </div>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  aria-label={`${t('setDeleteBackupConfirmTitle')} ${backup.filename}`}
+                                  onClick={() => setBackupToDelete(backup)}
+                                  className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 shrink-0"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </CardBody>
+                </Card>
+
+                {/* --------------------------------------------- large attachments list -- */}
+                <Card>
+                  <CardHeader
+                    title={t('setLargeAttachmentsTitle')}
+                    description={t('setLargeAttachmentsDesc')}
+                    icon={<Paperclip className="size-4 text-accent" />}
+                  />
+                  <CardBody>
+                    {!storageOverview || storageOverview.attachmentsList.length === 0 ? (
+                      <p className="rounded-lg border border-border/50 bg-muted/20 p-3 text-xs text-muted-foreground">
+                        {t('setNoAttachmentsFound')}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2 max-h-64 overflow-y-auto">
+                        {storageOverview.attachmentsList.map((att) => (
+                          <div
+                            key={att.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-medium text-foreground truncate">{att.filename}</span>
+                                <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent border border-accent/20 tabular-nums">
+                                  {formatBytes(att.size)}
+                                </span>
+                                {!att.blobExists && (
+                                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-500 border border-amber-500/20">
+                                    {t('setAttachmentMissingBlob')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
+                                {(att.taskTitle || att.projectName || att.taskId || att.projectId) && (
+                                  <span className="truncate">
+                                    {att.taskTitle || att.projectName || att.taskId || att.projectId}
+                                  </span>
+                                )}
+                                <span className="tabular-nums">{new Date(att.createdAt).toLocaleDateString()}</span>
+                              </div>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={busy}
+                              aria-label={`${t('setDeleteAttachmentConfirmTitle')} ${att.filename}`}
+                              onClick={() => setAttachmentToDelete(att)}
+                              className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 shrink-0"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardBody>
+                </Card>
+
+                {/* ------------------------------------------------ data folder controls -- */}
+                <Card>
+                  <CardHeader
+                    title={t('setDataDirTitle')}
+                    description={t('setDataDirDesc')}
+                    icon={<FolderOpen className="size-4 text-accent" />}
+                  />
+                  <CardBody className="flex flex-col gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                      <div className="min-w-0">
+                        <p className="text-2xs text-muted-foreground">{t('setDataDirPathLabel')}</p>
+                        <code dir="ltr" className="mt-0.5 block font-mono text-xs font-medium text-foreground break-all">
+                          {storageOverview?.dataDir ?? '—'}
+                        </code>
+                      </div>
+                      {storageOverview && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 self-start sm:self-center rounded-full px-2.5 py-0.5 text-[11px] font-medium border shrink-0',
+                            storageOverview.hidden
+                              ? 'bg-muted text-muted-foreground border-border/60'
+                              : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
+                          )}
+                        >
+                          {storageOverview.hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                          <span>
+                            {storageOverview.hidden ? t('setDataDirStatusHidden') : t('setDataDirStatusVisible')}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={folderActionBusy}
+                        onClick={() => void handleShowDataDir()}
+                      >
+                        <Eye className="size-3.5" />
+                        {t('setShowDataDirBtn')}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={folderActionBusy}
+                        onClick={() => void handleHideDataDir()}
+                      >
+                        <EyeOff className="size-3.5" />
+                        {t('setHideDataDirBtn')}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={folderActionBusy}
+                        onClick={() => void handleOpenDataDir()}
+                      >
+                        <FolderOpen className="size-3.5" />
+                        {t('setOpenDataDirBtn')}
+                      </Button>
+                    </div>
+                  </CardBody>
+                </Card>
+              </>
+            )}
 
             {/* ------------------------------ database health & maintenance -- */}
             <Card className="border-accent/30 shadow-xs">
@@ -1479,31 +1865,29 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Activity Log Retention merged inside Maintenance */}
-                <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-foreground">{t('setActivityRetention')}</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={pruningLogs || activityRetentionDays <= 0}
-                      onClick={() => void handlePruneLogs()}
-                    >
-                      <Trash2 className="size-3" />
-                      {t('setPruneActivityNow')}
-                    </Button>
+                {/* Activity Log Permanent Retention Policy */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
+                  <div className="flex items-start gap-3">
+                    <ShieldCheck className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-medium text-foreground">
+                        {t('setActivityRetentionPermanentTitle')}
+                      </p>
+                      <p className="mt-0.5 text-2xs text-muted-foreground">
+                        {t('setActivityRetentionPermanentDesc')}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-2xs text-muted-foreground">{t('setActivityRetentionDesc')}</p>
-                  <SegmentedControl
-                    value={String(activityRetentionDays)}
-                    size="sm"
-                    options={[
-                      { value: '30', label: t('setKeep30Days') },
-                      { value: '90', label: t('setKeep90Days') },
-                      { value: '0', label: t('setKeepAll') },
-                    ]}
-                    onChange={(v) => void patchSettings({ activityRetentionDays: Number(v) })}
-                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-2xs font-medium text-foreground tabular-nums">
+                      {t('setActivityLogsCountBadge', {
+                        count: diagnostics?.breakdown.activityLogsCount ?? 0,
+                      })}
+                    </span>
+                    <span className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-2xs font-medium text-emerald-500">
+                      {t('setActivityRetentionPermanentBadge')}
+                    </span>
+                  </div>
                 </div>
               </CardBody>
             </Card>
@@ -1761,6 +2145,46 @@ export function SettingsPage() {
         onConfirm={() => void handleClearAllSnapshots()}
         title={t('setClearAllSnapshotsTitle')}
         message={t('setClearAllSnapshotsMsg')}
+      />
+
+      <ConfirmDialog
+        open={Boolean(backupToDelete)}
+        onClose={() => setBackupToDelete(null)}
+        destructive={true}
+        confirmLabel={t('setClearConfirmBtn')}
+        cancelLabel={t('cCancel')}
+        onConfirm={() => {
+          if (backupToDelete) void handleDeleteBackup(backupToDelete)
+        }}
+        title={t('setDeleteBackupConfirmTitle')}
+        message={
+          backupToDelete
+            ? t('setDeleteBackupConfirmMsg', {
+                name: backupToDelete.filename,
+                size: formatBytes(backupToDelete.sizeBytes),
+              })
+            : ''
+        }
+      />
+
+      <ConfirmDialog
+        open={Boolean(attachmentToDelete)}
+        onClose={() => setAttachmentToDelete(null)}
+        destructive={true}
+        confirmLabel={t('setClearConfirmBtn')}
+        cancelLabel={t('cCancel')}
+        onConfirm={() => {
+          if (attachmentToDelete) void handleDeleteAttachmentItem(attachmentToDelete)
+        }}
+        title={t('setDeleteAttachmentConfirmTitle')}
+        message={
+          attachmentToDelete
+            ? t('setDeleteAttachmentConfirmMsg', {
+                name: attachmentToDelete.filename,
+                size: formatBytes(attachmentToDelete.size),
+              })
+            : ''
+        }
       />
 
       <ConfirmDialog

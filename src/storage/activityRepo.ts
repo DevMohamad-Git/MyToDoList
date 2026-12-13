@@ -99,37 +99,4 @@ export const activityRepo = {
     }
     await db.activity.where('workspaceId').equals(workspaceId).delete()
   },
-
-  /** Delete activity rows older than N days. */
-  async pruneOlderThan(workspaceId: ID, days: number): Promise<number> {
-    const cutoffISO = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
-    if (isServerStorage()) {
-      let deleted = 0
-      const rows = await apiGet<ActivityRecord[]>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/activity?limit=1000`,
-      )
-      const expired = rows.filter((act) => act.createdAt < cutoffISO)
-      if (expired.length > 0) {
-        await runBatched(expired, (act) => apiDelete(`/api/activity/${encodeURIComponent(act.id)}`))
-        deleted = expired.length
-      }
-      return deleted
-    }
-    try {
-      const toDelete = await db.activity
-        .where('[workspaceId+createdAt]')
-        .between([workspaceId, ''], [workspaceId, cutoffISO], true, true)
-        .primaryKeys()
-      await db.activity.bulkDelete(toDelete)
-      return toDelete.length
-    } catch {
-      const rows = await db.activity
-        .where('workspaceId')
-        .equals(workspaceId)
-        .filter((act) => act.createdAt < cutoffISO)
-        .primaryKeys()
-      await db.activity.bulkDelete(rows)
-      return rows.length
-    }
-  },
 }

@@ -2,7 +2,6 @@ import { create } from 'zustand'
 import { ApiError, checkServerHealth } from '@/api/client'
 import { openDatabase } from '@/database/db'
 import { t } from '@/i18n'
-import { activityRepo } from '@/storage/activityRepo'
 import { clearServerConnectionError, isServerStorage } from '@/storage/driver'
 import { metaRepo } from '@/storage/metaRepo'
 import { workspaceRepo } from '@/storage/workspaceRepo'
@@ -101,12 +100,6 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
             // Best-effort scratchpad hydration
           }
         })()
-      } else {
-        const activeWorkspace = workspaces.find((w) => w.id === activeId)
-        const retentionDays = activeWorkspace?.settings.activityRetentionDays ?? 0
-        if (retentionDays > 0) {
-          void activityRepo.pruneOlderThan(activeId, retentionDays).catch(() => {})
-        }
       }
     } catch (error) {
       const msg =
@@ -132,13 +125,6 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   async setActive(id) {
     await workspaceRepo.setActiveId(id)
     set({ activeId: id })
-    if (!isServerStorage()) {
-      const ws = get().workspaces.find((w) => w.id === id)
-      const retentionDays = ws?.settings.activityRetentionDays ?? 0
-      if (retentionDays > 0) {
-        void activityRepo.pruneOlderThan(id, retentionDays).catch(() => {})
-      }
-    }
   },
 
   async createWorkspace(input = {}) {

@@ -10,6 +10,8 @@ import type {
   WorkspaceSettings,
 } from '@/types'
 
+export const SCHEMA_VERSION = 2
+
 /* ---------------------------------------------------------------- scoring -- */
 
 export const DEFAULT_SCORING_WEIGHTS: ScoringWeights = {

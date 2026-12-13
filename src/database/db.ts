@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { SCHEMA_VERSION } from '@/config/constants'
 import type {
   ActivityRecord,
   AppMeta,
@@ -102,7 +103,7 @@ export class MomentumDB extends Dexie {
 export const db = new MomentumDB()
 
 /** Schema version the running code expects; surfaced in Settings → Storage. */
-export const SCHEMA_VERSION = 2
+export { SCHEMA_VERSION }
 
 /**
  * Open the database, converting the two failure modes that are actually
