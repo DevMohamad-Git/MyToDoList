@@ -246,12 +246,88 @@ describe.each(['browser', 'server'] as const)(
       const impact = await projectRepo.deletionImpact(p2.id)
       expect(impact.tasks).toBe(1)
 
-      await projectRepo.remove(p2.id, 'detach')
+      await projectRepo.remove(p2.id, { deleteTasks: false })
       expect(await projectRepo.get(p2.id)).toBeUndefined()
       expect((await taskRepo.get(tDetach.id))?.projectId).toBeNull()
 
-      await projectRepo.remove(p3.id, 'delete')
+      await projectRepo.remove(p3.id, { deleteTasks: true })
       expect(await taskRepo.allForWorkspace(ws.id)).toHaveLength(1)
+    })
+
+    it('supports project deleteTasks=false (default) and deleteTasks=true with subtasks, attachments, time entries, and dependencies', async () => {
+      const ws = await workspaceRepo.create({ name: 'Project Cascade WS' })
+      const pDefault = await projectRepo.create(ws.id, { name: 'Default Detach' })
+      const pDelete = await projectRepo.create(ws.id, { name: 'Cascade Delete' })
+      const goal = await goalRepo.create(ws.id, { title: 'Goal Ref' })
+      await goalRepo.linkProject(goal.id, pDelete.id)
+
+      // 1. Default remove (no options) detaches tasks safely
+      const detachedTask = await taskRepo.create(ws.id, { title: 'Detached Task', projectId: pDefault.id })
+      await projectRepo.remove(pDefault.id)
+      expect(await projectRepo.get(pDefault.id)).toBeUndefined()
+      const afterDetach = await taskRepo.get(detachedTask.id)
+      expect(afterDetach).toBeDefined()
+      expect(afterDetach?.projectId).toBeNull()
+
+      // 2. deleteTasks: true removes project, its tasks, subtasks (even with null projectId),
+      //    attachments, timeEntries, focusSession links, goal links, and dangling dependencies.
+      const rootTask = await taskRepo.create(ws.id, { title: 'Project Root Task', projectId: pDelete.id })
+      const subTask = await taskRepo.create(ws.id, {
+        title: 'Nested Subtask Without ProjectId',
+        parentTaskId: rootTask.id,
+        projectId: null,
+      })
+      const survivingTask = await taskRepo.create(ws.id, {
+        title: 'Surviving Dependent',
+        dependencies: [rootTask.id, subTask.id],
+      })
+
+      const file = new File(['proj-task-bytes'], 'plan.txt', { type: 'text/plain' })
+      const taskAtt = await attachmentRepo.add(ws.id, { taskId: rootTask.id }, file)
+      const projAtt = await attachmentRepo.add(ws.id, { projectId: pDelete.id }, file)
+      expect(taskAtt.ok).toBe(true)
+      expect(projAtt.ok).toBe(true)
+
+      await timeRepo.log({
+        workspaceId: ws.id,
+        taskId: subTask.id,
+        projectId: pDelete.id,
+        start: new Date('2026-12-10T09:00:00.000Z'),
+        end: new Date('2026-12-10T09:30:00.000Z'),
+      })
+      await focusRepo.save({
+        workspaceId: ws.id,
+        taskId: rootTask.id,
+        projectId: pDelete.id,
+        start: new Date('2026-12-10T10:00:00.000Z'),
+        end: new Date('2026-12-10T10:25:00.000Z'),
+        mode: 'pomodoro',
+        plannedDuration: 25,
+        focusedMinutes: 25,
+        pomodoroCycle: 1,
+        completed: true,
+        interruptions: 0,
+      })
+
+      await projectRepo.remove(pDelete.id, { deleteTasks: true })
+
+      expect(await projectRepo.get(pDelete.id)).toBeUndefined()
+      expect(await taskRepo.get(rootTask.id)).toBeUndefined()
+      expect(await taskRepo.get(subTask.id)).toBeUndefined()
+      expect(await attachmentRepo.forTask(rootTask.id)).toHaveLength(0)
+      expect(await attachmentRepo.forProject(pDelete.id)).toHaveLength(0)
+      expect(await timeRepo.forWorkspace(ws.id)).toHaveLength(0)
+
+      const sessions = await focusRepo.forWorkspace(ws.id)
+      expect(sessions).toHaveLength(1)
+      expect(sessions[0].taskId).toBeNull()
+      expect(sessions[0].projectId).toBeNull()
+
+      const refreshedSurviving = await taskRepo.get(survivingTask.id)
+      expect(refreshedSurviving?.dependencies).toEqual([])
+
+      const refreshedGoal = await goalRepo.get(goal.id)
+      expect(refreshedGoal?.linkedProjectIds).toEqual([])
     })
 
     it('supports task filtering, status cascades, recurrence, bulk schedule, and full Undo restore', async () => {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
 import { TaskRow } from '@/components/tasks/TaskRow'
@@ -555,6 +556,7 @@ export function ProjectDetailPage() {
         open={editOpen}
         onClose={() => setEditOpen(false)}
         project={project}
+        taskCount={tasks.length}
         onDone={() => navigate('/projects')}
       />
     </>
@@ -565,11 +567,13 @@ function EditProjectModal({
   open,
   onClose,
   project,
+  taskCount,
   onDone,
 }: {
   open: boolean
   onClose: () => void
   project: Project
+  taskCount: number
   onDone: () => void
 }) {
   const t = useT()
@@ -685,17 +689,12 @@ function EditProjectModal({
         </div>
       </Modal>
 
-      <ConfirmDialog
+      <DeleteProjectDialog
+        project={project}
+        taskCount={taskCount}
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        onConfirm={async () => {
-          await projectRepo.remove(project.id, 'detach')
-          toast.success(t('projectsToastDeleted', { name: project.name }))
-          setDeleteOpen(false)
-          onDone()
-        }}
-        title={t('projectsDeleteProject')}
-        message={t('projectsDeleteConfirmMsg', { name: project.name })}
+        onDeleted={onDone}
       />
     </>
   )

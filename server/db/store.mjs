@@ -582,7 +582,9 @@ export function createFlowStore(db, dataDir) {
         }
       })
     },
-    remove(id, taskStrategy = 'detach') {
+    remove(id, options = 'detach') {
+      const deleteTasks = typeof options === 'string' ? options === 'delete' : Boolean(options?.deleteTasks)
+      const taskStrategy = deleteTasks ? 'delete' : 'detach'
       const project = projects.get(id)
       if (!project) return null
 
@@ -618,6 +620,27 @@ export function createFlowStore(db, dataDir) {
             clearFocus.run(tid)
             delTask.run(tid)
           }
+
+          // Clean up dependency edges on surviving tasks in the workspace.
+          if (seen.size > 0) {
+            const wsTasks = db.prepare('SELECT id, dependencies FROM tasks WHERE workspaceId = ?').all(project.workspaceId)
+            const updateDeps = db.prepare('UPDATE tasks SET dependencies = ?, updatedAt = ? WHERE id = ?')
+            const depUpdatedAt = nowISO()
+            for (const row of wsTasks) {
+              const deps = parseJson(row.dependencies, [])
+              if (deps.some((d) => seen.has(d))) {
+                updateDeps.run(
+                  stringifyJson(
+                    deps.filter((d) => !seen.has(d)),
+                    [],
+                  ),
+                  depUpdatedAt,
+                  row.id,
+                )
+              }
+            }
+          }
+
           summary.tasks = allTaskIds.length
         } else {
           db.prepare('UPDATE tasks SET projectId = NULL, updatedAt = ? WHERE workspaceId = ? AND projectId = ?').run(

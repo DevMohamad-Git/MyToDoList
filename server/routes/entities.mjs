@@ -477,8 +477,11 @@ export function createEntitiesRouter(store, eventBus) {
         if (method === 'DELETE') {
           const before = store.projects.get(id)
           if (!before) return sendJson(res, 404, { ok: false, error: 'Project not found' }), true
-          const strategy = url.searchParams.get('taskStrategy') === 'delete' ? 'delete' : 'detach'
-          const summary = store.projects.remove(id, strategy)
+          const deleteTasksParam = url.searchParams.get('deleteTasks')
+          const taskStrategyParam = url.searchParams.get('taskStrategy')
+          const deleteTasks =
+            deleteTasksParam === 'true' || deleteTasksParam === '1' || taskStrategyParam === 'delete'
+          const summary = store.projects.remove(id, { deleteTasks })
           notify('project', 'deleted', before.workspaceId, id)
           sendJson(res, 200, { ok: true, id, ...summary })
           return true

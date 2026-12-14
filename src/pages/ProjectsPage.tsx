@@ -16,7 +16,6 @@ import {
 } from 'lucide-react'
 import {
   Button,
-  ConfirmDialog,
   EmptyState,
   Field,
   Input,
@@ -47,6 +46,7 @@ import { cn } from '@/utils/cn'
 import { formatDuration } from '@/utils/date'
 import { byOrderThenCreated } from '@/utils/math'
 import { useProjectsData } from '@/hooks/useProjectsData'
+import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
 import { ProjectCard } from '@/components/projects/ProjectCard'
 import { ProjectKanban } from '@/components/projects/ProjectKanban'
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
@@ -91,6 +91,11 @@ function ProjectsPageContent() {
   const statsById = data?.statsById ?? new Map()
   const goalsByProjectId = data?.goalsByProjectId ?? new Map()
   const summary = data?.portfolioSummary
+
+  const deletingTaskCount = useMemo(
+    () => (deleting ? (data?.tasks ?? []).filter((task) => task.projectId === deleting.id).length : 0),
+    [deleting, data?.tasks],
+  )
 
   // Filter and Sort projects
   const filteredAndSortedProjects = useMemo(() => {
@@ -183,13 +188,6 @@ function ProjectsPageContent() {
     setCreateDefaultStatus(status)
     setCreateOpen(true)
   }, [])
-
-  async function confirmDelete() {
-    if (!deleting) return
-    await projectRepo.remove(deleting.id, 'detach')
-    toast.success(t('projectsToastDeleted', { name: deleting.name }))
-    setDeleting(null)
-  }
 
   return (
     <>
@@ -436,12 +434,11 @@ function ProjectsPageContent() {
       />
 
       {/* Safe Deletion Dialog */}
-      <ConfirmDialog
+      <DeleteProjectDialog
+        project={deleting}
+        taskCount={deletingTaskCount}
         open={deleting != null}
         onClose={() => setDeleting(null)}
-        onConfirm={confirmDelete}
-        title={t('projectsDeleteProject')}
-        message={deleting ? t('projectsDeleteConfirmMsg', { name: deleting.name }) : null}
       />
     </>
   )

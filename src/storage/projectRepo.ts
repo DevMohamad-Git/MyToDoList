@@ -4,9 +4,33 @@ import { createProject } from '@/database/factories'
 import { logActivity } from '@/storage/activityRepo'
 import { attachmentRepo } from '@/storage/attachmentRepo'
 import { isServerStorage } from '@/storage/driver'
+import { deleteFileFromFolder, getLinkedFolder } from '@/storage/fileSystem'
 import type { ID, Milestone, Project, ProjectStatus, Task, TimeEntry } from '@/types'
 import { nowISO } from '@/utils/date'
 import { byOrderThenCreated } from '@/utils/math'
+
+export type ProjectRemoveOptions = { deleteTasks?: boolean } | 'delete' | 'detach'
+
+function collectSubtreeIdsFromTasks(all: Task[], rootIds: ID[]): ID[] {
+  const childrenOf = new Map<ID, ID[]>()
+  for (const t of all) {
+    if (!t.parentTaskId) continue
+    const list = childrenOf.get(t.parentTaskId)
+    if (list) list.push(t.id)
+    else childrenOf.set(t.parentTaskId, [t.id])
+  }
+  const out: ID[] = []
+  const queue = [...rootIds]
+  const seen = new Set<ID>()
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (seen.has(current)) continue
+    seen.add(current)
+    out.push(current)
+    for (const childId of childrenOf.get(current) ?? []) queue.push(childId)
+  }
+  return out
+}
 
 export const projectRepo = {
   async get(id: ID): Promise<Project | undefined> {
@@ -125,59 +149,127 @@ export const projectRepo = {
   },
 
   /**
-   * Delete a project. `taskStrategy` decides the fate of its tasks: deleting
-   * them, or detaching them into the workspace inbox. Detach is the default in
-   * the UI because losing work silently is the worse failure.
+   * Delete a project. `options.deleteTasks` (default `false`) decides the fate
+   * of its tasks: deleting them (along with subtasks, attachments, time entries,
+   * and dependency references), or detaching them into the workspace inbox.
+   * Detach is the default because losing work silently is the worse failure.
    */
-  async remove(id: ID, taskStrategy: 'delete' | 'detach' = 'detach'): Promise<void> {
+  async remove(id: ID, options: ProjectRemoveOptions = { deleteTasks: false }): Promise<void> {
+    const deleteTasks = typeof options === 'string' ? options === 'delete' : Boolean(options?.deleteTasks)
+
     if (isServerStorage()) {
-      await apiDelete(`/api/projects/${encodeURIComponent(id)}?taskStrategy=${encodeURIComponent(taskStrategy)}`)
+      await apiDelete(`/api/projects/${encodeURIComponent(id)}?deleteTasks=${deleteTasks ? 'true' : 'false'}`)
       return
     }
 
-    const project = await db.projects.get(id)
-    if (!project) return
-    const tasks = await db.tasks
-      .where('[workspaceId+projectId]')
-      .equals([project.workspaceId, id])
-      .toArray()
+    const fsCleanup: { workspaceId: ID; filePath: string }[] = []
 
-    if (taskStrategy === 'delete') {
-      for (const task of tasks) {
-        await attachmentRepo.removeForTask(task.id)
-        await db.timeEntries.where('taskId').equals(task.id).delete()
-        await db.focusSessions.where('taskId').equals(task.id).modify({ taskId: null })
-      }
-      await db.tasks.bulkDelete(tasks.map((t) => t.id))
-    } else {
-      for (const task of tasks) {
-        await db.tasks.update(task.id, { projectId: null, updatedAt: nowISO() })
-      }
-    }
+    await db.transaction(
+      'rw',
+      [db.projects, db.tasks, db.attachments, db.blobs, db.timeEntries, db.focusSessions, db.goals, db.activity],
+      async () => {
+        const project = await db.projects.get(id)
+        if (!project) return
 
-    await attachmentRepo.removeForProject(id)
-    await db.timeEntries.where('projectId').equals(id).modify({ projectId: null })
-    await db.focusSessions.where('projectId').equals(id).modify({ projectId: null })
+        const projectTasks = await db.tasks
+          .where('[workspaceId+projectId]')
+          .equals([project.workspaceId, id])
+          .toArray()
+        const rootTaskIds = projectTasks.map((t) => t.id)
+        let affectedTaskCount = rootTaskIds.length
 
-    // Unlink from any goals that referenced it.
-    const goals = await db.goals.where('workspaceId').equals(project.workspaceId).toArray()
-    for (const goal of goals) {
-      if (goal.linkedProjectIds.includes(id)) {
-        await db.goals.update(goal.id, {
-          linkedProjectIds: goal.linkedProjectIds.filter((p) => p !== id),
-          updatedAt: nowISO(),
-        })
-      }
-    }
+        if (deleteTasks) {
+          const wsTasks = await db.tasks.where('workspaceId').equals(project.workspaceId).toArray()
+          const allTaskIds = collectSubtreeIdsFromTasks(wsTasks, rootTaskIds)
+          const allTaskIdSet = new Set(allTaskIds)
+          affectedTaskCount = allTaskIds.length
 
-    await db.projects.delete(id)
-    await logActivity(
-      project.workspaceId,
-      'project_deleted',
-      'project',
-      id,
-      `Deleted project “${project.name}” (${taskStrategy === 'delete' ? `${tasks.length} task(s) deleted` : `${tasks.length} task(s) moved to Inbox`})`,
+          for (const tid of allTaskIds) {
+            const taskAtts = await db.attachments.where('taskId').equals(tid).toArray()
+            const blobKeys = taskAtts
+              .filter((a) => a.storage === 'indexeddb' && a.blobKey)
+              .map((a) => a.blobKey!)
+            if (blobKeys.length > 0) await db.blobs.bulkDelete(blobKeys)
+            for (const att of taskAtts) {
+              if (att.storage === 'filesystem' && att.filePath) {
+                fsCleanup.push({ workspaceId: att.workspaceId, filePath: att.filePath })
+              }
+            }
+            if (taskAtts.length > 0) await db.attachments.bulkDelete(taskAtts.map((a) => a.id))
+            await db.timeEntries.where('taskId').equals(tid).delete()
+            await db.focusSessions.where('taskId').equals(tid).modify({ taskId: null })
+          }
+
+          if (allTaskIds.length > 0) {
+            await db.tasks.bulkDelete(allTaskIds)
+          }
+
+          // Clean up dependency edges on surviving tasks in the workspace.
+          if (allTaskIdSet.size > 0) {
+            const now = nowISO()
+            for (const dep of wsTasks) {
+              if (allTaskIdSet.has(dep.id)) continue
+              if (dep.dependencies.some((d) => allTaskIdSet.has(d))) {
+                await db.tasks.update(dep.id, {
+                  dependencies: dep.dependencies.filter((d) => !allTaskIdSet.has(d)),
+                  updatedAt: now,
+                })
+              }
+            }
+          }
+        } else {
+          const now = nowISO()
+          for (const task of projectTasks) {
+            await db.tasks.update(task.id, { projectId: null, updatedAt: now })
+          }
+        }
+
+        const projectAtts = await db.attachments.where('projectId').equals(id).toArray()
+        const projBlobKeys = projectAtts
+          .filter((a) => a.storage === 'indexeddb' && a.blobKey)
+          .map((a) => a.blobKey!)
+        if (projBlobKeys.length > 0) await db.blobs.bulkDelete(projBlobKeys)
+        for (const att of projectAtts) {
+          if (att.storage === 'filesystem' && att.filePath) {
+            fsCleanup.push({ workspaceId: att.workspaceId, filePath: att.filePath })
+          }
+        }
+        if (projectAtts.length > 0) await db.attachments.bulkDelete(projectAtts.map((a) => a.id))
+
+        await db.timeEntries.where('projectId').equals(id).modify({ projectId: null })
+        await db.focusSessions.where('projectId').equals(id).modify({ projectId: null })
+
+        // Unlink from any goals that referenced it.
+        const goals = await db.goals.where('workspaceId').equals(project.workspaceId).toArray()
+        const goalNow = nowISO()
+        for (const goal of goals) {
+          if (goal.linkedProjectIds.includes(id)) {
+            await db.goals.update(goal.id, {
+              linkedProjectIds: goal.linkedProjectIds.filter((p) => p !== id),
+              updatedAt: goalNow,
+            })
+          }
+        }
+
+        await db.projects.delete(id)
+        await logActivity(
+          project.workspaceId,
+          'project_deleted',
+          'project',
+          id,
+          `Deleted project “${project.name}” (${deleteTasks ? `${affectedTaskCount} task(s) deleted` : `${affectedTaskCount} task(s) moved to Inbox`})`,
+        )
+      },
     )
+
+    for (const item of fsCleanup) {
+      try {
+        const folder = await getLinkedFolder(item.workspaceId)
+        if (folder) await deleteFileFromFolder(folder, item.filePath)
+      } catch {
+        // Ignore filesystem cleanup failures after atomic DB commit.
+      }
+    }
   },
 
   async reorder(ids: ID[]): Promise<void> {
