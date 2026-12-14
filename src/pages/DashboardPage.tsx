@@ -729,8 +729,8 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* ---------------------------- 4. Row 2: Balanced Bento (5fr + 7fr) -- */}
-      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      {/* ---------------------------- 4. Row 2: Equal-Size Bento (1fr + 1fr) -- */}
+      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Column 1 (Start / Right in RTL): Today's Schedule */}
         <Card className="flex min-w-0 flex-col overflow-hidden">
           <CardHeader
@@ -767,7 +767,7 @@ export function DashboardPage() {
               </Link>
             </CardBody>
           ) : (
-            <div className="max-h-80 flex-1 divide-y divide-border/50 overflow-y-auto sm:max-h-96">
+            <div className="max-h-72 flex-1 divide-y divide-border/50 overflow-y-auto sm:max-h-80">
               {groupedScheduled.map((group) => (
                 <div key={group.key}>
                   <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border/40 bg-muted/45 px-4 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-xs">
@@ -810,53 +810,53 @@ export function DashboardPage() {
             title={t('dashQuickOverview')}
             icon={<Sparkle weight="duotone" className="size-4 text-[#8499C6]" />}
           />
-          <div className="grid flex-1 grid-cols-1 gap-2.5 p-3.5 md:grid-cols-3">
+          <div className="grid flex-1 grid-cols-1 gap-2 p-3 md:grid-cols-3">
             {/* Sub-card 1: Active Projects */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3 dark:bg-white/[0.04]">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Folders weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
-                  <span className="truncate text-xs font-semibold text-foreground">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2.5 dark:bg-white/[0.04]">
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1">
+                  <Folders weight="duotone" className="size-3.5 shrink-0 text-[#8499C6]" />
+                  <span className="truncate text-[11px] font-semibold text-foreground">
                     {t('dashActiveProjects')}
                   </span>
                 </div>
                 <Link
                   to="/projects"
-                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                  className="shrink-0 text-[10px] font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('dashAllProjects')}
                 </Link>
               </div>
 
               {summary.activeProjects.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-6 text-center">
+                <div className="flex flex-1 items-center justify-center py-4 text-center">
                   <p className="text-xs text-muted-foreground">{t('dashNoActiveProjects')}</p>
                 </div>
               ) : (
-                <div className="max-h-72 space-y-2 overflow-y-auto pe-0.5">
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pe-0.5">
                   {summary.activeProjects.slice(0, 6).map(({ project, stats }) => (
                     <Link
                       key={project.id}
                       to={`/projects/${project.id}`}
-                      className="block rounded-xl p-1.5 transition-colors hover:bg-muted/50"
+                      className="block rounded-xl p-1 transition-colors hover:bg-muted/50"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <span
-                          className="size-2.5 shrink-0 rounded-full"
+                          className="size-2 shrink-0 rounded-full"
                           style={{ backgroundColor: project.color }}
                         />
                         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                           {project.name}
                         </span>
                         <span
-                          className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground"
+                          className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground"
                           dir="ltr"
                         >
                           {Math.round(stats.progress)}%
                         </span>
                       </div>
                       <ProgressBar
-                        className="mt-1.5"
+                        className="mt-1"
                         value={stats.progress}
                         height="sm"
                         color="var(--pastel-blue)"
@@ -868,47 +868,47 @@ export function DashboardPage() {
             </div>
 
             {/* Sub-card 2: Goals */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3 dark:bg-white/[0.04]">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Target weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
-                  <span className="truncate text-xs font-semibold text-foreground">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2.5 dark:bg-white/[0.04]">
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1">
+                  <Target weight="duotone" className="size-3.5 shrink-0 text-[#8499C6]" />
+                  <span className="truncate text-[11px] font-semibold text-foreground">
                     {t('dashGoals')}
                   </span>
                 </div>
                 <Link
                   to="/goals"
-                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                  className="shrink-0 text-[10px] font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('cAll')}
                 </Link>
               </div>
 
               {summary.activeGoals.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-6 text-center">
+                <div className="flex flex-1 items-center justify-center py-4 text-center">
                   <p className="text-xs text-muted-foreground">{t('dashNoActiveGoals')}</p>
                 </div>
               ) : (
-                <div className="max-h-72 space-y-2 overflow-y-auto pe-0.5">
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pe-0.5">
                   {summary.activeGoals.slice(0, 6).map(({ goal, stats }) => (
-                    <div key={goal.id} className="rounded-xl p-1.5">
-                      <div className="flex items-center gap-2">
+                    <div key={goal.id} className="rounded-xl p-1">
+                      <div className="flex items-center gap-1.5">
                         <span
-                          className="size-2.5 shrink-0 rounded-full"
+                          className="size-2 shrink-0 rounded-full"
                           style={{ backgroundColor: goal.color }}
                         />
                         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                           {goal.title}
                         </span>
                         <span
-                          className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground"
+                          className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground"
                           dir="ltr"
                         >
                           {Math.round(stats.progress)}%
                         </span>
                       </div>
                       <ProgressBar
-                        className="mt-1.5"
+                        className="mt-1"
                         value={stats.progress}
                         height="sm"
                         color={goal.color}
@@ -920,11 +920,11 @@ export function DashboardPage() {
             </div>
 
             {/* Sub-card 3: Habits Today */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3 dark:bg-white/[0.04]">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Flame weight="duotone" className="size-4 shrink-0 text-[#DF8A7E]" />
-                  <span className="truncate text-xs font-semibold text-foreground">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2.5 dark:bg-white/[0.04]">
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1">
+                  <Flame weight="duotone" className="size-3.5 shrink-0 text-[#DF8A7E]" />
+                  <span className="truncate text-[11px] font-semibold text-foreground">
                     {t('dashHabitsToday')}
                   </span>
                   <span className="shrink-0 rounded-full bg-muted/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
@@ -936,18 +936,18 @@ export function DashboardPage() {
                 </div>
                 <Link
                   to="/habits"
-                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                  className="shrink-0 text-[10px] font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('cAll')}
                 </Link>
               </div>
 
               {summary.habitsToday.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-6 text-center">
+                <div className="flex flex-1 items-center justify-center py-4 text-center">
                   <p className="text-xs text-muted-foreground">{t('dashNoHabits')}</p>
                 </div>
               ) : (
-                <div className="max-h-72 space-y-1 overflow-y-auto pe-0.5">
+                <div className="max-h-48 space-y-1 overflow-y-auto pe-0.5">
                   {summary.habitsToday.map(({ habit, count, target, streak }) => {
                     const completed = count >= target
                     return (
@@ -955,28 +955,28 @@ export function DashboardPage() {
                         key={habit.id}
                         type="button"
                         onClick={() => void habitRepo.cycle(workspace.id, habit.id, todayKey(), target)}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-2 text-start transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                        className="flex w-full cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1.5 text-start transition-colors hover:bg-muted/50 active:scale-[0.99]"
                       >
                         <span
                           className={cn(
-                            'flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all',
+                            'flex size-4 shrink-0 items-center justify-center rounded-full border-2 transition-all',
                             completed ? 'border-transparent text-white' : 'border-muted-foreground/40',
                           )}
                           style={completed ? { backgroundColor: habit.color } : undefined}
                         >
-                          {completed ? <Check weight="bold" className="size-3" /> : null}
+                          {completed ? <Check weight="bold" className="size-2.5" /> : null}
                         </span>
                         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                           {habit.title}
                         </span>
                         {target > 1 ? (
-                          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                          <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
                             {formatNum(count)}/{formatNum(target)}
                           </span>
                         ) : null}
                         {streak > 0 ? (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                            <Flame weight="fill" className="size-3 text-[#DF8A7E]" />
+                          <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+                            <Flame weight="fill" className="size-2.5 text-[#DF8A7E]" />
                             {formatNum(streak)}
                           </span>
                         ) : null}
