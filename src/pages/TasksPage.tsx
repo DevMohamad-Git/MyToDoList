@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Inbox,
   Layers,
+  List,
   ListFilter,
   Plus,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
   ShieldAlert,
   Sparkles,
   SlidersHorizontal,
+  Table2,
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -20,6 +22,7 @@ import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
 import { TaskInlineAdd } from '@/components/tasks/TaskInlineAdd'
 import { TaskNestedSubtasks } from '@/components/tasks/TaskNestedSubtasks'
 import { TaskRow } from '@/components/tasks/TaskRow'
+import { TaskTableView } from '@/components/tasks/TaskTableView'
 import { VirtualTaskList } from '@/components/tasks/VirtualTaskList'
 import {
   groupTaskList,
@@ -45,7 +48,7 @@ import { priorityLabel, useT, type TranslationKey } from '@/i18n'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo, type DeletedTaskSnapshot, type TaskFilter } from '@/storage/taskRepo'
 import { useWorkspaceId } from '@/stores/workspace'
-import { PRIORITIES, type ID, type Priority, type Task } from '@/types'
+import { PRIORITIES, type ID, type Priority, type Task, type TaskStatus } from '@/types'
 import { cn } from '@/utils/cn'
 
 /**
@@ -59,6 +62,18 @@ import { cn } from '@/utils/cn'
  */
 
 type StatusView = 'open' | 'today' | 'overdue' | 'inbox' | 'blocked' | 'completed' | 'all'
+type TaskViewMode = 'list' | 'table'
+
+const TASKS_VIEW_MODE_STORAGE_KEY = 'flowos.tasks.viewMode'
+
+function readTaskViewMode(): TaskViewMode {
+  if (typeof window === 'undefined') return 'list'
+  try {
+    return localStorage.getItem(TASKS_VIEW_MODE_STORAGE_KEY) === 'table' ? 'table' : 'list'
+  } catch {
+    return 'list'
+  }
+}
 
 const STATUS_VIEW_KEY: Record<StatusView, TranslationKey> = {
   open: 'filterOpen',
@@ -78,7 +93,8 @@ export function TasksPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  // Primary filter state
+  // Primary filter & view mode state
+  const [viewMode, setViewMode] = useState<TaskViewMode>(readTaskViewMode)
   const [statusView, setStatusView] = useState<StatusView>('open')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounce(
@@ -243,6 +259,33 @@ export function TasksPage() {
           void taskRepo.toggleComplete(next.id)
         },
       })
+    }
+  }
+
+  async function handleStatusChange(task: Task, nextStatus: TaskStatus) {
+    if (task.status === nextStatus) return
+    const updated = await taskRepo.setStatus(task.id, nextStatus)
+    if (updated?.status === 'completed') {
+      toast.success(t('toastCompleted', { title: updated.title }), {
+        label: t('toastUndo'),
+        onClick: () => {
+          void taskRepo.toggleComplete(updated.id)
+        },
+      })
+    }
+  }
+
+  async function handlePriorityChange(task: Task, nextPriority: Priority) {
+    if (task.priority === nextPriority) return
+    await taskRepo.update(task.id, { priority: nextPriority })
+  }
+
+  function handleChangeViewMode(nextMode: TaskViewMode) {
+    setViewMode(nextMode)
+    try {
+      localStorage.setItem(TASKS_VIEW_MODE_STORAGE_KEY, nextMode)
+    } catch {
+      // Ignore storage errors
     }
   }
 
@@ -424,7 +467,7 @@ export function TasksPage() {
                 type="button"
                 onClick={() => setSearch('')}
                 className="absolute top-1/2 end-2.5 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer transition-colors"
-                title="پاک کردن"
+                title={t('tasksClearSearchBtn')}
               >
                 <X className="size-4" />
               </button>
@@ -577,16 +620,53 @@ export function TasksPage() {
       {/* Main Single-Row Filter & Control Toolbar */}
       <Card className="mb-4 p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Start: Status views Segmented Control */}
-          <div className="no-scrollbar overflow-x-auto">
-            <SegmentedControl
-              value={statusView}
-              options={(Object.keys(STATUS_VIEW_KEY) as StatusView[]).map((view) => ({
-                value: view,
-                label: t(STATUS_VIEW_KEY[view]),
-              }))}
-              onChange={setStatusView}
-            />
+          {/* Start: Status views Segmented Control + List/Table View Switcher */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="no-scrollbar overflow-x-auto">
+              <SegmentedControl
+                value={statusView}
+                options={(Object.keys(STATUS_VIEW_KEY) as StatusView[]).map((view) => ({
+                  value: view,
+                  label: t(STATUS_VIEW_KEY[view]),
+                }))}
+                onChange={setStatusView}
+              />
+            </div>
+
+            <div
+              role="group"
+              aria-label={t('tasksViewModeAria')}
+              className="flex items-center rounded-lg border border-border bg-card p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => handleChangeViewMode('list')}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  viewMode === 'list'
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <List className="size-3.5" />
+                <span>{t('tasksViewList')}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'table'}
+                onClick={() => handleChangeViewMode('table')}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  viewMode === 'table'
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Table2 className="size-3.5" />
+                <span>{t('tasksViewTable')}</span>
+              </button>
+            </div>
           </div>
 
           {/* End: Filters, Grouping, Sorting, Reset */}
@@ -716,6 +796,21 @@ export function TasksPage() {
                 {t('shellNewTask')}
               </Button>
             }
+          />
+        ) : viewMode === 'table' ? (
+          <TaskTableView
+            groups={groupedTasks}
+            collapsedGroups={collapsedGroups}
+            onToggleGroupCollapse={toggleGroupCollapse}
+            projectById={projectById}
+            metadataCounts={metadataCounts}
+            selectedIds={TASKS_PAGE_CONFIG.phase3PowerFeatures ? selectedIds : undefined}
+            onSelectChange={TASKS_PAGE_CONFIG.phase3PowerFeatures ? handleSelectTask : undefined}
+            onToggle={toggle}
+            onStatusChange={handleStatusChange}
+            onPriorityChange={handlePriorityChange}
+            onOpen={(task) => setEditingId(task.id)}
+            onDelete={setDeleting}
           />
         ) : (
           <div className="divide-y divide-border/40">

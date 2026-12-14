@@ -304,9 +304,8 @@ describe('Phase 4-2: WeeklyReviewPanel real AI analysis & offline fallback', () 
       const saved = await reviewRepo.weeklyFor('ws_w_ai', '2026-12-07')
       expect(saved?.aiAnalysis).toContain('تحلیل واقعی از مدل هوش مصنوعی')
       expect(saved?.highlights).toBe('پیشرفت عالی در پروژه')
+      expect(screen.getByRole('button', { name: 'تولید مجدد تحلیل' })).toBeInTheDocument()
     })
-
-    expect(screen.getByRole('button', { name: 'تولید مجدد تحلیل' })).toBeInTheDocument()
   })
 
   it('shows clear guidance with settings link when API key is missing and allows generating offline summary', async () => {
