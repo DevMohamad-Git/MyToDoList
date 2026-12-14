@@ -41,6 +41,8 @@ import {
   type PlanProposal,
   type ReschedulePlan,
 } from '@/services/planner'
+import { PlannerMonthView } from '@/components/planner/PlannerMonthView'
+import { PlannerWeekView } from '@/components/planner/PlannerWeekView'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
 import { TaskRow } from '@/components/tasks/TaskRow'
@@ -63,21 +65,26 @@ import { priorityLabel, useT } from '@/i18n'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
-import type { Priority, Task } from '@/types'
+import type { DayKey, Priority, Project, Task } from '@/types'
 import { cn } from '@/utils/cn'
 import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { usePageVisible } from '@/utils/visibility'
 import {
   addDays,
   dayAtMinutes,
+  dayKeysBetween,
   dayRange,
   formatDayLabel,
   formatDuration,
   formatMinutesOfDay,
+  formatMonthYearLabel,
+  formatWeekRangeLabel,
   fromDayKey,
   minutesIntoDay,
+  shiftCalendarMonth,
   toDayKey,
   toISO,
+  weekRange,
 } from '@/utils/date'
 
 /**
@@ -88,12 +95,31 @@ import {
  * written.
  */
 
+type PlannerViewMode = 'day' | 'week' | 'month'
+const PLANNER_VIEW_MODE_STORAGE_KEY = 'flowos.planner.viewMode'
+
+function readPlannerViewMode(fallback: PlannerViewMode): PlannerViewMode {
+  if (typeof window === 'undefined') return fallback
+  try {
+    const saved = localStorage.getItem(PLANNER_VIEW_MODE_STORAGE_KEY)
+    if (saved === 'day' || saved === 'week' || saved === 'month') {
+      return saved
+    }
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function PlannerPage() {
   const t = useT()
   const workspaceId = useWorkspaceId()
   const settings = useSettings()
 
   const today = useCurrentDay()
+  const [viewMode, setViewMode] = useState<PlannerViewMode>(() =>
+    readPlannerViewMode(settings.planning.defaultCalendarView ?? 'day'),
+  )
   const [day, setDay] = useState(() => today)
   const prevTodayRef = useRef(today)
   const [zoom, setZoom] = useState<'compact' | 'full'>('compact')
@@ -244,6 +270,22 @@ export function PlannerPage() {
       [workspaceId],
     ) ?? []
 
+  const workspaceTasks =
+    useReactiveQuery(
+      () => (viewMode === 'day' ? [] : taskRepo.allForWorkspace(workspaceId)),
+      [workspaceId, viewMode],
+    ) ?? []
+
+  const { weekStartDay, weekEndDay, weekDayKeys } = useMemo(() => {
+    const { start: wsStart, end: wsEnd } = weekRange(fromDayKey(day), settings.planning.weekStartsOn)
+    const keys = dayKeysBetween(wsStart, wsEnd)
+    return {
+      weekStartDay: keys[0] ?? day,
+      weekEndDay: keys[keys.length - 1] ?? day,
+      weekDayKeys: keys,
+    }
+  }, [day, settings.planning.weekStartsOn])
+
   const plan = useMemo(
     () => buildDayPlan(day, scheduled, [], settings.planning),
     [day, scheduled, settings.planning],
@@ -327,8 +369,40 @@ export function PlannerPage() {
     }
   }, [now, day, today, plan.blocks, notificationsEnabled, t])
 
-  function shiftDay(delta: number) {
-    setDay(toDayKey(addDays(fromDayKey(day), delta)))
+  function handleChangeViewMode(nextMode: PlannerViewMode) {
+    setViewMode(nextMode)
+    try {
+      localStorage.setItem(PLANNER_VIEW_MODE_STORAGE_KEY, nextMode)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function shiftPeriod(delta: number) {
+    if (viewMode === 'day') {
+      setDay(toDayKey(addDays(fromDayKey(day), delta)))
+    } else if (viewMode === 'week') {
+      setDay(toDayKey(addDays(fromDayKey(day), delta * 7)))
+    } else {
+      setDay(shiftCalendarMonth(day, delta))
+    }
+  }
+
+  function handleOpenDay(targetDay: DayKey) {
+    setDay(targetDay)
+    handleChangeViewMode('day')
+  }
+
+  function handleQuickAddForDay(targetDay: DayKey) {
+    setQuickAddStartDate(toISO(dayAtMinutes(targetDay, settings.planning.workingHours.start)))
+    setQuickAddOpen(true)
+  }
+
+  async function handleToggleCalendarTask(task: Task) {
+    const next = await taskRepo.toggleComplete(task.id)
+    if (next?.status === 'completed') {
+      toast.success(t('toastCompleted', { title: next.title }))
+    }
   }
 
   function handleSlotClick(slotHour: number) {
@@ -629,33 +703,49 @@ export function PlannerPage() {
         description={t('plannerDesc')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              value={zoom}
-              options={[
-                { value: 'compact', label: t('plannerZoomCompact') },
-                { value: 'full', label: t('plannerZoomFull') },
-              ]}
-              onChange={setZoom}
-            />
-
-            {/* Buffer Selector */}
-            <div
-              className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm"
-              title={t('plannerBuffer')}
-            >
-              <Coffee className="size-3.5 text-accent" />
-              <span className="hidden sm:inline">{t('plannerBuffer')}:</span>
-              <select
-                value={bufferMinutes}
-                onChange={(e) => setBufferMinutes(Number(e.target.value))}
-                className="bg-transparent font-medium text-foreground outline-none cursor-pointer"
-              >
-                <option value={0} className="bg-card text-foreground">{t('plannerBufferNone')}</option>
-                <option value={5} className="bg-card text-foreground">{t('plannerBuffer5')}</option>
-                <option value={10} className="bg-card text-foreground">{t('plannerBuffer10')}</option>
-                <option value={15} className="bg-card text-foreground">{t('plannerBuffer15')}</option>
-              </select>
+            <div role="group" aria-label={t('plannerViewModeAria')}>
+              <SegmentedControl
+                value={viewMode}
+                options={[
+                  { value: 'day', label: t('plannerViewDay') },
+                  { value: 'week', label: t('plannerViewWeek') },
+                  { value: 'month', label: t('plannerViewMonth') },
+                ]}
+                onChange={handleChangeViewMode}
+              />
             </div>
+
+            {viewMode === 'day' ? (
+              <>
+                <SegmentedControl
+                  value={zoom}
+                  options={[
+                    { value: 'compact', label: t('plannerZoomCompact') },
+                    { value: 'full', label: t('plannerZoomFull') },
+                  ]}
+                  onChange={setZoom}
+                />
+
+                {/* Buffer Selector */}
+                <div
+                  className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-sm"
+                  title={t('plannerBuffer')}
+                >
+                  <Coffee className="size-3.5 text-accent" />
+                  <span className="hidden sm:inline">{t('plannerBuffer')}:</span>
+                  <select
+                    value={bufferMinutes}
+                    onChange={(e) => setBufferMinutes(Number(e.target.value))}
+                    className="bg-transparent font-medium text-foreground outline-none cursor-pointer"
+                  >
+                    <option value={0} className="bg-card text-foreground">{t('plannerBufferNone')}</option>
+                    <option value={5} className="bg-card text-foreground">{t('plannerBuffer5')}</option>
+                    <option value={10} className="bg-card text-foreground">{t('plannerBuffer10')}</option>
+                    <option value={15} className="bg-card text-foreground">{t('plannerBuffer15')}</option>
+                  </select>
+                </div>
+              </>
+            ) : null}
 
             {/* Live Alerts Toggle */}
             <Button
@@ -672,18 +762,31 @@ export function PlannerPage() {
               <span className="hidden sm:inline">{t('plannerNotificationsToggle')}</span>
             </Button>
 
-            <Button variant="primary" onClick={runAutoPlan}>
-              <Wand2 className="size-4" />
-              {t('plannerAutoPlan')}
-            </Button>
+            {viewMode === 'day' ? (
+              <Button variant="primary" onClick={runAutoPlan}>
+                <Wand2 className="size-4" />
+                {t('plannerAutoPlan')}
+              </Button>
+            ) : null}
           </div>
         }
       />
 
-      {/* ------------------------------------------------------------ day nav -- */}
+      {/* ------------------------------------------------------------ day/week/month nav -- */}
       <Card className="mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="icon" aria-label={t('plannerPrevDay')} onClick={() => shiftDay(-1)}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={
+              viewMode === 'day'
+                ? t('plannerPrevDay')
+                : viewMode === 'week'
+                  ? t('plannerPrevWeek')
+                  : t('plannerPrevMonth')
+            }
+            onClick={() => shiftPeriod(-1)}
+          >
             <ArrowLeft className="size-4 rtl:rotate-180" />
           </Button>
           <JalaliDatePicker
@@ -691,7 +794,18 @@ export function PlannerPage() {
             onChange={(v) => v && setDay(v)}
             className="w-44"
           />
-          <Button variant="outline" size="icon" aria-label={t('plannerNextDay')} onClick={() => shiftDay(1)}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={
+              viewMode === 'day'
+                ? t('plannerNextDay')
+                : viewMode === 'week'
+                  ? t('plannerNextWeek')
+                  : t('plannerNextMonth')
+            }
+            onClick={() => shiftPeriod(1)}
+          >
             <ArrowRight className="size-4 rtl:rotate-180" />
           </Button>
           <Button
@@ -706,36 +820,44 @@ export function PlannerPage() {
           >
             {t('plannerToday')}
           </Button>
-          <span className="ms-2 text-sm font-medium">{formatDayLabel(day)}</span>
+          <span className="ms-2 text-sm font-medium">
+            {viewMode === 'day'
+              ? formatDayLabel(day)
+              : viewMode === 'week'
+                ? formatWeekRangeLabel(weekStartDay, weekEndDay)
+                : formatMonthYearLabel(day)}
+          </span>
 
-          <div className="ms-auto flex items-center gap-3">
-            <div className="w-40">
-              <div className="flex justify-between text-[11px] text-muted-foreground">
-                <span>{t('plannerLoad')}</span>
-                <span className="tabular-nums">
-                  {formatDuration(plan.scheduledMinutes)} / {formatDuration(plan.capacityMinutes)}
-                </span>
+          {viewMode === 'day' ? (
+            <div className="ms-auto flex items-center gap-3">
+              <div className="w-40">
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>{t('plannerLoad')}</span>
+                  <span className="tabular-nums">
+                    {formatDuration(plan.scheduledMinutes)} / {formatDuration(plan.capacityMinutes)}
+                  </span>
+                </div>
+                <ProgressBar
+                  className="mt-1"
+                  value={plan.loadPercent}
+                  barClassName={plan.overbooked ? 'bg-rose-500' : plan.loadPercent > 85 ? 'bg-amber-500' : undefined}
+                />
               </div>
-              <ProgressBar
-                className="mt-1"
-                value={plan.loadPercent}
-                barClassName={plan.overbooked ? 'bg-rose-500' : plan.loadPercent > 85 ? 'bg-amber-500' : undefined}
-              />
+              {plan.overbooked ? (
+                <Badge className="border-rose-500/25 bg-rose-500/10 text-rose-400">
+                  {t('plannerBookedPercent', { n: plan.loadPercent })}
+                </Badge>
+              ) : null}
+              {plan.conflictCount > 0 ? (
+                <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-400">
+                  <AlertTriangle className="size-3" />
+                  {plan.conflictCount === 1
+                    ? t('plannerConflictCount1')
+                    : t('plannerConflictCountN', { n: plan.conflictCount })}
+                </Badge>
+              ) : null}
             </div>
-            {plan.overbooked ? (
-              <Badge className="border-rose-500/25 bg-rose-500/10 text-rose-400">
-                {t('plannerBookedPercent', { n: plan.loadPercent })}
-              </Badge>
-            ) : null}
-            {plan.conflictCount > 0 ? (
-              <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-400">
-                <AlertTriangle className="size-3" />
-                {plan.conflictCount === 1
-                  ? t('plannerConflictCount1')
-                  : t('plannerConflictCountN', { n: plan.conflictCount })}
-              </Badge>
-            ) : null}
-          </div>
+          ) : null}
         </div>
       </Card>
 
@@ -864,7 +986,33 @@ export function PlannerPage() {
         </Card>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+      {viewMode === 'week' ? (
+        <PlannerWeekView
+          weekDays={weekDayKeys}
+          selectedDay={day}
+          today={today}
+          tasks={workspaceTasks}
+          projectById={projectNames ?? new Map<string, Project>()}
+          planningSettings={settings.planning}
+          onSelectDay={handleOpenDay}
+          onToggleTask={(task) => void handleToggleCalendarTask(task)}
+          onEditTask={setEditingTaskId}
+          onQuickAddDay={handleQuickAddForDay}
+        />
+      ) : viewMode === 'month' ? (
+        <PlannerMonthView
+          referenceDay={day}
+          selectedDay={day}
+          today={today}
+          weekStartsOn={settings.planning.weekStartsOn}
+          tasks={workspaceTasks}
+          projectById={projectNames ?? new Map<string, Project>()}
+          onSelectDay={handleOpenDay}
+          onEditTask={setEditingTaskId}
+          onQuickAddDay={handleQuickAddForDay}
+        />
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
         {/* ------------------------------------------------------- timeline -- */}
         <Card className="overflow-hidden">
           <CardHeader
@@ -1188,6 +1336,7 @@ export function PlannerPage() {
           )}
         </Card>
       </div>
+      )}
 
       {/* ------------------------------------------------- proposal preview -- */}
       <Modal

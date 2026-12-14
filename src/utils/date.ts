@@ -1,5 +1,6 @@
 import {
   addDays,
+  addMonths as gAddMonths,
   differenceInCalendarDays,
   eachDayOfInterval,
   endOfDay,
@@ -17,10 +18,14 @@ import type { Locale } from 'date-fns'
 import { t, useI18n } from '@/i18n'
 import type { DayKey, ISODateTime, WeekDay } from '@/types'
 import {
+  addJalaliMonths,
   formatJalali,
   formatJalaliDayLabel,
+  formatJalaliWeekday,
   jalaliMonthGridDays,
+  jalaliMonthName,
   jalaliMonthRange,
+  jalaliMonthYearLabel,
   jalaliWeekRange,
   toJalaliParts,
   toPersianDigits,
@@ -263,5 +268,81 @@ export function formatDayNumber(day: Date | DayKey): number {
   const d = typeof day === 'string' ? fromDayKey(day) : day
   if (isJalali()) return toJalaliParts(d).day
   return d.getDate()
+}
+
+/**
+ * Shift a DayKey by `delta` calendar months (Jalali in Persian mode, Gregorian in English).
+ */
+export function shiftCalendarMonth(day: DayKey, delta: number): DayKey {
+  const date = fromDayKey(day)
+  return toDayKey(isJalali() ? addJalaliMonths(date, delta) : gAddMonths(date, delta))
+}
+
+/**
+ * Format month and year label for a DayKey (e.g. "آذر ۱۴۰۵" or "December 2026").
+ */
+export function formatMonthYearLabel(day: DayKey): string {
+  const d = fromDayKey(day)
+  if (isJalali()) return jalaliMonthYearLabel(d)
+  return format(d, 'MMMM yyyy', { locale: activeDateLocale() })
+}
+
+/**
+ * Format a 7-day week range label (e.g. "۲۲ تا ۲۸ آذر ۱۴۰۵" or "Dec 7 – 13, 2026").
+ */
+export function formatWeekRangeLabel(startDay: DayKey, endDay: DayKey): string {
+  const d1 = fromDayKey(startDay)
+  const d2 = fromDayKey(endDay)
+  if (isJalali()) {
+    const p1 = toJalaliParts(d1)
+    const p2 = toJalaliParts(d2)
+    const m1 = jalaliMonthName(p1.month - 1)
+    const m2 = jalaliMonthName(p2.month - 1)
+    if (p1.year === p2.year && p1.month === p2.month) {
+      return `${toPersianDigits(p1.day)} تا ${toPersianDigits(p2.day)} ${m2} ${toPersianDigits(p2.year)}`
+    }
+    if (p1.year === p2.year) {
+      return `${toPersianDigits(p1.day)} ${m1} تا ${toPersianDigits(p2.day)} ${m2} ${toPersianDigits(p2.year)}`
+    }
+    return `${toPersianDigits(p1.day)} ${m1} ${toPersianDigits(p1.year)} تا ${toPersianDigits(p2.day)} ${m2} ${toPersianDigits(p2.year)}`
+  }
+
+  if (d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth()) {
+    return `${format(d1, 'MMM d', { locale: enUS })} – ${format(d2, 'd, yyyy', { locale: enUS })}`
+  }
+  return `${format(d1, 'MMM d', { locale: enUS })} – ${format(d2, 'MMM d, yyyy', { locale: enUS })}`
+}
+
+/**
+ * True when `day` falls in the same calendar month as `referenceDay` (Jalali in fa, Gregorian in en).
+ */
+export function isSameCalendarMonth(day: DayKey, referenceDay: DayKey): boolean {
+  const d1 = fromDayKey(day)
+  const d2 = fromDayKey(referenceDay)
+  if (isJalali()) {
+    const p1 = toJalaliParts(d1)
+    const p2 = toJalaliParts(d2)
+    return p1.year === p2.year && p1.month === p2.month
+  }
+  return d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth()
+}
+
+/**
+ * Returns 7 ordered weekday header labels starting from `weekStartsOn`.
+ */
+export function weekdayHeaderLabels(
+  weekStartsOn: WeekDay,
+): Array<{ weekDay: WeekDay; label: string }> {
+  // 2026-12-06 is a known local Sunday; startOfWeek picks the exact requested weekday start.
+  const anchor = startOfWeek(fromDayKey('2026-12-06'), { weekStartsOn })
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(anchor, i)
+    return {
+      weekDay: d.getDay() as WeekDay,
+      label: isJalali()
+        ? formatJalaliWeekday(d, 'EEEE')
+        : format(d, 'EEE', { locale: activeDateLocale() }),
+    }
+  })
 }
 

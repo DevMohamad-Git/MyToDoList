@@ -48,7 +48,7 @@ export const DEFAULT_PLANNING: PlanningSettings = {
   workingHours: { start: 9 * 60, end: 18 * 60, days: [1, 2, 3, 4, 5] },
   defaultTaskDuration: 45,
   weekStartsOn: 1,
-  defaultCalendarView: 'month',
+  defaultCalendarView: 'day',
   dailyFocusTarget: 180,
   dailyCapacityMinutes: 8 * 60,
 }

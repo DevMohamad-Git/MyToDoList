@@ -9,6 +9,7 @@
  */
 
 import {
+  addMonths as jAddMonths,
   format as jFormat,
   startOfMonth as jStartOfMonth,
   endOfMonth as jEndOfMonth,
@@ -100,6 +101,16 @@ export function jalaliWeekRange(date: Date, weekStartsOn: WeekDay) {
     start: jStartOfWeek(date, { weekStartsOn }),
     end: jEndOfWeek(date, { weekStartsOn }),
   }
+}
+
+/** Add or subtract Jalali calendar months while preserving local wall time. */
+export function addJalaliMonths(date: Date, delta: number): Date {
+  return jAddMonths(date, delta)
+}
+
+/** Format weekday name in Persian (Jalali locale). */
+export function formatJalaliWeekday(date: Date, pattern: 'EEE' | 'EEEE' = 'EEEE'): string {
+  return jFormat(date, pattern, { locale: faIR })
 }
 
 /* ----------------------------------------------- Jalali month/year labels -- */
