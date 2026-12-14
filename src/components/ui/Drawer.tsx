@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { X } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -67,7 +67,7 @@ export function Drawer({
     <div className="fixed inset-0 z-50 flex">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+        className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
         onClick={onClose}
       />
 
@@ -78,15 +78,15 @@ export function Drawer({
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
         className={cn(
-          'fixed inset-y-0 z-50 flex w-full flex-col bg-card shadow-2xl duration-250 sm:max-w-xl md:max-w-2xl',
+          'liquid-glass-elevated fixed inset-y-0 z-50 flex w-full flex-col duration-250 sm:max-w-xl md:max-w-2xl',
           side === 'left'
-            ? 'left-0 border-e border-border animate-in slide-in-from-left'
-            : 'right-0 border-s border-border animate-in slide-in-from-right',
+            ? 'left-0 sm:rounded-e-3xl animate-in slide-in-from-left'
+            : 'right-0 sm:rounded-s-3xl animate-in slide-in-from-right',
           className,
         )}
       >
         {/* Drawer Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5 shrink-0 bg-card">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/50 px-5 py-4">
           <div className="min-w-0 flex-1">
             {typeof title === 'string' ? (
               <h2 className="truncate text-base font-semibold text-foreground">{title}</h2>
@@ -105,7 +105,7 @@ export function Drawer({
             onClick={onClose}
             className="shrink-0 text-muted-foreground hover:text-foreground"
           >
-            <X className="size-4" />
+            <X weight="regular" className="size-4" />
           </Button>
         </div>
 
@@ -114,7 +114,7 @@ export function Drawer({
 
         {/* Drawer Footer */}
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-border bg-card px-5 py-3.5 shrink-0">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border/50 px-5 py-3.5">
             {footer}
           </div>
         ) : null}

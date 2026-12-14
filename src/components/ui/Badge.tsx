@@ -17,8 +17,8 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap',
-        'border-border bg-muted/60 text-muted-foreground',
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap transition-colors',
+        'border-border/70 bg-muted/65 text-muted-foreground',
         className,
       )}
       {...props}
@@ -65,7 +65,7 @@ export function ProjectStatusBadge({
 }
 
 export function TagBadge({ tag, className }: { tag: string; className?: string }) {
-  return <Badge className={cn('border-border bg-muted/40', className)}>#{tag}</Badge>
+  return <Badge className={cn('border-border/65 bg-muted/50', className)}>#{tag}</Badge>
 }
 
 /** Small coloured swatch for a project/goal/habit colour. */
@@ -81,9 +81,8 @@ export function ColorDot({
   const sizeClass = size === 'sm' ? 'size-2' : size === 'lg' ? 'size-3' : 'size-2.5'
   return (
     <span
-      className={cn('inline-block shrink-0 rounded-full', sizeClass, className)}
+      className={cn('inline-block shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15', sizeClass, className)}
       style={{ backgroundColor: color }}
     />
   )
 }
-

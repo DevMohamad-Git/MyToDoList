@@ -20,7 +20,7 @@ export function ProgressBar({
   height?: 'sm' | 'md' | 'lg'
 }) {
   const pct = clamp(Math.round(value), 0, 100)
-  const heightClass = { sm: 'h-1', md: 'h-1.5', lg: 'h-2.5' }[height]
+  const heightClass = { sm: 'h-1.5', md: 'h-2', lg: 'h-3' }[height]
 
   return (
     <div
@@ -28,10 +28,18 @@ export function ProgressBar({
       aria-valuenow={pct}
       aria-valuemin={0}
       aria-valuemax={100}
-      className={cn('w-full overflow-hidden rounded-full bg-muted', heightClass, className)}
+      className={cn(
+        'w-full overflow-hidden rounded-full bg-muted/75 ring-1 ring-inset ring-black/5 dark:ring-white/5',
+        heightClass,
+        className,
+      )}
     >
       <div
-        className={cn('h-full rounded-full transition-[width] duration-300', !color && 'bg-accent', barClassName)}
+        className={cn(
+          'h-full rounded-full transition-[width] duration-300 ease-out',
+          !color && 'bg-accent',
+          barClassName,
+        )}
         style={{ width: `${pct}%`, ...(color ? { backgroundColor: color } : {}) }}
       />
     </div>
@@ -72,7 +80,7 @@ export function ScoreRing({
           r={radius}
           fill="none"
           strokeWidth={strokeWidth}
-          className="stroke-muted"
+          className="stroke-muted/80"
         />
         <circle
           cx={size / 2}
@@ -89,7 +97,7 @@ export function ScoreRing({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span
-          className={cn('font-semibold tabular-nums', ratingColor(rating))}
+          className={cn('font-bold tabular-nums', ratingColor(rating))}
           style={{ fontSize: size / 3.6 }}
         >
           {rating === 'No Data' ? '—' : Math.round(score)}
@@ -145,7 +153,7 @@ export function IntensityCell({
       onClick={onClick}
       disabled={!onClick}
       className={cn(
-        'size-full rounded-sm border border-border/50 transition-transform',
+        'size-full rounded-md border border-border/50 transition-transform duration-150',
         onClick && 'cursor-pointer hover:scale-110',
         className,
       )}

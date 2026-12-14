@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { X } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -72,7 +72,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-[8vh] backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 pt-[8vh] backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -83,13 +83,13 @@ export function Modal({
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
         className={cn(
-          'w-full rounded-card border border-border bg-card shadow-2xl',
+          'liquid-glass-elevated w-full rounded-3xl',
           SIZE[size],
           className,
         )}
       >
         {title ? (
-          <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
+          <div className="flex items-start justify-between gap-3 border-b border-border/50 px-5 py-4">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold">{title}</h2>
               {description ? (
@@ -97,7 +97,7 @@ export function Modal({
               ) : null}
             </div>
             <Button variant="ghost" size="icon-sm" aria-label={t('cClose')} onClick={onClose}>
-              <X className="size-4" />
+              <X weight="regular" className="size-4" />
             </Button>
           </div>
         ) : null}
@@ -105,7 +105,7 @@ export function Modal({
         <div className="px-5 py-4">{children}</div>
 
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3.5">
+          <div className="flex items-center justify-end gap-2 border-t border-border/50 px-5 py-3.5">
             {footer}
           </div>
         ) : null}
@@ -161,7 +161,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-sm text-muted-foreground">{message}</div>
+      <div className="text-sm leading-relaxed text-muted-foreground">{message}</div>
     </Modal>
   )
 }

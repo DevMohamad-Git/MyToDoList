@@ -152,10 +152,10 @@ export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
  * values are categorical rather than ordered.
  */
 export const PRIORITY_CLASS: Record<Priority, string> = {
-  critical: 'text-rose-400 bg-rose-500/10 border-rose-500/25',
-  high: 'text-amber-400 bg-amber-500/10 border-amber-500/25',
-  medium: 'text-sky-400 bg-sky-500/10 border-sky-500/25',
-  low: 'text-muted-foreground bg-muted/60 border-border',
+  critical: 'text-rose-700 dark:text-rose-300 bg-rose-500/12 border-rose-500/25',
+  high: 'text-amber-700 dark:text-amber-300 bg-amber-500/12 border-amber-500/25',
+  medium: 'text-sky-700 dark:text-sky-300 bg-sky-500/12 border-sky-500/25',
+  low: 'text-muted-foreground bg-muted/65 border-border/70',
 }
 
 export const PRIORITY_DOT: Record<Priority, string> = {
@@ -166,20 +166,20 @@ export const PRIORITY_DOT: Record<Priority, string> = {
 }
 
 export const TASK_STATUS_CLASS: Record<TaskStatus, string> = {
-  inbox: 'text-muted-foreground bg-muted/60 border-border',
-  planned: 'text-violet-400 bg-violet-500/10 border-violet-500/25',
-  in_progress: 'text-sky-400 bg-sky-500/10 border-sky-500/25',
-  blocked: 'text-rose-400 bg-rose-500/10 border-rose-500/25',
-  completed: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25',
-  cancelled: 'text-muted-foreground bg-muted/40 border-border line-through',
+  inbox: 'text-muted-foreground bg-muted/65 border-border/70',
+  planned: 'text-violet-700 dark:text-violet-300 bg-violet-500/12 border-violet-500/25',
+  in_progress: 'text-sky-700 dark:text-sky-300 bg-sky-500/12 border-sky-500/25',
+  blocked: 'text-rose-700 dark:text-rose-300 bg-rose-500/12 border-rose-500/25',
+  completed: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/12 border-emerald-500/25',
+  cancelled: 'text-muted-foreground bg-muted/45 border-border/70 line-through',
 }
 
 export const PROJECT_STATUS_CLASS: Record<ProjectStatus, string> = {
-  planning: 'text-violet-400 bg-violet-500/10 border-violet-500/25',
-  active: 'text-sky-400 bg-sky-500/10 border-sky-500/25',
-  on_hold: 'text-amber-400 bg-amber-500/10 border-amber-500/25',
-  completed: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25',
-  archived: 'text-muted-foreground bg-muted/50 border-border',
+  planning: 'text-violet-700 dark:text-violet-300 bg-violet-500/12 border-violet-500/25',
+  active: 'text-sky-700 dark:text-sky-300 bg-sky-500/12 border-sky-500/25',
+  on_hold: 'text-amber-700 dark:text-amber-300 bg-amber-500/12 border-amber-500/25',
+  completed: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/12 border-emerald-500/25',
+  archived: 'text-muted-foreground bg-muted/55 border-border/70',
 }
 
 /** Palette offered when picking a project/goal/habit colour. */

@@ -10,7 +10,7 @@
  * about the active calendar system.
  */
 
-import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react'
+import { CalendarBlank, CaretLeft, CaretRight } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { useI18n } from '@/i18n'
@@ -125,8 +125,8 @@ export function JalaliDatePicker({
         max={max}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          'h-9 w-full rounded-lg border border-input bg-background px-3 text-sm transition-colors',
-          'placeholder:text-muted-foreground/70 focus:border-accent focus:outline-none',
+          'h-9 w-full rounded-2xl border border-border/75 bg-white/60 px-3.5 text-sm text-foreground backdrop-blur-xs transition-all duration-150 dark:bg-white/[0.06]',
+          'placeholder:text-muted-foreground/70 focus:border-accent focus:bg-white/85 focus:ring-3 focus:ring-accent/20 focus:outline-none dark:focus:bg-white/[0.1]',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
@@ -246,13 +246,13 @@ function JalaliCalendarInput({
         type="button"
         onClick={() => setOpen(!open)}
         className={cn(
-          'flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-3 text-sm transition-colors',
-          'hover:border-accent focus:border-accent focus:outline-none',
+          'flex h-9 w-full cursor-pointer items-center gap-2 rounded-2xl border border-border/75 bg-white/60 px-3.5 text-sm text-foreground backdrop-blur-xs transition-all duration-150 dark:bg-white/[0.06]',
+          'hover:border-accent/70 focus:border-accent focus:ring-3 focus:ring-accent/20 focus:outline-none',
           !value && 'text-muted-foreground/70',
         )}
       >
-        <Calendar className="size-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1 text-start truncate">
+        <CalendarBlank weight="duotone" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="flex-1 truncate text-start">
           {displayValue || placeholder || 'انتخاب تاریخ'}
         </span>
       </button>
@@ -260,20 +260,20 @@ function JalaliCalendarInput({
       {open && (
         <div
           className={cn(
-            'absolute z-50 mt-1 w-72 rounded-xl border border-border bg-card p-3 shadow-xl',
+            'liquid-glass-elevated absolute z-50 mt-1.5 w-72 rounded-3xl p-3.5',
             'animate-in fade-in-0 zoom-in-95',
           )}
           style={{ right: 0 }}
         >
           {/* Header: month/year nav */}
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2.5 flex items-center justify-between">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="rounded-md p-1 hover:bg-muted transition-colors"
+              className="cursor-pointer rounded-full p-1.5 transition-colors hover:bg-muted/70"
               aria-label="ماه قبل"
             >
-              <ChevronRight className="size-4" />
+              <CaretRight weight="regular" className="size-4" />
             </button>
             <span className="text-sm font-semibold">
               {jalaliMonthName(viewMonth - 1)} {toPersianDigits(viewYear)}
@@ -281,19 +281,19 @@ function JalaliCalendarInput({
             <button
               type="button"
               onClick={() => navigate(1)}
-              className="rounded-md p-1 hover:bg-muted transition-colors"
+              className="cursor-pointer rounded-full p-1.5 transition-colors hover:bg-muted/70"
               aria-label="ماه بعد"
             >
-              <ChevronLeft className="size-4" />
+              <CaretLeft weight="regular" className="size-4" />
             </button>
           </div>
 
           {/* Weekday headers */}
-          <div className="grid grid-cols-7 gap-0.5 mb-1">
+          <div className="mb-1 grid grid-cols-7 gap-0.5">
             {JALALI_WEEKDAY_SHORT.map((dayLabel) => (
               <div
                 key={dayLabel}
-                className="text-center text-[10px] font-medium text-muted-foreground py-1"
+                className="py-1 text-center text-[10px] font-medium text-muted-foreground"
               >
                 {dayLabel}
               </div>
@@ -314,11 +314,11 @@ function JalaliCalendarInput({
                   disabled={disabled || !cell.inMonth}
                   onClick={() => handleSelect(cell.date)}
                   className={cn(
-                    'flex size-8 items-center justify-center rounded-lg text-xs transition-colors',
-                    cell.inMonth ? 'hover:bg-muted' : 'text-muted-foreground/30',
-                    isSelected && 'bg-accent text-white hover:bg-accent/90',
-                    isToday && !isSelected && 'border border-accent text-accent font-bold',
-                    disabled && 'opacity-30 cursor-not-allowed',
+                    'flex size-8 cursor-pointer items-center justify-center rounded-full text-xs transition-colors',
+                    cell.inMonth ? 'hover:bg-muted/75' : 'text-muted-foreground/30',
+                    isSelected && 'bg-accent text-accent-foreground shadow-xs hover:bg-accent/90',
+                    isToday && !isSelected && 'border border-accent font-bold text-accent',
+                    disabled && 'cursor-not-allowed opacity-30',
                   )}
                 >
                   {toPersianDigits(cell.day)}
@@ -328,7 +328,7 @@ function JalaliCalendarInput({
           </div>
 
           {/* Footer: today button + clear */}
-          <div className="mt-2 flex items-center justify-between border-t border-border pt-2">
+          <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2.5">
             <button
               type="button"
               onClick={() => {
@@ -339,7 +339,7 @@ function JalaliCalendarInput({
                 setViewMonth(parts.month)
                 handleSelect(today)
               }}
-              className="text-xs text-accent hover:underline"
+              className="cursor-pointer rounded-full px-2 py-0.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
             >
               امروز
             </button>
@@ -350,7 +350,7 @@ function JalaliCalendarInput({
                   onChange('')
                   setOpen(false)
                 }}
-                className="text-xs text-muted-foreground hover:text-foreground"
+                className="cursor-pointer rounded-full px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
               >
                 پاک کردن
               </button>

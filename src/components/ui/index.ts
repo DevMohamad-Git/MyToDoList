@@ -9,6 +9,7 @@ export { Button, IconButton, SegmentedControl } from './Button'
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button'
 
 export { Card, CardBody, CardHeader, PageHeader, Separator, StatTile } from './Card'
+export type { CardProps, CardVariant } from './Card'
 
 export {
   Checkbox,

@@ -42,8 +42,8 @@ export function JalaliDateTimePicker({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          'h-9 w-full rounded-lg border border-input bg-background px-3 text-sm transition-colors',
-          'placeholder:text-muted-foreground/70 focus:border-accent focus:outline-none',
+          'h-9 w-full rounded-2xl border border-border/75 bg-white/60 px-3.5 text-sm text-foreground backdrop-blur-xs transition-all duration-150 dark:bg-white/[0.06]',
+          'placeholder:text-muted-foreground/70 focus:border-accent focus:bg-white/85 focus:ring-3 focus:ring-accent/20 focus:outline-none dark:focus:bg-white/[0.1]',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}

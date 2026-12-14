@@ -54,13 +54,13 @@ export function Menu({
         <div
           role="menu"
           className={cn(
-            'absolute z-40 mt-1 min-w-44 overflow-hidden rounded-lg border border-border bg-popover py-1 shadow-xl',
+            'liquid-glass-elevated absolute z-40 mt-1.5 min-w-44 overflow-hidden rounded-3xl p-1.5',
             align === 'right' ? 'end-0' : 'start-0',
           )}
         >
           {items.map((item, index) => (
             <div key={index}>
-              {item.separated ? <div className="my-1 h-px bg-border" /> : null}
+              {item.separated ? <div className="my-1.5 h-px bg-border/60" /> : null}
               <button
                 type="button"
                 role="menuitem"
@@ -70,10 +70,10 @@ export function Menu({
                   item.onSelect()
                 }}
                 className={cn(
-                  'flex w-full items-center gap-2 px-3 py-1.5 text-start text-sm transition-colors',
+                  'flex w-full cursor-pointer items-center gap-2 rounded-2xl px-3 py-2 text-start text-sm transition-colors',
                   'disabled:pointer-events-none disabled:opacity-40',
                   item.danger
-                    ? 'text-rose-400 hover:bg-rose-500/10'
+                    ? 'text-rose-600 hover:bg-rose-500/12 dark:text-rose-400'
                     : 'text-popover-foreground hover:bg-muted/70',
                 )}
               >
@@ -94,7 +94,7 @@ export interface TabDef<T extends string> {
   count?: number
 }
 
-/** Underlined tab bar. Horizontally scrollable so it survives narrow viewports. */
+/** Capsule tab bar. Horizontally scrollable so it survives narrow viewports. */
 export function Tabs<T extends string>({
   value,
   tabs,
@@ -107,7 +107,12 @@ export function Tabs<T extends string>({
   className?: string
 }) {
   return (
-    <div className={cn('no-scrollbar flex gap-1 overflow-x-auto border-b border-border', className)}>
+    <div
+      className={cn(
+        'no-scrollbar flex gap-1 overflow-x-auto rounded-full border border-border/60 bg-muted/45 p-1 backdrop-blur-xs',
+        className,
+      )}
+    >
       {tabs.map((tab) => (
         <button
           key={tab.value}
@@ -116,15 +121,15 @@ export function Tabs<T extends string>({
           aria-selected={value === tab.value}
           onClick={() => onChange(tab.value)}
           className={cn(
-            '-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
+            'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-150',
             value === tab.value
-              ? 'border-accent text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground',
+              ? 'bg-card text-foreground shadow-sm ring-1 ring-black/5 dark:bg-white/15 dark:text-white dark:ring-white/12'
+              : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {tab.label}
           {tab.count != null ? (
-            <span className="rounded bg-muted px-1 text-[11px] tabular-nums text-muted-foreground">
+            <span className="rounded-full bg-muted/80 px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-muted-foreground">
               {tab.count}
             </span>
           ) : null}

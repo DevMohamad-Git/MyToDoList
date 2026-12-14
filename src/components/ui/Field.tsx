@@ -1,3 +1,4 @@
+import { CaretDown } from '@phosphor-icons/react'
 import type {
   InputHTMLAttributes,
   ReactNode,
@@ -8,8 +9,8 @@ import { useId } from 'react'
 import { cn } from '@/utils/cn'
 
 const CONTROL =
-  'w-full rounded-lg border border-input bg-background px-3 text-sm transition-colors ' +
-  'placeholder:text-muted-foreground/70 focus:border-accent focus:outline-none ' +
+  'w-full rounded-2xl border border-border/75 bg-white/60 dark:bg-white/[0.06] px-3.5 text-sm text-foreground backdrop-blur-xs transition-all duration-150 ' +
+  'placeholder:text-muted-foreground/70 focus:border-accent focus:bg-white/85 dark:focus:bg-white/[0.1] focus:ring-3 focus:ring-accent/20 focus:outline-none ' +
   'disabled:cursor-not-allowed disabled:opacity-50'
 
 /** Label + control + hint/error wrapper. Wires `htmlFor` automatically. */
@@ -35,12 +36,12 @@ export function Field({
       {label ? (
         <label htmlFor={htmlFor} className="text-xs font-medium text-muted-foreground">
           {label}
-          {required ? <span className="ms-0.5 text-rose-400">*</span> : null}
+          {required ? <span className="ms-0.5 text-rose-500 dark:text-rose-400">*</span> : null}
         </label>
       ) : null}
       {children}
       {error ? (
-        <p className="text-xs text-rose-400">{error}</p>
+        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
       ) : hint ? (
         <p className="text-xs text-muted-foreground">{hint}</p>
       ) : null}
@@ -53,14 +54,24 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn(CONTROL, 'min-h-20 resize-y py-2 leading-relaxed', className)} {...props} />
+  return <textarea className={cn(CONTROL, 'min-h-20 resize-y py-2.5 leading-relaxed', className)} {...props} />
 }
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cn(CONTROL, 'h-9 cursor-pointer appearance-none pe-8', className)} {...props}>
-      {children}
-    </select>
+    <div className={cn('relative inline-flex h-9 w-full items-center', className)}>
+      <select
+        className={cn(CONTROL, 'h-full w-full cursor-pointer appearance-none pe-8 text-[length:inherit]')}
+        {...props}
+      >
+        {children}
+      </select>
+      <CaretDown
+        weight="regular"
+        aria-hidden="true"
+        className="pointer-events-none absolute end-2.5 size-3.5 text-muted-foreground"
+      />
+    </div>
   )
 }
 
@@ -107,7 +118,7 @@ export function Checkbox({
       <input
         id={inputId}
         type="checkbox"
-        className="size-4 shrink-0 cursor-pointer rounded border-input accent-[var(--color-accent)]"
+        className="size-4 shrink-0 cursor-pointer rounded-md border-input accent-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-accent/30"
         {...props}
       />
       {label ? (
@@ -144,7 +155,7 @@ export function Toggle({
         <div className="min-w-0">
           <div className="text-sm font-medium leading-snug">{label}</div>
           {description ? (
-            <div className="mt-0.5 text-xs text-muted-foreground leading-normal">{description}</div>
+            <div className="mt-0.5 text-xs leading-normal text-muted-foreground">{description}</div>
           ) : null}
         </div>
       </div>
@@ -157,8 +168,8 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
-          checked ? 'bg-accent' : 'bg-muted-foreground/30 dark:bg-muted',
+          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+          checked ? 'bg-accent shadow-inner' : 'bg-muted-foreground/25 dark:bg-white/15',
         )}
       >
         <span
@@ -193,7 +204,7 @@ export function Slider({
   className?: string
 }) {
   return (
-    <div className={cn('flex flex-col gap-1', className)}>
+    <div className={cn('flex flex-col gap-1.5', className)}>
       {label ? (
         <div className="flex items-baseline justify-between gap-2 text-xs">
           <span className="text-muted-foreground">{label}</span>
@@ -210,7 +221,7 @@ export function Slider({
         max={max}
         step={step}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-[var(--color-accent)]"
+        className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted/80 accent-[var(--color-accent)]"
       />
     </div>
   )

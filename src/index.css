@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /**
- * Design tokens.
+ * Design tokens — FlowOS Liquid Glass design system.
  *
  * Every colour the app uses is a semantic token (`--color-muted`, `--color-border`,
  * …) rather than a raw palette value, because the same class names must resolve in
@@ -15,28 +15,28 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-background: hsl(0 0% 100%);
-  --color-foreground: hsl(222 47% 11%);
+  --color-background: #f2f1ee;
+  --color-foreground: #1c1d22;
 
-  --color-card: hsl(0 0% 100%);
-  --color-card-foreground: hsl(222 47% 11%);
+  --color-card: #ffffff;
+  --color-card-foreground: #1c1d22;
 
-  --color-popover: hsl(0 0% 100%);
-  --color-popover-foreground: hsl(222 47% 11%);
+  --color-popover: #faf9f6;
+  --color-popover-foreground: #1c1d22;
 
-  --color-muted: hsl(210 40% 96%);
-  --color-muted-foreground: hsl(215 16% 47%);
+  --color-muted: #e7e5e0;
+  --color-muted-foreground: #5e606b;
 
   --color-accent: hsl(var(--accent-hue));
   --color-accent-foreground: hsl(0 0% 100%);
 
-  --color-border: hsl(214 32% 91%);
-  --color-input: hsl(214 32% 91%);
+  --color-border: #dddad3;
+  --color-input: #dddad3;
   --color-ring: hsl(var(--accent-hue));
 
-  --color-elevated: hsl(210 40% 98%);
+  --color-elevated: #f7f6f3;
 
-  --radius-card: 0.75rem;
+  --radius-card: 1.5rem;
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Vazirmatn', sans-serif;
@@ -46,6 +46,12 @@
 :root {
   /* Default accent; overridden by `data-accent` below. */
   --accent-hue: 243 75% 59%;
+
+  /* Pastel chart & status palette */
+  --pastel-blue: #8499C6;
+  --pastel-sand: #E8D595;
+  --pastel-coral: #DF8A7E;
+  --pastel-sage: #8BB89E;
 }
 
 /* Persian typography using Vazirmatn */
@@ -73,22 +79,22 @@ html[lang='fa'] button {
 }
 
 .dark {
-  --color-background: hsl(222 30% 6%);
-  --color-foreground: hsl(210 40% 96%);
+  --color-background: #151619;
+  --color-foreground: #f2f2f5;
 
-  --color-card: hsl(222 26% 9%);
-  --color-card-foreground: hsl(210 40% 96%);
+  --color-card: #1f2025;
+  --color-card-foreground: #f2f2f5;
 
-  --color-popover: hsl(222 26% 11%);
-  --color-popover-foreground: hsl(210 40% 96%);
+  --color-popover: #24252b;
+  --color-popover-foreground: #f2f2f5;
 
-  --color-muted: hsl(217 27% 15%);
-  --color-muted-foreground: hsl(215 20% 62%);
+  --color-muted: #282a30;
+  --color-muted-foreground: #9ba0ae;
 
-  --color-border: hsl(217 25% 19%);
-  --color-input: hsl(217 25% 19%);
+  --color-border: #32343c;
+  --color-input: #32343c;
 
-  --color-elevated: hsl(222 26% 12%);
+  --color-elevated: #23242a;
 }
 
 /* -------------------------------------------------------------- accents -- */
@@ -114,10 +120,30 @@ html[lang='fa'] button {
 
   body {
     background-color: var(--color-background);
+    background-image:
+      radial-gradient(60% 50% at 12% 8%, rgba(132, 153, 198, 0.16) 0%, transparent 65%),
+      radial-gradient(50% 45% at 88% 14%, rgba(232, 213, 149, 0.18) 0%, transparent 62%),
+      radial-gradient(55% 50% at 75% 88%, rgba(223, 138, 126, 0.13) 0%, transparent 65%);
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  .dark body {
+    background-color: var(--color-background);
+    background-image:
+      radial-gradient(60% 50% at 14% 10%, rgba(132, 153, 198, 0.11) 0%, transparent 68%),
+      radial-gradient(48% 45% at 86% 16%, rgba(232, 213, 149, 0.06) 0%, transparent 62%),
+      radial-gradient(52% 48% at 76% 88%, rgba(223, 138, 126, 0.07) 0%, transparent 65%);
+    background-attachment: fixed;
+  }
+
+  /* Ensure native select option popups stay legible in both light & dark themes. */
+  select option {
+    background-color: var(--color-popover);
+    color: var(--color-popover-foreground);
   }
 
   /* Keyboard focus only — pointer clicks should not paint a ring. */
@@ -156,6 +182,81 @@ html[lang='fa'] button {
   }
 }
 
+/* ---------------------------------------------------------- Liquid Glass -- */
+@layer components {
+  .liquid-glass {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      0 8px 26px -10px rgba(28, 29, 34, 0.08),
+      0 1px 2px rgba(28, 29, 34, 0.04);
+  }
+
+  .dark .liquid-glass {
+    background: rgba(34, 35, 41, 0.70);
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.10),
+      0 12px 30px -12px rgba(0, 0, 0, 0.48);
+  }
+
+  .liquid-glass-elevated {
+    background: rgba(252, 251, 249, 0.86);
+    backdrop-filter: blur(26px) saturate(175%);
+    -webkit-backdrop-filter: blur(26px) saturate(175%);
+    border: 1px solid rgba(255, 255, 255, 0.80);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.82),
+      0 22px 50px -14px rgba(28, 29, 34, 0.16),
+      0 4px 12px -2px rgba(28, 29, 34, 0.06);
+  }
+
+  .dark .liquid-glass-elevated {
+    background: rgba(36, 37, 43, 0.88);
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 24px 54px -12px rgba(0, 0, 0, 0.62);
+  }
+
+  .liquid-glass-dark {
+    background: rgba(36, 37, 42, 0.80);
+    backdrop-filter: blur(20px) saturate(150%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f4f4f6;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 16px 36px -12px rgba(15, 16, 20, 0.36);
+  }
+
+  .dark .liquid-glass-dark {
+    background: rgba(36, 37, 42, 0.86);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .liquid-glass-pill {
+    background: rgba(255, 255, 255, 0.62);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      0 2px 10px -3px rgba(28, 29, 34, 0.08);
+  }
+
+  .dark .liquid-glass-pill {
+    background: rgba(42, 43, 50, 0.66);
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.10),
+      0 4px 12px -4px rgba(0, 0, 0, 0.36);
+  }
+}
+
 @layer utilities {
   /* Respect the OS "reduce motion" setting or user toggle for every animation */
   @media (prefers-reduced-motion: reduce) {
@@ -191,6 +292,31 @@ html[lang='fa'] button {
     -webkit-backdrop-filter: none !important;
     box-shadow: none !important;
     text-shadow: none !important;
+  }
+
+  html[data-perf='high'] body {
+    background-image: none !important;
+  }
+
+  html[data-perf='high'] .liquid-glass {
+    background: var(--color-card);
+    border-color: var(--color-border);
+  }
+
+  html[data-perf='high'] .liquid-glass-elevated {
+    background: var(--color-popover);
+    border-color: var(--color-border);
+  }
+
+  html[data-perf='high'] .liquid-glass-dark {
+    background: #24252a;
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f4f4f6;
+  }
+
+  html[data-perf='high'] .liquid-glass-pill {
+    background: var(--color-elevated);
+    border-color: var(--color-border);
   }
 
   .no-scrollbar::-webkit-scrollbar {

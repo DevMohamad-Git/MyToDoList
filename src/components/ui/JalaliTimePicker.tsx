@@ -11,7 +11,7 @@
  * Falls back to native `<input type="time">` when UI language is English.
  */
 
-import { Clock, X } from 'lucide-react'
+import { Clock, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/utils/cn'
@@ -63,8 +63,8 @@ export function JalaliTimePicker({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          'h-9 w-28 shrink-0 rounded-lg border border-input bg-background px-2 text-sm text-center transition-colors',
-          'placeholder:text-muted-foreground/70 focus:border-accent focus:outline-none',
+          'h-9 w-28 shrink-0 rounded-2xl border border-border/75 bg-white/60 px-2.5 text-center text-sm text-foreground backdrop-blur-xs transition-all duration-150 dark:bg-white/[0.06]',
+          'placeholder:text-muted-foreground/70 focus:border-accent focus:bg-white/85 focus:ring-3 focus:ring-accent/20 focus:outline-none dark:focus:bg-white/[0.1]',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
@@ -172,13 +172,13 @@ function PersianTimePickerWidget({
         disabled={disabled}
         onClick={() => setOpen(!open)}
         className={cn(
-          'flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-input bg-background px-2.5 text-sm transition-colors',
-          'hover:border-accent focus:border-accent focus:outline-none',
+          'flex h-9 w-full cursor-pointer items-center justify-between gap-1.5 rounded-2xl border border-border/75 bg-white/60 px-3 text-sm text-foreground backdrop-blur-xs transition-all duration-150 dark:bg-white/[0.06]',
+          'hover:border-accent/70 focus:border-accent focus:ring-3 focus:ring-accent/20 focus:outline-none',
           !value && 'text-muted-foreground/70',
           disabled && 'cursor-not-allowed opacity-50',
         )}
       >
-        <Clock className="size-4 shrink-0 text-muted-foreground" />
+        <Clock weight="regular" className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1 text-center font-medium">
           {displayLabel}
         </span>
@@ -196,10 +196,10 @@ function PersianTimePickerWidget({
                 onChange('')
               }
             }}
-            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
             title="پاک کردن ساعت"
           >
-            <X className="size-3" />
+            <X weight="regular" className="size-3" />
           </span>
         ) : null}
       </button>
@@ -207,19 +207,19 @@ function PersianTimePickerWidget({
       {open && (
         <div
           className={cn(
-            'absolute z-50 mt-1 w-64 rounded-xl border border-border bg-card p-3 shadow-xl',
+            'liquid-glass-elevated absolute z-50 mt-1.5 w-64 rounded-3xl p-3.5',
             'animate-in fade-in-0 zoom-in-95',
           )}
           style={{ left: 0 }}
         >
           {/* Header */}
-          <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+          <div className="mb-2.5 flex items-center justify-between border-b border-border/50 pb-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <Clock className="size-3.5 text-accent" />
+              <Clock weight="duotone" className="size-4 text-accent" />
               <span>انتخاب ساعت</span>
             </div>
             {value ? (
-              <span className="rounded-md bg-accent/10 px-2 py-0.5 font-mono text-xs font-bold text-accent">
+              <span className="rounded-full bg-accent/12 px-2.5 py-0.5 font-mono text-xs font-bold text-accent">
                 {toPersianDigits(value)}
               </span>
             ) : (
@@ -244,10 +244,10 @@ function PersianTimePickerWidget({
                     }
                   }}
                   className={cn(
-                    'rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors',
+                    'cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors',
                     isActive
-                      ? 'bg-accent text-accent-foreground font-bold'
-                      : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground',
+                      ? 'bg-accent font-bold text-accent-foreground'
+                      : 'bg-muted/65 text-muted-foreground hover:bg-muted hover:text-foreground',
                   )}
                   title={p.desc}
                 >
@@ -266,7 +266,7 @@ function PersianTimePickerWidget({
               </span>
               <div
                 ref={hourScrollRef}
-                className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-lg border border-border/60 bg-muted/20 p-1"
+                className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-2xl border border-border/50 bg-muted/30 p-1"
               >
                 {HOURS.map((h) => {
                   const isSelected = selectedHour === h
@@ -277,10 +277,10 @@ function PersianTimePickerWidget({
                       type="button"
                       onClick={() => handleSelectHour(h)}
                       className={cn(
-                        'rounded-md py-1 text-xs font-medium transition-colors',
+                        'cursor-pointer rounded-xl py-1 text-xs font-medium transition-colors',
                         isSelected
-                          ? 'bg-accent text-accent-foreground font-bold shadow-xs'
-                          : 'text-foreground hover:bg-muted',
+                          ? 'bg-accent font-bold text-accent-foreground shadow-xs'
+                          : 'text-foreground hover:bg-muted/75',
                       )}
                     >
                       {toPersianDigits(h)}
@@ -297,7 +297,7 @@ function PersianTimePickerWidget({
               </span>
               <div
                 ref={minuteScrollRef}
-                className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-lg border border-border/60 bg-muted/20 p-1"
+                className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-2xl border border-border/50 bg-muted/30 p-1"
               >
                 {MINUTES.map((m) => {
                   const isSelected = selectedMinute === m
@@ -309,12 +309,12 @@ function PersianTimePickerWidget({
                       type="button"
                       onClick={() => handleSelectMinute(m)}
                       className={cn(
-                        'rounded-md py-1 text-xs transition-colors',
+                        'cursor-pointer rounded-xl py-1 text-xs transition-colors',
                         isSelected
-                          ? 'bg-accent text-accent-foreground font-bold shadow-xs'
+                          ? 'bg-accent font-bold text-accent-foreground shadow-xs'
                           : isMultipleOf5
-                            ? 'font-medium text-foreground hover:bg-muted'
-                            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                            ? 'font-medium text-foreground hover:bg-muted/75'
+                            : 'text-muted-foreground hover:bg-muted/75 hover:text-foreground',
                       )}
                     >
                       {toPersianDigits(m)}
@@ -326,11 +326,11 @@ function PersianTimePickerWidget({
           </div>
 
           {/* Footer */}
-          <div className="mt-2.5 flex items-center justify-between border-t border-border pt-2 text-xs">
+          <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2.5 text-xs">
             <button
               type="button"
               onClick={handleNow}
-              className="text-accent hover:underline font-medium"
+              className="cursor-pointer rounded-full px-2 py-0.5 font-medium text-accent transition-colors hover:bg-accent/10"
             >
               اکنون
             </button>
@@ -342,7 +342,7 @@ function PersianTimePickerWidget({
                     onChange('')
                     setOpen(false)
                   }}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="cursor-pointer rounded-full px-2 py-0.5 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
                 >
                   پاک کردن
                 </button>
@@ -350,7 +350,7 @@ function PersianTimePickerWidget({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-md bg-accent px-2.5 py-0.5 text-accent-foreground font-medium hover:bg-accent/90"
+                className="cursor-pointer rounded-full bg-accent px-3 py-1 font-medium text-accent-foreground transition-all hover:brightness-110"
               >
                 تأیید
               </button>
