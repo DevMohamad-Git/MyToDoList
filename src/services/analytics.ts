@@ -185,51 +185,97 @@ export interface DayComputeContext {
   dueByDay: Map<DayKey, Task[]>
   entriesByDay: Map<DayKey, TimeEntry[]>
   sessionsByDay: Map<DayKey, FocusSession[]>
+  scheduledByDay?: Map<DayKey, Task[]>
+  openTasks?: Task[]
+  completedTasksCount?: number
+  tasksByProject?: Map<ID, Task[]>
+  tasksByGoal?: Map<ID, Task[]>
+  minutesByProject?: Map<ID, number>
+  projectById?: Map<ID, Project>
+  entriesByHabit?: Map<ID, HabitEntry[]>
+  reviewsByDay?: Map<DayKey, DailyReview>
+  rollupCache?: {
+    nowMs: number
+    projectStats?: Map<ID, ProjectStats>
+    habitStats?: Map<ID, ReturnType<typeof habitStreak>>
+    goalStats?: Map<ID, ReturnType<typeof goalStats>>
+  }
 }
 
-/** Pre-index the snapshot in a single O(T + E + S) pass for high-throughput analytics. */
+function pushToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  let list = map.get(key)
+  if (!list) {
+    list = []
+    map.set(key, list)
+  }
+  list.push(value)
+}
+
+/** Pre-index the snapshot in a single O(T + E + S + P + HE + R) pass for high-throughput analytics & dashboard/recommendations. */
 export function buildAnalyticsIndex(snapshot: WorkspaceSnapshot): DayComputeContext {
   const active = new Set<DayKey>()
   const entriesByDay = new Map<DayKey, TimeEntry[]>()
   const sessionsByDay = new Map<DayKey, FocusSession[]>()
   const dueByDay = new Map<DayKey, Task[]>()
   const workloadByDay = new Map<DayKey, Task[]>()
+  const scheduledByDay = new Map<DayKey, Task[]>()
+  const openTasks: Task[] = []
+  let completedTasksCount = 0
+  const tasksByProject = new Map<ID, Task[]>()
+  const tasksByGoal = new Map<ID, Task[]>()
+  const minutesByProject = new Map<ID, number>()
+  const projectById = new Map<ID, Project>()
+  const entriesByHabit = new Map<ID, HabitEntry[]>()
+  const reviewsByDay = new Map<DayKey, DailyReview>()
+
+  for (const project of snapshot.projects) {
+    projectById.set(project.id, project)
+  }
 
   for (const entry of snapshot.timeEntries) {
     if (entry.duration > 0) active.add(entry.day)
-    let list = entriesByDay.get(entry.day)
-    if (!list) {
-      list = []
-      entriesByDay.set(entry.day, list)
+    if (entry.projectId) {
+      minutesByProject.set(entry.projectId, (minutesByProject.get(entry.projectId) ?? 0) + entry.duration)
     }
-    list.push(entry)
+    pushToMapArray(entriesByDay, entry.day, entry)
   }
 
   for (const session of snapshot.focusSessions) {
     if (session.duration > 0) active.add(session.day)
-    let list = sessionsByDay.get(session.day)
-    if (!list) {
-      list = []
-      sessionsByDay.set(session.day, list)
-    }
-    list.push(session)
+    pushToMapArray(sessionsByDay, session.day, session)
+  }
+
+  for (const hEntry of snapshot.habitEntries) {
+    pushToMapArray(entriesByHabit, hEntry.habitId, hEntry)
+  }
+
+  for (const review of snapshot.dailyReviews) {
+    reviewsByDay.set(review.day, review)
   }
 
   for (const task of snapshot.tasks) {
     if (task.completedAt) active.add(toDayKey(task.completedAt))
-    if (task.archived || task.parentTaskId) continue
+    if (task.status === 'completed') completedTasksCount += 1
+    if (task.goalId) pushToMapArray(tasksByGoal, task.goalId, task)
+    if (task.archived) continue
+
+    if (!CLOSED_TASK_STATUSES.includes(task.status)) {
+      openTasks.push(task)
+    }
+    if (task.projectId) {
+      pushToMapArray(tasksByProject, task.projectId, task)
+    }
 
     const sDay = task.startDate ? toDayKey(task.startDate) : null
+    if (sDay) pushToMapArray(scheduledByDay, sDay, task)
+
+    if (task.parentTaskId) continue
+
     const dDay = task.dueDate ? toDayKey(task.dueDate) : null
     const cDay = task.completedAt ? toDayKey(task.completedAt) : null
 
     if (dDay && task.status !== 'cancelled') {
-      let list = dueByDay.get(dDay)
-      if (!list) {
-        list = []
-        dueByDay.set(dDay, list)
-      }
-      list.push(task)
+      pushToMapArray(dueByDay, dDay, task)
     }
 
     const daysForWorkload = new Set<DayKey>()
@@ -238,16 +284,26 @@ export function buildAnalyticsIndex(snapshot: WorkspaceSnapshot): DayComputeCont
     if (cDay) daysForWorkload.add(cDay)
 
     for (const d of daysForWorkload) {
-      let list = workloadByDay.get(d)
-      if (!list) {
-        list = []
-        workloadByDay.set(d, list)
-      }
-      list.push(task)
+      pushToMapArray(workloadByDay, d, task)
     }
   }
 
-  return { active, entriesByDay, sessionsByDay, dueByDay, workloadByDay }
+  return {
+    active,
+    entriesByDay,
+    sessionsByDay,
+    dueByDay,
+    workloadByDay,
+    scheduledByDay,
+    openTasks,
+    completedTasksCount,
+    tasksByProject,
+    tasksByGoal,
+    minutesByProject,
+    projectById,
+    entriesByHabit,
+    reviewsByDay,
+  }
 }
 
 export function computeDayStats(
@@ -562,26 +618,38 @@ export function completionByWeekday(snapshot: WorkspaceSnapshot) {
 
 /* --------------------------------------------------------- entity rollups -- */
 
+function ensureRollupCache(context: DayComputeContext, nowMs: number) {
+  if (!context.rollupCache || context.rollupCache.nowMs !== nowMs) {
+    context.rollupCache = { nowMs }
+  }
+  return context.rollupCache
+}
+
 export function projectStatsMap(
   snapshot: WorkspaceSnapshot,
   now: Date = new Date(),
+  context?: DayComputeContext,
 ): Map<ID, ProjectStats> {
-  const minutesByProject = new Map<ID, number>()
-  for (const entry of snapshot.timeEntries) {
-    if (!entry.projectId) continue
-    minutesByProject.set(entry.projectId, (minutesByProject.get(entry.projectId) ?? 0) + entry.duration)
+  const nowMs = now.getTime()
+  const cached = context?.rollupCache?.nowMs === nowMs ? context.rollupCache.projectStats : undefined
+  if (cached) return cached
+
+  let minutesByProject = context?.minutesByProject
+  if (!minutesByProject) {
+    minutesByProject = new Map<ID, number>()
+    for (const entry of snapshot.timeEntries) {
+      if (!entry.projectId) continue
+      minutesByProject.set(entry.projectId, (minutesByProject.get(entry.projectId) ?? 0) + entry.duration)
+    }
   }
 
-  // Pre-group tasks by projectId in O(T)
-  const tasksByProject = new Map<ID, Task[]>()
-  for (const task of snapshot.tasks) {
-    if (!task.projectId || task.archived) continue
-    let list = tasksByProject.get(task.projectId)
-    if (!list) {
-      list = []
-      tasksByProject.set(task.projectId, list)
+  let tasksByProject = context?.tasksByProject
+  if (!tasksByProject) {
+    tasksByProject = new Map<ID, Task[]>()
+    for (const task of snapshot.tasks) {
+      if (!task.projectId || task.archived) continue
+      pushToMapArray(tasksByProject, task.projectId, task)
     }
-    list.push(task)
   }
 
   const map = new Map<ID, ProjectStats>()
@@ -589,31 +657,100 @@ export function projectStatsMap(
     const ownTasks = tasksByProject.get(project.id) ?? []
     map.set(project.id, projectStats(project, ownTasks, minutesByProject.get(project.id) ?? 0, now))
   }
-  return map
-}
 
-export function goalStatsMap(snapshot: WorkspaceSnapshot, now: Date = new Date()) {
-  const projectProgress = new Map<ID, number>()
-  for (const [id, stats] of projectStatsMap(snapshot, now)) projectProgress.set(id, stats.progress)
-  const habitConsistency = new Map<ID, number>()
-  for (const [id, stats] of habitStatsMap(snapshot, now)) habitConsistency.set(id, stats.consistency)
-  const map = new Map<ID, ReturnType<typeof goalStats>>()
-  for (const goal of snapshot.goals) {
-    map.set(
-      goal.id,
-      goalStats(goal, snapshot.projects, snapshot.tasks, projectProgress, now, habitConsistency),
-    )
+  if (context) {
+    ensureRollupCache(context, nowMs).projectStats = map
   }
   return map
 }
 
-export function habitStatsMap(snapshot: WorkspaceSnapshot, now: Date = new Date()) {
+export function habitStatsMap(
+  snapshot: WorkspaceSnapshot,
+  now: Date = new Date(),
+  context?: DayComputeContext,
+) {
+  const nowMs = now.getTime()
+  const cached = context?.rollupCache?.nowMs === nowMs ? context.rollupCache.habitStats : undefined
+  if (cached) return cached
+
+  let entriesByHabit = context?.entriesByHabit
+  if (!entriesByHabit) {
+    entriesByHabit = new Map<ID, HabitEntry[]>()
+    for (const entry of snapshot.habitEntries) {
+      pushToMapArray(entriesByHabit, entry.habitId, entry)
+    }
+  }
+
   const map = new Map<ID, ReturnType<typeof habitStreak>>()
   for (const habit of snapshot.habits) {
+    const ownEntries = entriesByHabit.get(habit.id) ?? []
     map.set(
       habit.id,
-      habitStreak(habit, snapshot.habitEntries, now, snapshot.settings.planning.weekStartsOn),
+      habitStreak(habit, ownEntries, now, snapshot.settings.planning.weekStartsOn),
     )
+  }
+
+  if (context) {
+    ensureRollupCache(context, nowMs).habitStats = map
+  }
+  return map
+}
+
+export function goalStatsMap(
+  snapshot: WorkspaceSnapshot,
+  now: Date = new Date(),
+  context?: DayComputeContext,
+) {
+  const nowMs = now.getTime()
+  const cached = context?.rollupCache?.nowMs === nowMs ? context.rollupCache.goalStats : undefined
+  if (cached) return cached
+
+  const projectProgress = new Map<ID, number>()
+  for (const [id, stats] of projectStatsMap(snapshot, now, context)) {
+    projectProgress.set(id, stats.progress)
+  }
+  const habitConsistency = new Map<ID, number>()
+  for (const [id, stats] of habitStatsMap(snapshot, now, context)) {
+    habitConsistency.set(id, stats.consistency)
+  }
+
+  let projectById = context?.projectById
+  if (!projectById) {
+    projectById = new Map<ID, Project>()
+    for (const p of snapshot.projects) projectById.set(p.id, p)
+  }
+
+  let tasksByGoal = context?.tasksByGoal
+  if (!tasksByGoal) {
+    tasksByGoal = new Map<ID, Task[]>()
+    for (const task of snapshot.tasks) {
+      if (task.goalId) pushToMapArray(tasksByGoal, task.goalId, task)
+    }
+  }
+
+  const map = new Map<ID, ReturnType<typeof goalStats>>()
+  for (const goal of snapshot.goals) {
+    const relevantProjects: Project[] = []
+    if (goal.linkedProjectIds?.length) {
+      const seenProj = new Set<ID>()
+      for (const pid of goal.linkedProjectIds) {
+        if (seenProj.has(pid)) continue
+        const p = projectById.get(pid)
+        if (p) {
+          seenProj.add(pid)
+          relevantProjects.push(p)
+        }
+      }
+    }
+    const goalTasks = tasksByGoal.get(goal.id) ?? []
+    map.set(
+      goal.id,
+      goalStats(goal, relevantProjects, goalTasks, projectProgress, now, habitConsistency),
+    )
+  }
+
+  if (context) {
+    ensureRollupCache(context, nowMs).goalStats = map
   }
   return map
 }
@@ -639,46 +776,73 @@ export interface DashboardSummary {
 export function buildDashboardSummary(
   snapshot: WorkspaceSnapshot,
   now: Date = new Date(),
+  context?: DayComputeContext,
 ): DashboardSummary {
+  const ctx = context ?? buildAnalyticsIndex(snapshot)
   const today = toDayKey(now)
-  const todayStats = computeDayStats(snapshot, today, now)
+  const todayStats = computeDayStats(snapshot, today, now, ctx)
 
-  const open = snapshot.tasks.filter((t) => !t.archived && !CLOSED_TASK_STATUSES.includes(t.status))
-  const overdue = open
-    .filter((t) => t.dueDate && new Date(t.dueDate) < now)
-    .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
+  const open = ctx.openTasks ?? snapshot.tasks.filter((t) => !t.archived && !CLOSED_TASK_STATUSES.includes(t.status))
+  const nowMs = now.getTime()
+  const horizonMs = nowMs + 7 * 86_400_000
 
-  const horizon = new Date(now.getTime() + 7 * 86_400_000)
-  const upcoming = open
-    .filter((t) => t.dueDate && new Date(t.dueDate) >= now && new Date(t.dueDate) <= horizon)
-    .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
+  const overdue: Task[] = []
+  const upcoming: Task[] = []
+  let openTopLevelCount = 0
+  let blockedCount = 0
+  let inboxTopLevelCount = 0
 
-  const todayScheduled = snapshot.tasks
-    .filter((t) => !t.archived && t.startDate && toDayKey(t.startDate) === today)
-    .sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''))
+  for (const t of open) {
+    if (!t.parentTaskId) {
+      openTopLevelCount += 1
+      if (t.status === 'inbox') inboxTopLevelCount += 1
+    }
+    if (t.status === 'blocked') blockedCount += 1
+    if (t.dueDate) {
+      const dueMs = new Date(t.dueDate).getTime()
+      if (dueMs < nowMs) overdue.push(t)
+      else if (dueMs <= horizonMs) upcoming.push(t)
+    }
+  }
+  overdue.sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
+  upcoming.sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
 
-  const pStats = projectStatsMap(snapshot, now)
+  const todayScheduled = (
+    ctx.scheduledByDay
+      ? [...(ctx.scheduledByDay.get(today) ?? [])]
+      : snapshot.tasks.filter((t) => !t.archived && t.startDate && toDayKey(t.startDate) === today)
+  ).sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''))
+
+  const pStats = projectStatsMap(snapshot, now, ctx)
   const activeProjects = snapshot.projects
     .filter((p) => p.status === 'active' || p.status === 'planning')
     .map((project) => ({ project, stats: pStats.get(project.id)! }))
     .sort((a, b) => b.stats.progress - a.stats.progress)
 
-  const gStats = goalStatsMap(snapshot, now)
+  const gStats = goalStatsMap(snapshot, now, ctx)
   const activeGoals = snapshot.goals
     .filter((g) => g.status === 'active')
     .map((goal) => ({ goal, stats: gStats.get(goal.id)! }))
 
-  const hStats = habitStatsMap(snapshot, now)
+  const hStats = habitStatsMap(snapshot, now, ctx)
+  const entriesByHabit = ctx.entriesByHabit
   const habitsToday = snapshot.habits
     .filter((h) => !h.archived)
-    .map((habit) => ({
-      habit,
-      count: sum(
-        snapshot.habitEntries.filter((e) => e.habitId === habit.id && e.day === today).map((e) => e.count),
-      ),
-      target: habit.target,
-      streak: hStats.get(habit.id)?.current ?? 0,
-    }))
+    .map((habit) => {
+      const entries = entriesByHabit ? (entriesByHabit.get(habit.id) ?? []) : snapshot.habitEntries
+      let count = 0
+      for (const e of entries) {
+        if ((entriesByHabit || e.habitId === habit.id) && e.day === today) {
+          count += e.count
+        }
+      }
+      return {
+        habit,
+        count,
+        target: habit.target,
+        streak: hStats.get(habit.id)?.current ?? 0,
+      }
+    })
 
   const weekStart = startOfWeek(now, { weekStartsOn: snapshot.settings.planning.weekStartsOn as WeekDay })
   const weekDayKeys: DayKey[] = []
@@ -687,14 +851,17 @@ export function buildDashboardSummary(
     if (d > now) break
     weekDayKeys.push(toDayKey(d))
   }
-  const weekStats = computeRangeStats(snapshot, weekDayKeys.length ? weekDayKeys : [today], now)
+  const weekStats = computeRangeStats(snapshot, weekDayKeys.length ? weekDayKeys : [today], now, ctx)
 
   const yesterday = toDayKey(subDays(now, 1))
-  const yesterdayStats = computeDayStats(snapshot, yesterday, now)
+  const yesterdayStats = computeDayStats(snapshot, yesterday, now, ctx)
+
+  const completedCount =
+    ctx.completedTasksCount ?? snapshot.tasks.filter((t) => t.status === 'completed').length
 
   return {
     today: todayStats,
-    streak: activityStreak(activeDayKeys(snapshot), now),
+    streak: activityStreak(ctx.active, now),
     overdue,
     upcoming,
     todayScheduled,
@@ -706,11 +873,11 @@ export function buildDashboardSummary(
     weekRating: weekStats.rating,
     yesterdayScore: yesterdayStats.score.noData ? null : yesterdayStats.score.score,
     taskTotals: {
-      open: open.filter((t) => !t.parentTaskId).length,
-      completed: snapshot.tasks.filter((t) => t.status === 'completed').length,
+      open: openTopLevelCount,
+      completed: completedCount,
       overdue: overdue.length,
-      blocked: open.filter((t) => t.status === 'blocked').length,
-      inbox: open.filter((t) => t.status === 'inbox' && !t.parentTaskId).length,
+      blocked: blockedCount,
+      inbox: inboxTopLevelCount,
     },
   }
 }

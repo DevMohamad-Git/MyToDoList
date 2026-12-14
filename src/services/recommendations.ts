@@ -6,12 +6,14 @@ import {
   effectiveDuration,
 } from '@/services/planner'
 import {
+  buildAnalyticsIndex,
   computeRangeStats,
   dayWorkload,
   estimationInsights,
   goalStatsMap,
   projectStatsMap,
   scoreTrend,
+  type DayComputeContext,
   type WorkspaceSnapshot,
 } from '@/services/analytics'
 import type { DayKey } from '@/types'
@@ -46,11 +48,13 @@ export interface Recommendation {
 export function buildRecommendations(
   snapshot: WorkspaceSnapshot,
   now: Date = new Date(),
+  context?: DayComputeContext,
 ): Recommendation[] {
+  const ctx = context ?? buildAnalyticsIndex(snapshot)
   const out: Recommendation[] = []
   const today = toDayKey(now)
   const settings = snapshot.settings
-  const open = snapshot.tasks.filter((t) => !t.archived && !CLOSED_TASK_STATUSES.includes(t.status))
+  const open = ctx.openTasks ?? snapshot.tasks.filter((t) => !t.archived && !CLOSED_TASK_STATUSES.includes(t.status))
 
   /* -------------------------------------------------------- overdue work -- */
   const overdue = open.filter((t) => t.dueDate && new Date(t.dueDate) < now)
@@ -77,9 +81,9 @@ export function buildRecommendations(
   }
 
   /* ----------------------------------------------------- today's capacity -- */
-  const scheduledToday = snapshot.tasks.filter(
-    (t) => !t.archived && t.startDate && toDayKey(t.startDate) === today,
-  )
+  const scheduledToday = ctx.scheduledByDay
+    ? (ctx.scheduledByDay.get(today) ?? [])
+    : snapshot.tasks.filter((t) => !t.archived && t.startDate && toDayKey(t.startDate) === today)
   const plan = buildDayPlan(today, scheduledToday, [], settings.planning)
   if (plan.overbooked) {
     out.push({
@@ -166,7 +170,7 @@ export function buildRecommendations(
 
   /* --------------------------------------------------------- consistency -- */
   const last14: DayKey[] = Array.from({ length: 14 }, (_, i) => toDayKey(subDays(now, 13 - i)))
-  const range = computeRangeStats(snapshot, last14, now)
+  const range = computeRangeStats(snapshot, last14, now, ctx)
   const trend = scoreTrend(range.days)
 
   if (trend.direction === 'down') {
@@ -203,8 +207,14 @@ export function buildRecommendations(
   }
 
   /* ------------------------------------------------------------ focus gap -- */
-  const last7: DayKey[] = Array.from({ length: 7 }, (_, i) => toDayKey(subDays(now, 6 - i)))
-  const weekFocus = sum(snapshot.focusSessions.filter((s) => last7.includes(s.day)).map((s) => s.duration))
+  let weekFocus = 0
+  for (let i = 0; i < 7; i++) {
+    const dKey = toDayKey(subDays(now, 6 - i))
+    const daySessions = ctx.sessionsByDay.get(dKey)
+    if (daySessions) {
+      for (const s of daySessions) weekFocus += s.duration
+    }
+  }
   const weekTarget = settings.planning.dailyFocusTarget * 7
   if (weekTarget > 0 && weekFocus < weekTarget * 0.4) {
     out.push({
@@ -224,7 +234,7 @@ export function buildRecommendations(
   }
 
   /* --------------------------------------------------------- project risk -- */
-  const pStats = projectStatsMap(snapshot, now)
+  const pStats = projectStatsMap(snapshot, now, ctx)
   for (const project of snapshot.projects) {
     const stats = pStats.get(project.id)
     if (!stats || stats.health !== 'off_track') continue
@@ -250,17 +260,15 @@ export function buildRecommendations(
   }
 
   /* ------------------------------------------------------ neglected goals -- */
-  const gStats = goalStatsMap(snapshot, now)
+  const gStats = goalStatsMap(snapshot, now, ctx)
+  const twentyOneDaysAgoMs = now.getTime() - 21 * 86_400_000
   for (const goal of snapshot.goals) {
     if (goal.status !== 'active') continue
     const stats = gStats.get(goal.id)
     if (!stats) continue
-    const linkedTaskIds = snapshot.tasks.filter((t) => t.goalId === goal.id).map((t) => t.id)
-    const recentActivity = snapshot.tasks.some(
-      (t) =>
-        linkedTaskIds.includes(t.id) &&
-        t.updatedAt &&
-        new Date(t.updatedAt).getTime() > now.getTime() - 21 * 86_400_000,
+    const goalTasks = ctx.tasksByGoal?.get(goal.id) ?? snapshot.tasks.filter((t) => t.goalId === goal.id)
+    const recentActivity = goalTasks.some(
+      (t) => t.updatedAt && new Date(t.updatedAt).getTime() > twentyOneDaysAgoMs,
     )
     if (stats.linkedTasks === 0 && stats.linkedProjects === 0) {
       out.push({
@@ -292,7 +300,7 @@ export function buildRecommendations(
   }
 
   /* ---------------------------------------------------------- task load -- */
-  const workload = dayWorkload(snapshot, today)
+  const workload = ctx.workloadByDay ? (ctx.workloadByDay.get(today) ?? []) : dayWorkload(snapshot, today)
   const workloadMinutes = sum(workload.map((t) => effectiveDuration(t, settings.planning)))
   if (workload.length >= 12 || workloadMinutes > settings.planning.dailyCapacityMinutes * 1.5) {
     out.push({
@@ -326,15 +334,19 @@ export function buildRecommendations(
 
   /* ----------------------------------------------------- review cadence -- */
   const yesterday = toDayKey(subDays(now, 1))
-  const hasYesterdayReview = snapshot.dailyReviews.some((r) => r.day === yesterday)
-  const yesterdayHadWork = dayWorkload(snapshot, yesterday).length > 0
-  if (yesterdayHadWork && !hasYesterdayReview) {
+  const hasYesterdayReview = ctx.reviewsByDay
+    ? ctx.reviewsByDay.has(yesterday)
+    : snapshot.dailyReviews.some((r) => r.day === yesterday)
+  const yesterdayWorkload = ctx.workloadByDay
+    ? (ctx.workloadByDay.get(yesterday) ?? [])
+    : dayWorkload(snapshot, yesterday)
+  if (yesterdayWorkload.length > 0 && !hasYesterdayReview) {
     out.push({
       id: 'missing_review',
       severity: 'info',
       title: t('recMissingReviewTitle'),
       detail: t('recMissingReviewDetail'),
-      evidence: t('evMissingReview', { n: dayWorkload(snapshot, yesterday).length }),
+      evidence: t('evMissingReview', { n: yesterdayWorkload.length }),
       action: { label: t('recReviewYesterday'), to: '/reviews' },
     })
   }

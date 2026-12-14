@@ -29,6 +29,31 @@ function readMoreOpenPreference(): boolean {
 }
 
 /**
+ * Isolated sidebar timer pill so 1-second focus ticks only re-render this small badge
+ * instead of the entire AppShell navigation tree.
+ */
+function FocusTimerPill() {
+  const settings = useSettings()
+  const running = useFocusStore((s) => s.running)
+  const elapsedSeconds = useFocusStore((s) => s.elapsedSeconds)
+  const mode = useFocusStore((s) => s.mode)
+  const phase = useFocusStore((s) => s.phase)
+  const countdownMinutes = useFocusStore((s) => s.countdownMinutes)
+
+  if (!running) return null
+
+  const total = getPhaseMinutes(mode, phase, countdownMinutes, settings.pomodoro) * 60
+  const remaining = mode === 'stopwatch' ? elapsedSeconds : Math.max(0, total - elapsedSeconds)
+
+  return (
+    <span className="ms-auto flex items-center gap-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-accent">
+      <span className="size-1.5 rounded-full bg-accent animate-ping" />
+      {formatTimer(remaining)}
+    </span>
+  )
+}
+
+/**
  * Persistent shell: workspace switcher, navigation, and the routed page.
  *
  * The sidebar is a fixed rail on desktop and a slide-over on narrow screens, so
@@ -63,20 +88,12 @@ export function AppShell() {
   const isAssistantRoute =
     location.pathname === '/assistant' || location.pathname.startsWith('/assistant/')
 
-  // Background focus timer status & shell-level context synchronization
-  const focusRunning = useFocusStore((s) => s.running)
-  const focusElapsed = useFocusStore((s) => s.elapsedSeconds)
-  const focusMode = useFocusStore((s) => s.mode)
-  const focusPhase = useFocusStore((s) => s.phase)
-  const focusCountdown = useFocusStore((s) => s.countdownMinutes)
+  // Shell-level focus context synchronization (isolated FocusTimerPill handles 1s timer ticks)
   const syncContext = useFocusStore((s) => s.syncContext)
 
   useEffect(() => {
     syncContext(workspaceId, settings)
   }, [workspaceId, settings, syncContext])
-
-  const focusTotal = getPhaseMinutes(focusMode, focusPhase, focusCountdown, settings.pomodoro) * 60
-  const focusRemaining = focusMode === 'stopwatch' ? focusElapsed : Math.max(0, focusTotal - focusElapsed)
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => setNavOpen(false), [location.pathname])
@@ -123,12 +140,7 @@ export function AppShell() {
     >
       <item.icon className="size-4 shrink-0" />
       <span>{t(item.label)}</span>
-      {item.to === '/focus' && focusRunning ? (
-        <span className="ms-auto flex items-center gap-1.5 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-accent">
-          <span className="size-1.5 rounded-full bg-accent animate-ping" />
-          {formatTimer(focusRemaining)}
-        </span>
-      ) : null}
+      {item.to === '/focus' ? <FocusTimerPill /> : null}
     </NavLink>
   )
 

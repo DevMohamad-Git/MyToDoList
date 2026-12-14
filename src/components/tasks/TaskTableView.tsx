@@ -1,5 +1,5 @@
 import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
-import { Fragment } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, IconButton, PriorityDot, TagBadge } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_CLASS, TASK_STATUS_CLASS } from '@/config/constants'
 import { priorityLabel, taskStatusLabel, useI18n, useT } from '@/i18n'
@@ -16,6 +16,12 @@ import {
 import { cn } from '@/utils/cn'
 import { formatDate, formatDuration } from '@/utils/date'
 import { toPersianDigits } from '@/utils/jalali'
+
+const TABLE_VIRTUALIZE_THRESHOLD = 50
+const ESTIMATED_GROUP_ROW_HEIGHT = 36
+const ESTIMATED_TASK_ROW_HEIGHT = 48
+const TABLE_OVERSCAN = 8
+const DEFAULT_VIEWPORT_HEIGHT = 560
 
 export interface TaskTableGroup {
   key: string
@@ -43,10 +49,14 @@ export interface TaskTableViewProps {
   onDelete: (task: Task) => void
 }
 
+type FlatTableRow =
+  | { kind: 'group'; key: string; group: TaskTableGroup; isCollapsed: boolean }
+  | { kind: 'task'; key: string; task: Task }
+
 /**
  * Excel-like tabular task view with sticky headers, hairline grid borders,
- * RTL/LTR logical spacing, Jalali/Gregorian due dates, and direct inline
- * status & priority editing.
+ * RTL/LTR logical spacing, Jalali/Gregorian due dates, direct inline
+ * status & priority editing, and automatic windowing for large task lists.
  */
 export function TaskTableView({
   groups,
@@ -67,13 +77,471 @@ export function TaskTableView({
   const showBulkSelect = Boolean(onSelectChange)
   const colCount = showBulkSelect ? 10 : 9
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const rowObserverRef = useRef<ResizeObserver | null>(null)
+  const rowElementsRef = useRef<Map<string, HTMLTableRowElement>>(new Map())
+  const keyByElementRef = useRef<WeakMap<Element, string>>(new WeakMap())
+
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT)
+  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({})
+
+  const flatRows = useMemo<FlatTableRow[]>(() => {
+    const rows: FlatTableRow[] = []
+    for (const group of groups) {
+      const isCollapsed = collapsedGroups.has(group.key)
+      if (group.label) {
+        rows.push({
+          kind: 'group',
+          key: `group:${group.key}`,
+          group,
+          isCollapsed,
+        })
+      }
+      if (!isCollapsed) {
+        for (const task of group.tasks) {
+          rows.push({
+            kind: 'task',
+            key: `task:${task.id}`,
+            task,
+          })
+        }
+      }
+    }
+    return rows
+  }, [groups, collapsedGroups])
+
+  const isVirtualized = flatRows.length >= TABLE_VIRTUALIZE_THRESHOLD
+
+  useEffect(() => {
+    if (!isVirtualized) {
+      setScrollTop(0)
+      rowObserverRef.current = null
+      return
+    }
+
+    const el = scrollContainerRef.current
+    if (!el) return
+
+    setViewportHeight(el.clientHeight || DEFAULT_VIEWPORT_HEIGHT)
+    setScrollTop(el.scrollTop)
+
+    const handleScroll = () => {
+      setScrollTop(el.scrollTop)
+    }
+
+    el.addEventListener('scroll', handleScroll, { passive: true })
+
+    let containerObserver: ResizeObserver | null = null
+    let rowObserver: ResizeObserver | null = null
+    let rafId: number | null = null
+    const pendingUpdates = new Map<string, number>()
+
+    const flushPendingHeights = () => {
+      rafId = null
+      if (pendingUpdates.size === 0) return
+      const snapshot = new Map(pendingUpdates)
+      pendingUpdates.clear()
+      setMeasuredHeights((prev) => {
+        let changed = false
+        const next = { ...prev }
+        for (const [k, h] of snapshot) {
+          if (Math.abs((prev[k] ?? 0) - h) > 0.5) {
+            next[k] = h
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      containerObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          setViewportHeight(entry.contentRect.height || DEFAULT_VIEWPORT_HEIGHT)
+        }
+      })
+      containerObserver.observe(el)
+
+      rowObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const key = keyByElementRef.current.get(entry.target)
+          if (!key) continue
+          const targetEl = entry.target as HTMLElement
+          const h = Math.ceil(targetEl.offsetHeight || entry.contentRect.height)
+          if (h > 0) pendingUpdates.set(key, h)
+        }
+        if (pendingUpdates.size > 0 && rafId === null) {
+          rafId = requestAnimationFrame(flushPendingHeights)
+        }
+      })
+      rowObserverRef.current = rowObserver
+
+      for (const [key, node] of rowElementsRef.current) {
+        rowObserver.observe(node)
+        if (node.offsetHeight > 0) {
+          pendingUpdates.set(key, Math.ceil(node.offsetHeight))
+        }
+      }
+      if (pendingUpdates.size > 0 && rafId === null) {
+        rafId = requestAnimationFrame(flushPendingHeights)
+      }
+    }
+
+    return () => {
+      el.removeEventListener('scroll', handleScroll)
+      containerObserver?.disconnect()
+      rowObserver?.disconnect()
+      rowObserverRef.current = null
+      if (rafId !== null) cancelAnimationFrame(rafId)
+    }
+  }, [isVirtualized])
+
+  // Prune stale measured heights when rows are filtered/removed
+  useEffect(() => {
+    const activeKeys = new Set(flatRows.map((r) => r.key))
+    setMeasuredHeights((prev) => {
+      let hasStale = false
+      for (const k of Object.keys(prev)) {
+        if (!activeKeys.has(k)) {
+          hasStale = true
+          break
+        }
+      }
+      if (!hasStale) return prev
+      const next: Record<string, number> = {}
+      for (const k of activeKeys) {
+        if (prev[k] !== undefined) next[k] = prev[k]
+      }
+      return next
+    })
+  }, [flatRows])
+
+  const setRowRef = useCallback((key: string, node: HTMLTableRowElement | null) => {
+    const prevNode = rowElementsRef.current.get(key)
+    if (prevNode && prevNode !== node) {
+      rowObserverRef.current?.unobserve(prevNode)
+      rowElementsRef.current.delete(key)
+    }
+    if (node) {
+      keyByElementRef.current.set(node, key)
+      rowElementsRef.current.set(key, node)
+      rowObserverRef.current?.observe(node)
+    }
+  }, [])
+
+  const { offsets, totalHeight } = useMemo(() => {
+    const off = new Float64Array(flatRows.length + 1)
+    for (let i = 0; i < flatRows.length; i++) {
+      const row = flatRows[i]
+      const fallback = row.kind === 'group' ? ESTIMATED_GROUP_ROW_HEIGHT : ESTIMATED_TASK_ROW_HEIGHT
+      const h = measuredHeights[row.key] ?? fallback
+      off[i + 1] = off[i] + h
+    }
+    return { offsets: off, totalHeight: off[flatRows.length] ?? 0 }
+  }, [flatRows, measuredHeights])
+
   const formatDueDate = (iso: string) => {
     const formatted = formatDate(iso, 'yyyy/MM/dd')
     return language === 'fa' ? toPersianDigits(formatted) : formatted
   }
 
+  const renderGroupRow = (row: Extract<FlatTableRow, { kind: 'group' }>) => {
+    const { group, isCollapsed } = row
+    return (
+      <tr
+        key={row.key}
+        ref={isVirtualized ? (node) => setRowRef(row.key, node) : undefined}
+        className="bg-muted/40"
+      >
+        <td colSpan={colCount} className="p-0">
+          <button
+            type="button"
+            onClick={() => onToggleGroupCollapse(group.key)}
+            className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70 cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              {group.color ? (
+                <span
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: group.color }}
+                />
+              ) : null}
+              <span>{group.label}</span>
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                {group.count}
+              </span>
+            </div>
+            <ChevronDown
+              className={cn(
+                'size-3.5 text-muted-foreground transition-transform',
+                isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
+              )}
+            />
+          </button>
+        </td>
+      </tr>
+    )
+  }
+
+  const renderTaskRow = (row: Extract<FlatTableRow, { kind: 'task' }>) => {
+    const { task } = row
+    const closed = CLOSED_TASK_STATUSES.includes(task.status)
+    const overdue = isTaskOverdue(task)
+    const project = task.projectId ? projectById.get(task.projectId) : undefined
+    const subInfo = metadataCounts?.subtasks.get(task.id)
+    const isSelected = Boolean(selectedIds?.has(task.id))
+
+    return (
+      <tr
+        key={row.key}
+        ref={isVirtualized ? (node) => setRowRef(row.key, node) : undefined}
+        className={cn(
+          'transition-colors hover:bg-muted/30',
+          closed && 'bg-muted/20 opacity-70',
+          isSelected && 'bg-accent/10',
+        )}
+      >
+        {showBulkSelect ? (
+          <td className="border-e border-border/50 px-2.5 py-2 text-center">
+            <input
+              type="checkbox"
+              aria-label={t('taskSelect', { title: task.title })}
+              checked={isSelected}
+              onChange={(e) => onSelectChange?.(task, e.target.checked)}
+              className="size-3.5 cursor-pointer rounded border-input accent-[var(--color-accent)]"
+            />
+          </td>
+        ) : null}
+
+        {/* Done / Complete Checkbox */}
+        <td className="border-e border-border/50 px-2.5 py-2 text-center">
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={task.status === 'completed'}
+              aria-label={
+                task.status === 'completed'
+                  ? t('taskReopen', { title: task.title })
+                  : t('taskComplete', { title: task.title })
+              }
+              onClick={() => onToggle(task)}
+              className={cn(
+                'flex size-4 items-center justify-center rounded-full border-2 transition-colors cursor-pointer',
+                task.status === 'completed'
+                  ? 'border-emerald-500 bg-emerald-500'
+                  : 'border-muted-foreground/40 hover:border-accent',
+              )}
+            >
+              {task.status === 'completed' ? (
+                <svg viewBox="0 0 12 12" className="size-2.5 text-white" fill="none">
+                  <path
+                    d="M2 6.5 4.5 9 10 3"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : null}
+            </button>
+          </div>
+        </td>
+
+        {/* Title + Subtask Counter */}
+        <td className="border-e border-border/50 px-3 py-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => onOpen(task)}
+              dir="auto"
+              title={task.title}
+              className={cn(
+                'truncate text-start text-xs sm:text-sm font-medium transition-colors hover:text-accent cursor-pointer',
+                closed && 'line-through text-muted-foreground',
+              )}
+            >
+              {task.title}
+            </button>
+            {subInfo && subInfo.total > 0 ? (
+              <Badge title={t('taskSubtasks')} className="tabular-nums">
+                {subInfo.completed}/{subInfo.total}
+              </Badge>
+            ) : null}
+          </div>
+        </td>
+
+        {/* Inline Status Selector */}
+        <td className="border-e border-border/50 px-2 py-1.5">
+          <select
+            aria-label={t('tasksTableStatusAria', { title: task.title })}
+            value={task.status}
+            onChange={(e) => onStatusChange(task, e.target.value as TaskStatus)}
+            className={cn(
+              'h-7 w-full cursor-pointer rounded-md border px-2 text-[11px] font-medium focus:border-accent focus:outline-none',
+              TASK_STATUS_CLASS[task.status],
+            )}
+          >
+            {TASK_STATUSES.map((s) => (
+              <option
+                key={s}
+                value={s}
+                className="bg-popover text-popover-foreground"
+              >
+                {taskStatusLabel(s)}
+              </option>
+            ))}
+          </select>
+        </td>
+
+        {/* Inline Priority Selector */}
+        <td className="border-e border-border/50 px-2 py-1.5">
+          <div className="flex items-center gap-1.5">
+            <PriorityDot priority={task.priority} />
+            <select
+              aria-label={t('tasksTablePriorityAria', { title: task.title })}
+              value={task.priority}
+              onChange={(e) =>
+                onPriorityChange(task, e.target.value as Priority)
+              }
+              className={cn(
+                'h-7 w-full cursor-pointer rounded-md border px-2 text-[11px] font-medium focus:border-accent focus:outline-none',
+                PRIORITY_CLASS[task.priority],
+              )}
+            >
+              {PRIORITIES.map((p) => (
+                <option
+                  key={p}
+                  value={p}
+                  className="bg-popover text-popover-foreground"
+                >
+                  {priorityLabel(p)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </td>
+
+        {/* Project */}
+        <td className="border-e border-border/50 px-3 py-2">
+          {project ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: project.color }}
+              />
+              <span className="truncate text-foreground" title={project.name}>
+                {project.name}
+              </span>
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </td>
+
+        {/* Due Date (Jalali in fa, Gregorian in en) */}
+        <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums">
+          {task.dueDate ? (
+            <span
+              title={new Date(task.dueDate).toLocaleString()}
+              className={cn(
+                overdue
+                  ? 'inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-500 dark:text-rose-400'
+                  : 'text-foreground',
+              )}
+            >
+              {formatDueDate(task.dueDate)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </td>
+
+        {/* Tags */}
+        <td className="border-e border-border/50 px-3 py-2">
+          {task.tags.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1">
+              {task.tags.slice(0, 2).map((tag) => (
+                <TagBadge key={tag} tag={tag} />
+              ))}
+              {task.tags.length > 2 ? (
+                <Badge>+{task.tags.length - 2}</Badge>
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </td>
+
+        {/* Estimated Duration */}
+        <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
+          {task.estimatedDuration ? (
+            <span className="text-foreground">
+              {formatDuration(task.estimatedDuration, { compact: true })}
+            </span>
+          ) : (
+            '—'
+          )}
+        </td>
+
+        {/* Actions */}
+        <td className="px-2 py-1.5">
+          <div className="flex items-center justify-center gap-1">
+            <IconButton
+              label={t('taskEdit')}
+              onClick={() => onOpen(task)}
+            >
+              <Pencil className="size-3.5" />
+            </IconButton>
+            <IconButton
+              label={t('cDelete')}
+              onClick={() => onDelete(task)}
+            >
+              <Trash2 className="size-3.5 text-rose-400" />
+            </IconButton>
+          </div>
+        </td>
+      </tr>
+    )
+  }
+
+  const renderFlatRow = (row: FlatTableRow) =>
+    row.kind === 'group' ? renderGroupRow(row) : renderTaskRow(row)
+
+  let visibleRows = flatRows
+  let topSpacerHeight = 0
+  let bottomSpacerHeight = 0
+
+  if (isVirtualized && flatRows.length > 0) {
+    const totalCount = flatRows.length
+    const effectiveScrollTop = Math.min(scrollTop, Math.max(0, totalHeight - viewportHeight))
+
+    let lo = 0
+    let hi = totalCount - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (offsets[mid + 1] <= effectiveScrollTop) lo = mid + 1
+      else hi = mid
+    }
+    const rawStart = lo
+
+    let rawEnd = rawStart
+    const targetBottom = effectiveScrollTop + viewportHeight
+    while (rawEnd < totalCount && offsets[rawEnd] < targetBottom) {
+      rawEnd++
+    }
+
+    const startIndex = Math.max(0, rawStart - TABLE_OVERSCAN)
+    const endIndex = Math.min(totalCount, rawEnd + TABLE_OVERSCAN)
+
+    visibleRows = flatRows.slice(startIndex, endIndex)
+    topSpacerHeight = offsets[startIndex] ?? 0
+    bottomSpacerHeight = Math.max(0, totalHeight - (offsets[endIndex] ?? totalHeight))
+  }
+
   return (
-    <div className="relative max-h-[72vh] overflow-auto">
+    <div ref={scrollContainerRef} className="relative max-h-[72vh] overflow-auto">
       <table className="w-full min-w-[920px] border-collapse text-xs">
         <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
           <tr className="border-b border-border text-muted-foreground">
@@ -113,265 +581,19 @@ export function TaskTableView({
         </thead>
 
         <tbody className="divide-y divide-border/60">
-          {groups.map((group) => {
-            const isCollapsed = collapsedGroups.has(group.key)
-            return (
-              <Fragment key={group.key}>
-                {group.label ? (
-                  <tr className="bg-muted/40">
-                    <td colSpan={colCount} className="p-0">
-                      <button
-                        type="button"
-                        onClick={() => onToggleGroupCollapse(group.key)}
-                        className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70 cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2">
-                          {group.color ? (
-                            <span
-                              className="size-2 rounded-full"
-                              style={{ backgroundColor: group.color }}
-                            />
-                          ) : null}
-                          <span>{group.label}</span>
-                          <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                            {group.count}
-                          </span>
-                        </div>
-                        <ChevronDown
-                          className={cn(
-                            'size-3.5 text-muted-foreground transition-transform',
-                            isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
-                          )}
-                        />
-                      </button>
-                    </td>
-                  </tr>
-                ) : null}
+          {topSpacerHeight > 0 ? (
+            <tr aria-hidden="true" data-virtual-spacer="top" className="border-0 pointer-events-none">
+              <td colSpan={colCount} style={{ height: `${topSpacerHeight}px`, padding: 0, border: 0 }} />
+            </tr>
+          ) : null}
 
-                {!isCollapsed
-                  ? group.tasks.map((task) => {
-                      const closed = CLOSED_TASK_STATUSES.includes(task.status)
-                      const overdue = isTaskOverdue(task)
-                      const project = task.projectId ? projectById.get(task.projectId) : undefined
-                      const subInfo = metadataCounts?.subtasks.get(task.id)
-                      const isSelected = Boolean(selectedIds?.has(task.id))
+          {visibleRows.map(renderFlatRow)}
 
-                      return (
-                        <tr
-                          key={task.id}
-                          className={cn(
-                            'transition-colors hover:bg-muted/30',
-                            closed && 'bg-muted/20 opacity-70',
-                            isSelected && 'bg-accent/10',
-                          )}
-                        >
-                          {showBulkSelect ? (
-                            <td className="border-e border-border/50 px-2.5 py-2 text-center">
-                              <input
-                                type="checkbox"
-                                aria-label={t('taskSelect', { title: task.title })}
-                                checked={isSelected}
-                                onChange={(e) => onSelectChange?.(task, e.target.checked)}
-                                className="size-3.5 cursor-pointer rounded border-input accent-[var(--color-accent)]"
-                              />
-                            </td>
-                          ) : null}
-
-                          {/* Done / Complete Checkbox */}
-                          <td className="border-e border-border/50 px-2.5 py-2 text-center">
-                            <div className="flex items-center justify-center">
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={task.status === 'completed'}
-                                aria-label={
-                                  task.status === 'completed'
-                                    ? t('taskReopen', { title: task.title })
-                                    : t('taskComplete', { title: task.title })
-                                }
-                                onClick={() => onToggle(task)}
-                                className={cn(
-                                  'flex size-4 items-center justify-center rounded-full border-2 transition-colors cursor-pointer',
-                                  task.status === 'completed'
-                                    ? 'border-emerald-500 bg-emerald-500'
-                                    : 'border-muted-foreground/40 hover:border-accent',
-                                )}
-                              >
-                                {task.status === 'completed' ? (
-                                  <svg viewBox="0 0 12 12" className="size-2.5 text-white" fill="none">
-                                    <path
-                                      d="M2 6.5 4.5 9 10 3"
-                                      stroke="currentColor"
-                                      strokeWidth="2.2"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                    />
-                                  </svg>
-                                ) : null}
-                              </button>
-                            </div>
-                          </td>
-
-                          {/* Title + Subtask Counter */}
-                          <td className="border-e border-border/50 px-3 py-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <button
-                                type="button"
-                                onClick={() => onOpen(task)}
-                                dir="auto"
-                                title={task.title}
-                                className={cn(
-                                  'truncate text-start text-xs sm:text-sm font-medium transition-colors hover:text-accent cursor-pointer',
-                                  closed && 'line-through text-muted-foreground',
-                                )}
-                              >
-                                {task.title}
-                              </button>
-                              {subInfo && subInfo.total > 0 ? (
-                                <Badge title={t('taskSubtasks')} className="tabular-nums">
-                                  {subInfo.completed}/{subInfo.total}
-                                </Badge>
-                              ) : null}
-                            </div>
-                          </td>
-
-                          {/* Inline Status Selector */}
-                          <td className="border-e border-border/50 px-2 py-1.5">
-                            <select
-                              aria-label={t('tasksTableStatusAria', { title: task.title })}
-                              value={task.status}
-                              onChange={(e) => onStatusChange(task, e.target.value as TaskStatus)}
-                              className={cn(
-                                'h-7 w-full cursor-pointer rounded-md border px-2 text-[11px] font-medium focus:border-accent focus:outline-none',
-                                TASK_STATUS_CLASS[task.status],
-                              )}
-                            >
-                              {TASK_STATUSES.map((s) => (
-                                <option
-                                  key={s}
-                                  value={s}
-                                  className="bg-popover text-popover-foreground"
-                                >
-                                  {taskStatusLabel(s)}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-
-                          {/* Inline Priority Selector */}
-                          <td className="border-e border-border/50 px-2 py-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <PriorityDot priority={task.priority} />
-                              <select
-                                aria-label={t('tasksTablePriorityAria', { title: task.title })}
-                                value={task.priority}
-                                onChange={(e) =>
-                                  onPriorityChange(task, e.target.value as Priority)
-                                }
-                                className={cn(
-                                  'h-7 w-full cursor-pointer rounded-md border px-2 text-[11px] font-medium focus:border-accent focus:outline-none',
-                                  PRIORITY_CLASS[task.priority],
-                                )}
-                              >
-                                {PRIORITIES.map((p) => (
-                                  <option
-                                    key={p}
-                                    value={p}
-                                    className="bg-popover text-popover-foreground"
-                                  >
-                                    {priorityLabel(p)}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </td>
-
-                          {/* Project */}
-                          <td className="border-e border-border/50 px-3 py-2">
-                            {project ? (
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span
-                                  className="size-2 shrink-0 rounded-full"
-                                  style={{ backgroundColor: project.color }}
-                                />
-                                <span className="truncate text-foreground" title={project.name}>
-                                  {project.name}
-                                </span>
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </td>
-
-                          {/* Due Date (Jalali in fa, Gregorian in en) */}
-                          <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums">
-                            {task.dueDate ? (
-                              <span
-                                title={new Date(task.dueDate).toLocaleString()}
-                                className={cn(
-                                  overdue
-                                    ? 'inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-500 dark:text-rose-400'
-                                    : 'text-foreground',
-                                )}
-                              >
-                                {formatDueDate(task.dueDate)}
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </td>
-
-                          {/* Tags */}
-                          <td className="border-e border-border/50 px-3 py-2">
-                            {task.tags.length > 0 ? (
-                              <div className="flex flex-wrap items-center gap-1">
-                                {task.tags.slice(0, 2).map((tag) => (
-                                  <TagBadge key={tag} tag={tag} />
-                                ))}
-                                {task.tags.length > 2 ? (
-                                  <Badge>+{task.tags.length - 2}</Badge>
-                                ) : null}
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </td>
-
-                          {/* Estimated Duration */}
-                          <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
-                            {task.estimatedDuration ? (
-                              <span className="text-foreground">
-                                {formatDuration(task.estimatedDuration, { compact: true })}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-
-                          {/* Actions */}
-                          <td className="px-2 py-1.5">
-                            <div className="flex items-center justify-center gap-1">
-                              <IconButton
-                                label={t('taskEdit')}
-                                onClick={() => onOpen(task)}
-                              >
-                                <Pencil className="size-3.5" />
-                              </IconButton>
-                              <IconButton
-                                label={t('cDelete')}
-                                onClick={() => onDelete(task)}
-                              >
-                                <Trash2 className="size-3.5 text-rose-400" />
-                              </IconButton>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })
-                  : null}
-              </Fragment>
-            )
-          })}
+          {bottomSpacerHeight > 0 ? (
+            <tr aria-hidden="true" data-virtual-spacer="bottom" className="border-0 pointer-events-none">
+              <td colSpan={colCount} style={{ height: `${bottomSpacerHeight}px`, padding: 0, border: 0 }} />
+            </tr>
+          ) : null}
         </tbody>
       </table>
     </div>

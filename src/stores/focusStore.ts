@@ -60,6 +60,21 @@ export interface FocusState {
 
 let tickerInterval: number | null = null
 
+function clearTickerInterval() {
+  if (tickerInterval != null) {
+    window.clearInterval(tickerInterval)
+    tickerInterval = null
+  }
+}
+
+function ensureTickerInterval() {
+  if (tickerInterval == null && typeof window !== 'undefined') {
+    tickerInterval = window.setInterval(() => {
+      useFocusStore.getState().tick()
+    }, 1000)
+  }
+}
+
 function chime() {
   try {
     const ctx = new AudioContext()
@@ -282,11 +297,7 @@ export const useFocusStore = create<FocusState>()(
           void ambientAudio.play()
         }
 
-        if (tickerInterval == null) {
-          tickerInterval = window.setInterval(() => {
-            get().tick()
-          }, 1000)
-        }
+        ensureTickerInterval()
 
         get().updateDisplay()
       },
@@ -294,6 +305,7 @@ export const useFocusStore = create<FocusState>()(
       pause() {
         const { running, elapsedSeconds, ambientType, ambientWhileRunningOnly } = get()
         if (running) {
+          clearTickerInterval()
           set((s) => ({
             running: false,
             interruptions: s.interruptions + 1,
@@ -310,11 +322,7 @@ export const useFocusStore = create<FocusState>()(
           if (ambientType !== 'none' && ambientWhileRunningOnly) {
             void ambientAudio.play()
           }
-          if (tickerInterval == null) {
-            tickerInterval = window.setInterval(() => {
-              get().tick()
-            }, 1000)
-          }
+          ensureTickerInterval()
         }
         get().updateDisplay()
       },
@@ -339,10 +347,7 @@ export const useFocusStore = create<FocusState>()(
         const workspaceId = workspaceIdParam || currentWorkspaceId || ''
         const settings = settingsParam || currentSettings
 
-        if (tickerInterval != null) {
-          window.clearInterval(tickerInterval)
-          tickerInterval = null
-        }
+        clearTickerInterval()
 
         if (ambientType !== 'none' && ambientWhileRunningOnly) {
           ambientAudio.stop()
@@ -450,6 +455,7 @@ export const useFocusStore = create<FocusState>()(
           const isLong = cycle % Math.max(1, pomodoro.cyclesBeforeLongBreak) === 0
           const nextPhase = isLong ? 'long_break' : 'short_break'
           const shouldAutoRun = pomodoro.autoStartBreaks
+          if (!shouldAutoRun) clearTickerInterval()
           set({
             phase: nextPhase,
             elapsedSeconds: 0,
@@ -457,9 +463,11 @@ export const useFocusStore = create<FocusState>()(
             running: shouldAutoRun,
             interruptions: 0,
           })
+          if (shouldAutoRun) ensureTickerInterval()
         } else {
           triggerNotification(t('focusNotifBreakDone'), t('focusNotifBreakDoneBody'))
           const shouldAutoRun = pomodoro.autoStartNextWork
+          if (!shouldAutoRun) clearTickerInterval()
           set({
             phase: 'work',
             cycle: cycle + 1,
@@ -468,15 +476,13 @@ export const useFocusStore = create<FocusState>()(
             running: shouldAutoRun,
             interruptions: 0,
           })
+          if (shouldAutoRun) ensureTickerInterval()
         }
         get().updateDisplay()
       },
 
       reset() {
-        if (tickerInterval != null) {
-          window.clearInterval(tickerInterval)
-          tickerInterval = null
-        }
+        clearTickerInterval()
         const { ambientType, ambientWhileRunningOnly } = get()
         if (ambientType !== 'none' && ambientWhileRunningOnly) {
           ambientAudio.stop()
@@ -531,6 +537,7 @@ export const useFocusStore = create<FocusState>()(
         // Check interval completion
         if (mode !== 'stopwatch' && exactElapsed >= totalSeconds) {
           if (mode === 'countdown') {
+            clearTickerInterval()
             const start = new Date(startStamp)
             const focusedMinutes = Math.round(exactElapsed / 60)
 
@@ -632,11 +639,7 @@ if (typeof window !== 'undefined') {
     if (state.running && state.startStamp) {
       const exactElapsed = Math.max(0, Math.floor((Date.now() - state.startStamp) / 1000))
       useFocusStore.setState({ elapsedSeconds: exactElapsed })
-      if (tickerInterval == null) {
-        tickerInterval = window.setInterval(() => {
-          useFocusStore.getState().tick()
-        }, 1000)
-      }
+      ensureTickerInterval()
       state.updateDisplay()
     }
   }, 100)

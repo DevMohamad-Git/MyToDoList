@@ -139,6 +139,26 @@ export function VirtualTaskList<T>({
     [items, getItemKey],
   )
 
+  // Prune stale measured heights when items are filtered or deleted so memory stays bounded
+  useEffect(() => {
+    const activeKeys = new Set(itemKeys)
+    setMeasuredHeights((prev) => {
+      let hasStale = false
+      for (const key of Object.keys(prev)) {
+        if (!activeKeys.has(key)) {
+          hasStale = true
+          break
+        }
+      }
+      if (!hasStale) return prev
+      const next: Record<string, number> = {}
+      for (const key of itemKeys) {
+        if (prev[key] !== undefined) next[key] = prev[key]
+      }
+      return next
+    })
+  }, [itemKeys])
+
   const { offsets, totalHeight } = useMemo(() => {
     const off = new Float64Array(items.length + 1)
     for (let i = 0; i < items.length; i++) {

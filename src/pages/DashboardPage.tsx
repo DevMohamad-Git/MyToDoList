@@ -47,7 +47,7 @@ import { CreateProjectModal } from '@/pages/ProjectsPage'
 import { CreateGoalModal } from '@/pages/GoalsPage'
 import { HabitModal } from '@/pages/HabitsPage'
 import { intlLocale, ratingLabel, useT } from '@/i18n'
-import { buildDashboardSummary, dayScoreSeries, scoreTrend } from '@/services/analytics'
+import { buildDashboardSummary, buildAnalyticsIndex, dayScoreSeries, scoreTrend } from '@/services/analytics'
 import { SEVERITY_CLASS, SEVERITY_TEXT, buildRecommendations } from '@/services/recommendations'
 import { habitRepo } from '@/storage/habitRepo'
 import { taskRepo } from '@/storage/taskRepo'
@@ -55,7 +55,7 @@ import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useSnapshot } from '@/hooks/useSnapshot'
 import { getPhaseMinutes, useFocusStore } from '@/stores/focusStore'
 import { useWorkspace } from '@/stores/workspace'
-import type { ID, Task } from '@/types'
+import type { ID, Task, WorkspaceSettings } from '@/types'
 import { cn } from '@/utils/cn'
 import {
   dayKeysBetween,
@@ -75,19 +75,32 @@ import { formatJalali, toJalaliParts } from '@/utils/jalali'
  * never disagree with each other. All heavy analytics computations are memoized.
  */
 
-export function DashboardPage() {
+function DashboardStartFocusButton() {
   const t = useT()
-  const navigate = useNavigate()
-  const workspace = useWorkspace()
-  const snapshot = useSnapshot()
-  const [editingId, setEditingId] = useState<ID | null>(null)
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
-  const [createProjectOpen, setCreateProjectOpen] = useState(false)
-  const [createGoalOpen, setCreateGoalOpen] = useState(false)
-  const [createHabitOpen, setCreateHabitOpen] = useState(false)
-  const [selectedUpcomingDay, setSelectedUpcomingDay] = useState<string | null>(null)
+  const isIdle = useFocusStore((s) => !s.running && s.elapsedSeconds === 0)
+  if (!isIdle) return null
+  return (
+    <Link to="/focus">
+      <Button variant="outline" size="sm">
+        <Timer className="size-3.5" />
+        {t('dashStartFocus')}
+      </Button>
+    </Link>
+  )
+}
 
-  // Focus store connection
+/**
+ * Isolated active focus session banner so 1-second timer ticks only re-render
+ * this banner instead of the entire DashboardPage tree.
+ */
+function ActiveFocusBanner({
+  workspaceId,
+  settings,
+}: {
+  workspaceId: ID
+  settings: WorkspaceSettings
+}) {
+  const t = useT()
   const focusRunning = useFocusStore((s) => s.running)
   const focusElapsed = useFocusStore((s) => s.elapsedSeconds)
   const focusMode = useFocusStore((s) => s.mode)
@@ -99,8 +112,94 @@ export function DashboardPage() {
   const pauseFocus = useFocusStore((s) => s.pause)
   const stopFocus = useFocusStore((s) => s.stop)
 
-  const focusTotal = getPhaseMinutes(focusMode, focusPhase, focusCountdown, workspace.settings.pomodoro) * 60
-  const focusRemaining = focusMode === 'stopwatch' ? focusElapsed : Math.max(0, focusTotal - focusElapsed)
+  if (!focusRunning && focusElapsed === 0) return null
+
+  const focusTotal = getPhaseMinutes(focusMode, focusPhase, focusCountdown, settings.pomodoro) * 60
+  const focusRemaining =
+    focusMode === 'stopwatch' ? focusElapsed : Math.max(0, focusTotal - focusElapsed)
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-accent/5 p-4 shadow-sm backdrop-blur transition-all">
+      <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-lg text-white shadow-sm',
+            focusRunning ? 'bg-accent animate-pulse' : 'bg-muted-foreground/40',
+          )}
+        >
+          <Timer className="size-5" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-accent">
+              {t('dashActiveFocusSession')}
+            </span>
+            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
+              {focusPhase === 'work'
+                ? t('focusPhaseWork', { cycle: focusCycle })
+                : focusPhase === 'short_break'
+                  ? t('focusPhaseShortBreak')
+                  : t('focusPhaseLongBreak')}
+            </span>
+          </div>
+          <div className="mt-0.5 truncate text-sm font-medium">
+            {focusTaskTitle || t('focusGeneralSession')}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <div className="text-2xl font-bold tabular-nums text-foreground" dir="ltr">
+          {formatTimer(focusRemaining)}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {focusRunning ? (
+            <Button variant="outline" size="sm" onClick={() => pauseFocus()}>
+              <Pause className="size-3.5" />
+              {t('dashPauseFocus')}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => startFocus(workspaceId, settings)}
+            >
+              <Play className="size-3.5" />
+              {t('dashResumeFocus')}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void stopFocus(workspaceId, settings)}
+            title={t('dashStopFocus')}
+          >
+            <Square className="size-3.5" />
+            {t('dashStopFocus')}
+          </Button>
+          <Link to="/focus">
+            <Button variant="secondary" size="sm">
+              {t('focusTitle')}
+              <ArrowRight className="size-3.5 rtl:rotate-180" />
+            </Button>
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function DashboardPage() {
+  const t = useT()
+  const navigate = useNavigate()
+  const workspace = useWorkspace()
+  const snapshot = useSnapshot()
+  const [editingId, setEditingId] = useState<ID | null>(null)
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [createProjectOpen, setCreateProjectOpen] = useState(false)
+  const [createGoalOpen, setCreateGoalOpen] = useState(false)
+  const [createHabitOpen, setCreateHabitOpen] = useState(false)
+  const [selectedUpcomingDay, setSelectedUpcomingDay] = useState<string | null>(null)
 
   // Daily Scratchpad persisted in localStorage
   const currentTodayKey = useCurrentDay()
@@ -156,10 +255,13 @@ export function DashboardPage() {
 
     const liveNow = new Date()
     const now = toDayKey(liveNow) === currentTodayKey ? liveNow : fromDayKey(currentTodayKey)
-    const summary = buildDashboardSummary(snapshot, now)
-    const recommendations = buildRecommendations(snapshot, now).slice(0, 4)
+    const analyticsContext = buildAnalyticsIndex(snapshot)
+    const summary = buildDashboardSummary(snapshot, now, analyticsContext)
+    const recommendations = buildRecommendations(snapshot, now, analyticsContext).slice(0, 4)
     const projectById = new Map(snapshot.projects.map((p) => [p.id, p]))
-    const trend = scoreTrend(dayScoreSeries(snapshot, dayKeysBetween(subDays(now, 13), now), now))
+    const trend = scoreTrend(
+      dayScoreSeries(snapshot, dayKeysBetween(subDays(now, 13), now), now, analyticsContext),
+    )
 
     const yesterdayDelta =
       summary.yesterdayScore != null && !summary.today.score.noData
@@ -304,8 +406,9 @@ export function DashboardPage() {
         </span>
       ),
       onSelect: () => {
-        if (!focusRunning) {
-          startFocus(workspace.id, workspace.settings)
+        const focus = useFocusStore.getState()
+        if (!focus.running) {
+          focus.start(workspace.id, workspace.settings)
         }
       },
     },
@@ -323,14 +426,7 @@ export function DashboardPage() {
         })}
         actions={
           <div className="flex items-center gap-2">
-            {!focusRunning && focusElapsed === 0 && (
-              <Link to="/focus">
-                <Button variant="outline" size="sm">
-                  <Timer className="size-3.5" />
-                  {t('dashStartFocus')}
-                </Button>
-              </Link>
-            )}
+            <DashboardStartFocusButton />
             <Menu
               align="right"
               trigger={
@@ -377,75 +473,7 @@ export function DashboardPage() {
       )}
 
       {/* ------------------------------------------- 2. active focus banner -- */}
-      {(focusRunning || focusElapsed > 0) && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-accent/5 p-4 shadow-sm backdrop-blur transition-all">
-          <div className="flex items-center gap-3">
-            <div
-              className={cn(
-                'flex size-10 shrink-0 items-center justify-center rounded-lg text-white shadow-sm',
-                focusRunning ? 'bg-accent animate-pulse' : 'bg-muted-foreground/40',
-              )}
-            >
-              <Timer className="size-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-accent">
-                  {t('dashActiveFocusSession')}
-                </span>
-                <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
-                  {focusPhase === 'work'
-                    ? t('focusPhaseWork', { cycle: focusCycle })
-                    : focusPhase === 'short_break'
-                      ? t('focusPhaseShortBreak')
-                      : t('focusPhaseLongBreak')}
-                </span>
-              </div>
-              <div className="mt-0.5 truncate text-sm font-medium">
-                {focusTaskTitle || t('focusGeneralSession')}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="text-2xl font-bold tabular-nums text-foreground" dir="ltr">
-              {formatTimer(focusRemaining)}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {focusRunning ? (
-                <Button variant="outline" size="sm" onClick={() => pauseFocus()}>
-                  <Pause className="size-3.5" />
-                  {t('dashPauseFocus')}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => startFocus(workspace.id, workspace.settings)}
-                >
-                  <Play className="size-3.5" />
-                  {t('dashResumeFocus')}
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void stopFocus(workspace.id, workspace.settings)}
-                title={t('dashStopFocus')}
-              >
-                <Square className="size-3.5" />
-                {t('dashStopFocus')}
-              </Button>
-              <Link to="/focus">
-                <Button variant="secondary" size="sm">
-                  {t('focusTitle')}
-                  <ArrowRight className="size-3.5 rtl:rotate-180" />
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
+      <ActiveFocusBanner workspaceId={workspace.id} settings={workspace.settings} />
 
       {/* ------------------------------------------------------------ 3. tiles -- */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

@@ -511,9 +511,18 @@ export function PlannerPage() {
   }
 
   const [dragging, setDragging] = useState<DragState | null>(null)
+  const activeDragCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      activeDragCleanupRef.current?.()
+    }
+  }, [])
 
   function handleBlockPointerDown(e: React.PointerEvent, block: (typeof plan.blocks)[number]) {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return
+    activeDragCleanupRef.current?.()
+
     const startY = e.clientY
     const startX = e.clientX
     const duration = block.end - block.start
@@ -557,10 +566,20 @@ export function PlannerPage() {
       })
     }
 
-    const handlePointerUp = async (upEvent: PointerEvent) => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    const cleanupListeners = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
+      if (activeDragCleanupRef.current === cleanupListeners) {
+        activeDragCleanupRef.current = null
+      }
+    }
+
+    const handlePointerUp = async (upEvent: PointerEvent) => {
+      cleanupListeners()
 
       const wasOverBacklog =
         isDraggingOverBacklog ||
@@ -612,6 +631,7 @@ export function PlannerPage() {
       }
     }
 
+    activeDragCleanupRef.current = cleanupListeners
     window.addEventListener('pointermove', handlePointerMove)
     window.addEventListener('pointerup', handlePointerUp)
   }

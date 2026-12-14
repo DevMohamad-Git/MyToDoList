@@ -15,6 +15,24 @@ import { ratio, toPercent } from '@/utils/math'
  */
 
 /**
+ * Pre-group tasks by `parentTaskId` in a single O(N) pass so deep subtask
+ * progress rollups never rescan the task list per task.
+ */
+export function buildChildrenByParentMap(tasks: Task[]): Map<string, Task[]> {
+  const map = new Map<string, Task[]>()
+  for (const t of tasks) {
+    if (!t.parentTaskId) continue
+    let list = map.get(t.parentTaskId)
+    if (!list) {
+      list = []
+      map.set(t.parentTaskId, list)
+    }
+    list.push(t)
+  }
+  return map
+}
+
+/**
  * Task progress. Precedence:
  *  1. terminal status → 100 (completed) / 0 (cancelled)
  *  2. explicit manual override
@@ -22,17 +40,28 @@ import { ratio, toPercent } from '@/utils/math'
  *     its own derived progress, so deep trees roll up correctly)
  *  4. status heuristic: in_progress reads as 50%, anything else 0%
  */
-export function taskProgress(task: Task, subtasks: Task[] = [], allTasks?: Task[]): number {
+export function taskProgress(
+  task: Task,
+  subtasks: Task[] = [],
+  allTasks?: Task[],
+  childrenByParent?: Map<string, Task[]>,
+): number {
   if (task.status === 'completed') return 100
   if (task.status === 'cancelled') return 0
   if (task.manualProgress != null) return toPercent(task.manualProgress)
 
-  const children = subtasks.filter((s) => s.parentTaskId === task.id)
+  const map = childrenByParent ?? (allTasks ? buildChildrenByParentMap(allTasks) : undefined)
+  const children =
+    map && (!allTasks || subtasks === allTasks)
+      ? (map.get(task.id) ?? [])
+      : subtasks.filter((s) => s.parentTaskId === task.id)
+
   if (children.length > 0) {
-    const total = children.reduce((acc, child) => {
-      const grandChildren = allTasks ? allTasks.filter((t) => t.parentTaskId === child.id) : []
-      return acc + taskProgress(child, grandChildren, allTasks)
-    }, 0)
+    let total = 0
+    for (const child of children) {
+      const grandChildren = map ? (map.get(child.id) ?? []) : []
+      total += taskProgress(child, grandChildren, allTasks, map)
+    }
     return toPercent(total / children.length)
   }
 
@@ -73,36 +102,76 @@ export function projectStats(
   actualMinutes: number,
   now: Date = new Date(),
 ): ProjectStats {
-  const own = tasks.filter((t) => t.projectId === project.id && !t.archived)
-  // Only count top-level tasks toward completion so a task with five subtasks
-  // does not outweigh five standalone tasks.
-  const topLevel = own.filter((t) => !t.parentTaskId)
+  const own: Task[] = []
+  for (const t of tasks) {
+    if (t.projectId === project.id && !t.archived) own.push(t)
+  }
 
-  const completedTasks = topLevel.filter((t) => t.status === 'completed').length
-  const cancelledTasks = topLevel.filter((t) => t.status === 'cancelled').length
-  const countable = topLevel.filter((t) => t.status !== 'cancelled')
-  const openTasks = countable.length - completedTasks
-  const blockedTasks = topLevel.filter((t) => t.status === 'blocked').length
-  const overdueTasks = own.filter(
-    (t) => t.dueDate && !CLOSED_TASK_STATUSES.includes(t.status) && new Date(t.dueDate) < now,
-  ).length
+  // Pre-group subtask hierarchy once in O(N) instead of O(N^2) scans inside taskProgress
+  const childrenByParent = buildChildrenByParentMap(own)
 
-  const weightedProgress =
-    countable.length === 0
-      ? 0
-      : countable.reduce((acc, t) => acc + taskProgress(t, own, own), 0) / countable.length
+  let topLevelCount = 0
+  let completedTasks = 0
+  let cancelledTasks = 0
+  let countableCount = 0
+  let blockedTasks = 0
+  let overdueTasks = 0
+  let weightedProgressSum = 0
+  let estimatedMinutes = 0
+  let remainingEstimateMinutes = 0
+  let accuracySum = 0
+  let accuracyCount = 0
+  let nextDeadline: string | null = null
+
+  for (const t of own) {
+    const isClosed = CLOSED_TASK_STATUSES.includes(t.status)
+    const est = t.estimatedDuration ?? 0
+    estimatedMinutes += est
+    if (!isClosed) {
+      remainingEstimateMinutes += est
+      if (t.dueDate) {
+        if (new Date(t.dueDate) < now) overdueTasks += 1
+        if (nextDeadline === null || t.dueDate < nextDeadline) nextDeadline = t.dueDate
+      }
+    }
+    if (t.status === 'completed' && est > 0 && t.actualDuration > 0) {
+      accuracySum += t.actualDuration / (t.estimatedDuration ?? 1)
+      accuracyCount += 1
+    }
+
+    // Only count top-level tasks toward completion so a task with five subtasks
+    // does not outweigh five standalone tasks.
+    if (!t.parentTaskId) {
+      topLevelCount += 1
+      if (t.status === 'completed') completedTasks += 1
+      if (t.status === 'cancelled') {
+        cancelledTasks += 1
+      } else {
+        countableCount += 1
+        weightedProgressSum += taskProgress(t, own, own, childrenByParent)
+      }
+      if (t.status === 'blocked') blockedTasks += 1
+    }
+  }
+
+  const openTasks = countableCount - completedTasks
+  const weightedProgress = countableCount === 0 ? 0 : weightedProgressSum / countableCount
 
   const milestones = Array.isArray(project.milestones) ? project.milestones : []
   const totalMilestones = milestones.length
-  const completedMilestones = milestones.filter((m) => m.completed).length
-  const milestoneProgress = totalMilestones === 0 ? 0 : toPercent(ratio(completedMilestones, totalMilestones) * 100)
+  let completedMilestones = 0
+  for (const m of milestones) {
+    if (m.completed) completedMilestones += 1
+  }
+  const milestoneProgress =
+    totalMilestones === 0 ? 0 : toPercent(ratio(completedMilestones, totalMilestones) * 100)
 
   let progress: number
   if (project.manualProgress != null) {
     progress = toPercent(project.manualProgress)
   } else if (project.status === 'completed') {
     progress = 100
-  } else if (totalMilestones > 0 && countable.length > 0) {
+  } else if (totalMilestones > 0 && countableCount > 0) {
     progress = toPercent(weightedProgress * 0.7 + milestoneProgress * 0.3)
   } else if (totalMilestones > 0) {
     progress = milestoneProgress
@@ -110,28 +179,10 @@ export function projectStats(
     progress = toPercent(weightedProgress)
   }
 
-  const estimatedMinutes = own.reduce((acc, t) => acc + (t.estimatedDuration ?? 0), 0)
-  const remainingEstimateMinutes = own
-    .filter((t) => !CLOSED_TASK_STATUSES.includes(t.status))
-    .reduce((acc, t) => acc + (t.estimatedDuration ?? 0), 0)
-
-  const completedWithEstimate = own.filter(
-    (t) => t.status === 'completed' && (t.estimatedDuration ?? 0) > 0 && t.actualDuration > 0,
-  )
-  const estimateAccuracy =
-    completedWithEstimate.length === 0
-      ? null
-      : completedWithEstimate.reduce((acc, t) => acc + t.actualDuration / (t.estimatedDuration ?? 1), 0) /
-        completedWithEstimate.length
-
-  const upcoming = own
-    .filter((t) => t.dueDate && !CLOSED_TASK_STATUSES.includes(t.status))
-    .map((t) => t.dueDate!)
-    .sort()
-  const nextDeadline = upcoming[0] ?? null
+  const estimateAccuracy = accuracyCount === 0 ? null : accuracySum / accuracyCount
 
   return {
-    totalTasks: topLevel.length,
+    totalTasks: topLevelCount,
     completedTasks,
     openTasks,
     cancelledTasks,
@@ -146,7 +197,7 @@ export function projectStats(
     actualMinutes,
     estimateAccuracy,
     nextDeadline,
-    health: projectHealth(project, progress, overdueTasks, countable.length, now),
+    health: projectHealth(project, progress, overdueTasks, countableCount, now),
   }
 }
 
