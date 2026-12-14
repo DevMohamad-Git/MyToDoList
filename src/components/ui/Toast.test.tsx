@@ -16,29 +16,43 @@ describe('Toastification-style Toaster & Toast animations', () => {
     vi.useRealTimers()
   })
 
-  it('renders enter animation, tone-matched countdown bar, stacks multiple toasts, and plays exit animation before removal', () => {
+  it('supports 4 semantic tones (green/gray/orange/red), visible countdown bars, stacking, and enter/exit animations', () => {
     render(<Toaster />)
 
     act(() => {
-      toast.success('اولین پیام موفق', { label: 'بازگردانی', onClick: () => {} })
-      toast.error('خطای نمونه')
+      toast.success('کار با موفقیت ثبت شد')
+      toast.info('وضعیت خنثی')
+      toast.warning('«کار نمونه» حذف شد', { label: 'واگردانی', onClick: () => {} })
+      toast.error('خطای ممنوعه رخ داد')
     })
 
     const statuses = screen.getAllByRole('status')
-    expect(statuses).toHaveLength(2)
-    expect(statuses[0]).toHaveAttribute('data-toast-state', 'open')
+    expect(statuses).toHaveLength(4)
+
+    expect(statuses[0]).toHaveAttribute('data-toast-tone', 'success')
+    expect(statuses[0]).toHaveClass('bg-emerald-50')
+    expect(statuses[1]).toHaveAttribute('data-toast-tone', 'info')
+    expect(statuses[1]).toHaveClass('bg-slate-100')
+    expect(statuses[2]).toHaveAttribute('data-toast-tone', 'warning')
+    expect(statuses[2]).toHaveClass('bg-orange-50')
+    expect(statuses[3]).toHaveAttribute('data-toast-tone', 'error')
+    expect(statuses[3]).toHaveClass('bg-rose-50')
+
     expect(statuses[0].className).toContain('toastEnter')
-    expect(statuses[1]).toHaveTextContent('خطای نمونه')
+    expect(screen.getByRole('button', { name: 'واگردانی' })).toBeInTheDocument()
 
     const bars = screen.getAllByTestId('toast-progress')
     expect(bars[0]).toHaveClass('bg-emerald-500')
-    expect(bars[0].style.animationDuration).toBe('5000ms')
-    expect(bars[1]).toHaveClass('bg-rose-500')
-    expect(bars[1].style.animationDuration).toBe('6000ms')
+    expect(bars[0].style.animationDuration).toBe('4000ms')
+    expect(bars[1]).toHaveClass('bg-slate-600')
+    expect(bars[2]).toHaveClass('bg-orange-500')
+    expect(bars[2].style.animationDuration).toBe('5500ms')
+    expect(bars[3]).toHaveClass('bg-rose-500')
+    expect(bars[3].style.animationDuration).toBe('6000ms')
 
-    // After 5000ms, the first toast enters exiting state (exit animation) and is removed after 240ms
+    // After 4000ms, success & info toasts enter exiting state and are removed after 240ms
     act(() => {
-      vi.advanceTimersByTime(5000)
+      vi.advanceTimersByTime(4000)
     })
     expect(screen.getAllByRole('status')[0]).toHaveAttribute('data-toast-state', 'exiting')
     expect(screen.getAllByRole('status')[0].className).toContain('toastExit')
@@ -46,16 +60,16 @@ describe('Toastification-style Toaster & Toast animations', () => {
     act(() => {
       vi.advanceTimersByTime(240)
     })
-    expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(screen.getByRole('status')).toHaveTextContent('خطای نمونه')
+    expect(screen.getAllByRole('status')).toHaveLength(2)
 
-    // Clicking close triggers exit animation and removes after 240ms
-    fireEvent.click(screen.getByRole('button', { name: 'بستن' }))
-    expect(screen.getByRole('status')).toHaveAttribute('data-toast-state', 'exiting')
+    // Clicking close on warning toast triggers exit animation and removes after 240ms
+    fireEvent.click(screen.getAllByRole('button', { name: 'بستن' })[0])
+    expect(screen.getAllByRole('status')[0]).toHaveAttribute('data-toast-state', 'exiting')
 
     act(() => {
       vi.advanceTimersByTime(240)
     })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent('خطای ممنوعه رخ داد')
   })
 })

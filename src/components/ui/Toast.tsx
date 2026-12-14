@@ -1,4 +1,4 @@
-import { CheckCircle, Info, Warning, X } from '@phosphor-icons/react'
+import { CheckCircle, Info, Warning, WarningOctagon, X } from '@phosphor-icons/react'
 import { create } from 'zustand'
 import { createPortal } from 'react-dom'
 import { useT } from '@/i18n'
@@ -8,13 +8,14 @@ import { cn } from '@/utils/cn'
 /**
  * Toast notifications (toastification-style).
  *
- * A plain store rather than a context provider so non-React code — repository
- * callers, import/export routines — can report success or failure without a hook.
- * Each toast slides up from the bottom, drains a tone-matched countdown bar
- * over its exact duration, stacks upward when multiple arrive, and animates out.
+ * Four clear semantic tones:
+ * - success (green): completed / saved / restored
+ * - info (gray / neutral): neutral status notices
+ * - warning (orange): warnings & reversible destructive actions (e.g. delete with Undo)
+ * - error (red): errors / blocked / forbidden actions
  */
 
-export type ToastTone = 'success' | 'error' | 'info'
+export type ToastTone = 'success' | 'info' | 'warning' | 'error'
 
 export interface ToastAction {
   label: string
@@ -51,7 +52,7 @@ interface ToastState {
 
 export const useToastStore = create<ToastState>()((set, get) => ({
   toasts: [],
-  push(message, tone = 'info', duration = tone === 'error' ? 6000 : 3800, action?: ToastAction) {
+  push(message, tone = 'info', duration = tone === 'error' ? 6000 : 4500, action?: ToastAction) {
     const id = newId()
     set((s) => ({ toasts: [...s.toasts, { id, tone, message, duration, action, exiting: false }] }))
     if (duration > 0) {
@@ -82,47 +83,69 @@ export const useToastStore = create<ToastState>()((set, get) => ({
 
 export const toast = {
   success: (message: string, action?: ToastAction) =>
-    useToastStore.getState().push(message, 'success', action ? 5000 : 3800, action),
+    useToastStore.getState().push(message, 'success', action ? 5000 : 4000, action),
+  info: (message: string, action?: ToastAction) =>
+    useToastStore.getState().push(message, 'info', action ? 5000 : 4000, action),
+  warning: (message: string, action?: ToastAction) =>
+    useToastStore.getState().push(message, 'warning', action ? 5500 : 4500, action),
   error: (message: string, action?: ToastAction) =>
     useToastStore.getState().push(message, 'error', 6000, action),
-  info: (message: string, action?: ToastAction) =>
-    useToastStore.getState().push(message, 'info', 3800, action),
 }
 
 const TONE: Record<
   ToastTone,
   {
-    class: string
+    cardClass: string
     iconWrapClass: string
-    iconClass: string
+    barTrackClass: string
     barClass: string
     actionClass: string
     icon: typeof CheckCircle
   }
 > = {
   success: {
-    class: 'border-emerald-500/35 text-emerald-900 dark:text-emerald-100',
-    iconWrapClass: 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-400/20 dark:text-emerald-300',
-    iconClass: 'text-emerald-600 dark:text-emerald-300',
+    cardClass:
+      'border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/45 dark:bg-emerald-950/95 dark:text-emerald-50',
+    iconWrapClass:
+      'bg-emerald-500/20 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300',
+    barTrackClass: 'bg-emerald-500/15 dark:bg-emerald-400/15',
     barClass: 'bg-emerald-500 dark:bg-emerald-400',
-    actionClass: 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300',
+    actionClass:
+      'border border-emerald-400/60 bg-emerald-100 text-emerald-900 hover:bg-emerald-200 dark:border-emerald-500/40 dark:bg-emerald-900/70 dark:text-emerald-100 dark:hover:bg-emerald-800/80',
     icon: CheckCircle,
   },
-  error: {
-    class: 'border-rose-500/35 text-rose-900 dark:text-rose-100',
-    iconWrapClass: 'bg-rose-500/15 text-rose-600 dark:bg-rose-400/20 dark:text-rose-300',
-    iconClass: 'text-rose-600 dark:text-rose-300',
-    barClass: 'bg-rose-500 dark:bg-rose-400',
-    actionClass: 'bg-rose-500/15 text-rose-700 hover:bg-rose-500/25 dark:text-rose-300',
+  info: {
+    cardClass:
+      'border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800/95 dark:text-slate-100',
+    iconWrapClass:
+      'bg-slate-500/15 text-slate-700 dark:bg-slate-400/20 dark:text-slate-200',
+    barTrackClass: 'bg-slate-400/25 dark:bg-slate-600/40',
+    barClass: 'bg-slate-600 dark:bg-slate-300',
+    actionClass:
+      'border border-slate-300 bg-white/80 text-slate-900 hover:bg-white dark:border-slate-500 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600',
+    icon: Info,
+  },
+  warning: {
+    cardClass:
+      'border-orange-300 bg-orange-50 text-orange-950 dark:border-orange-500/45 dark:bg-orange-950/95 dark:text-orange-50',
+    iconWrapClass:
+      'bg-orange-500/20 text-orange-700 dark:bg-orange-400/20 dark:text-orange-300',
+    barTrackClass: 'bg-orange-500/15 dark:bg-orange-400/15',
+    barClass: 'bg-orange-500 dark:bg-orange-400',
+    actionClass:
+      'border border-orange-400/60 bg-orange-100 text-orange-950 hover:bg-orange-200 dark:border-orange-500/40 dark:bg-orange-900/70 dark:text-orange-100 dark:hover:bg-orange-800/80',
     icon: Warning,
   },
-  info: {
-    class: 'border-accent/30 text-popover-foreground',
-    iconWrapClass: 'bg-accent/15 text-accent',
-    iconClass: 'text-accent',
-    barClass: 'bg-accent',
-    actionClass: 'bg-accent/15 text-accent hover:bg-accent/25',
-    icon: Info,
+  error: {
+    cardClass:
+      'border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-500/45 dark:bg-rose-950/95 dark:text-rose-50',
+    iconWrapClass:
+      'bg-rose-500/20 text-rose-700 dark:bg-rose-400/20 dark:text-rose-300',
+    barTrackClass: 'bg-rose-500/15 dark:bg-rose-400/15',
+    barClass: 'bg-rose-500 dark:bg-rose-400',
+    actionClass:
+      'border border-rose-400/60 bg-rose-100 text-rose-950 hover:bg-rose-200 dark:border-rose-500/40 dark:bg-rose-900/70 dark:text-rose-100 dark:hover:bg-rose-800/80',
+    icon: WarningOctagon,
   },
 }
 
@@ -136,7 +159,7 @@ export function Toaster() {
   return createPortal(
     <div
       aria-live="polite"
-      className="pointer-events-none fixed end-4 bottom-4 z-[60] flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2.5"
+      className="pointer-events-none fixed end-4 bottom-4 z-[60] flex w-[400px] max-w-[calc(100vw-2rem)] flex-col gap-2.5"
     >
       {toasts.map((item) => {
         const tone = TONE[item.tone]
@@ -145,27 +168,28 @@ export function Toaster() {
           <div
             key={item.id}
             role="status"
+            data-toast-tone={item.tone}
             data-toast-state={item.exiting ? 'exiting' : 'open'}
             className={cn(
-              'liquid-glass-elevated pointer-events-auto relative overflow-hidden rounded-2xl shadow-lg',
+              'pointer-events-auto relative overflow-hidden rounded-2xl border shadow-xl backdrop-blur-md',
               item.exiting
                 ? 'animate-[toastExit_240ms_cubic-bezier(0.4,0,1,1)_forwards]'
                 : 'animate-[toastEnter_280ms_cubic-bezier(0.22,1,0.36,1)]',
-              tone.class,
+              tone.cardClass,
             )}
           >
-            <div className="flex items-center gap-3 px-3.5 py-3 text-sm">
+            <div className="flex items-center gap-3 px-4 py-3.5 text-sm">
               <span
                 className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-xl',
+                  'flex size-9 shrink-0 items-center justify-center rounded-xl',
                   tone.iconWrapClass,
                 )}
               >
-                <Icon weight="duotone" className={cn('size-4.5', tone.iconClass)} />
+                <Icon weight="duotone" className="size-5" />
               </span>
 
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                <span className="min-w-0 break-words text-[13px] font-medium leading-snug">
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2.5">
+                <span className="min-w-0 break-words text-sm font-semibold leading-relaxed">
                   {item.message}
                 </span>
                 {item.action ? (
@@ -176,7 +200,7 @@ export function Toaster() {
                       dismiss(item.id)
                     }}
                     className={cn(
-                      'shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors',
+                      'shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition-colors',
                       tone.actionClass,
                     )}
                   >
@@ -189,14 +213,14 @@ export function Toaster() {
                 type="button"
                 aria-label={t('cClose')}
                 onClick={() => dismiss(item.id)}
-                className="shrink-0 cursor-pointer rounded-full p-1 opacity-60 transition-all hover:bg-muted/70 hover:opacity-100"
+                className="shrink-0 cursor-pointer rounded-full p-1 opacity-70 transition-all hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
               >
-                <X weight="regular" className="size-3.5" />
+                <X weight="bold" className="size-3.5" />
               </button>
             </div>
 
             {item.duration > 0 ? (
-              <div className="h-[3px] w-full bg-black/5 dark:bg-white/10">
+              <div className={cn('h-1 w-full', tone.barTrackClass)}>
                 <div
                   data-testid="toast-progress"
                   style={{
@@ -205,7 +229,7 @@ export function Toaster() {
                     animationTimingFunction: 'linear',
                     animationFillMode: 'forwards',
                   }}
-                  className={cn('h-full w-full origin-left rtl:origin-right', tone.barClass)}
+                  className={cn('h-full', tone.barClass)}
                 />
               </div>
             ) : null}

@@ -647,7 +647,7 @@ export function TaskEditorModal({
                         label={`Delete ${sub.title}`}
                         onClick={() => {
                           void taskRepo.remove(sub.id).then((impact) => {
-                            toast.success(
+                            toast.warning(
                               impact.tasks > 1
                                 ? t('toastDeletedSubtasks', { title: sub.title, n: impact.tasks - 1 })
                                 : t('toastDeleted', { title: sub.title }),

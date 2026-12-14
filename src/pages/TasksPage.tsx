@@ -386,7 +386,7 @@ export function TasksPage() {
       return next
     })
 
-    toast.success(
+    toast.warning(
       impact.tasks > 1
         ? t('toastDeletedSubtasks', { title: target.title, n: impact.tasks - 1 })
         : t('toastDeleted', { title: target.title }),
@@ -460,7 +460,7 @@ export function TasksPage() {
         snapshots.push(impact.snapshot ?? item)
       }
     }
-    toast.success(t('toastBulkDeleted', { n: items.length }), {
+    toast.warning(t('toastBulkDeleted', { n: items.length }), {
       label: t('toastUndo'),
       onClick: () => {
         void (async () => {

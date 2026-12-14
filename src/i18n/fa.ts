@@ -786,6 +786,8 @@ export const fa: Dictionary = {
   plannerOpenDay: 'باز کردن روز',
   plannerAddTaskForDay: 'افزودن کار به این روز',
   plannerWeekNoTasks: 'کاری ثبت نشده',
+  plannerWeekDropHint: 'برای انتقال به این روز رها کنید',
+  plannerWeekToastMoved: '«{title}» به {day} منتقل شد',
   plannerDayTasksCount: '{n} کار',
   plannerMoreTasks: '+{n} بیشتر',
   plannerNonWorkday: 'روز غیرکاری',

@@ -259,4 +259,48 @@ describe('Phase 4-4: PlannerPage Week & Month views, navigation, and drilldown',
       expect(screen.getByText('چهارشنبه ۲۵ آذر')).toBeInTheDocument()
     })
   })
+
+  it('supports drag-and-drop between days in Week view and shifts startDate and dueDate accordingly', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // Monday Dec 14, 2026 = 23 Azar 1405 (week Sat Dec 12 .. Fri Dec 18)
+    vi.setSystemTime(new Date(2026, 11, 14, 10, 0, 0, 0))
+    refreshCurrentDay()
+
+    const tueStart = new Date(2026, 11, 15, 11, 30, 0, 0)
+    const tueDue = new Date(2026, 11, 15, 18, 0, 0, 0)
+    await db.tasks.put(
+      createTask('ws_planner_views', {
+        id: 't_week_dnd',
+        title: 'کار قابل جابه‌جایی هفتگی',
+        status: 'planned',
+        startDate: tueStart.toISOString(),
+        dueDate: tueDue.toISOString(),
+      }),
+    )
+
+    mockStorage.setItem('flowos.planner.viewMode', 'week')
+
+    const { container } = render(
+      <MemoryRouter>
+        <PlannerPage />
+      </MemoryRouter>,
+    )
+
+    const taskBtn = await screen.findByRole('button', { name: 'کار قابل جابه‌جایی هفتگی' })
+    const draggableCard = taskBtn.closest('[draggable="true"]') as HTMLElement
+    expect(draggableCard).toBeTruthy()
+
+    const targetColumn = container.querySelector('[data-week-day="2026-12-17"]') as HTMLElement
+    expect(targetColumn).toBeTruthy()
+
+    fireEvent.dragStart(draggableCard)
+    fireEvent.dragOver(targetColumn)
+    fireEvent.drop(targetColumn)
+
+    await waitFor(async () => {
+      const updated = await taskRepo.get('t_week_dnd')
+      expect(updated?.startDate).toBe(new Date(2026, 11, 17, 11, 30, 0, 0).toISOString())
+      expect(updated?.dueDate).toBe(new Date(2026, 11, 17, 18, 0, 0, 0).toISOString())
+    })
+  })
 })

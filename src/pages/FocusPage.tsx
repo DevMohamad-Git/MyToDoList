@@ -290,8 +290,17 @@ export function FocusPage() {
     if (qTask && !taskId) {
       const match = taskById.get(qTask)
       setTaskId(qTask, match?.title ?? '')
+      if (
+        !running &&
+        elapsedSeconds === 0 &&
+        match?.estimatedDuration &&
+        match.estimatedDuration > 0
+      ) {
+        setMode('countdown')
+        setCountdownMinutes(match.estimatedDuration)
+      }
     }
-  }, [searchParams, taskId, taskById, setTaskId])
+  }, [searchParams, taskId, taskById, setTaskId, running, elapsedSeconds, setMode, setCountdownMinutes])
 
   // Sync task title whenever activeTask updates
   useEffect(() => {
@@ -801,8 +810,22 @@ export function FocusPage() {
                   onChange={(tId) => {
                     const found = taskById.get(tId)
                     setTaskId(tId, found?.title ?? '')
+                    if (
+                      !running &&
+                      elapsedSeconds === 0 &&
+                      found?.estimatedDuration &&
+                      found.estimatedDuration > 0
+                    ) {
+                      setMode('countdown')
+                      setCountdownMinutes(found.estimatedDuration)
+                    }
                   }}
-                  options={openTasks.map((tRow) => ({ value: tRow.id, label: tRow.title }))}
+                  options={openTasks.map((tRow) => ({
+                    value: tRow.id,
+                    label: tRow.estimatedDuration
+                      ? `${tRow.title} (${formatDuration(tRow.estimatedDuration, { compact: true })})`
+                      : tRow.title,
+                  }))}
                 />
               </Field>
 
@@ -867,12 +890,12 @@ export function FocusPage() {
                 <Field label={t('focusCountdownLength')}>
                   <input
                     type="number"
-                    min={5}
+                    min={1}
                     max={240}
-                    step={5}
+                    step={1}
                     value={countdownMinutes}
                     disabled={running || elapsedSeconds > 0}
-                    onChange={(e) => setCountdownMinutes(Math.max(5, Number(e.target.value) || 25))}
+                    onChange={(e) => setCountdownMinutes(Math.max(1, Number(e.target.value) || 25))}
                     className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus:border-accent focus:outline-none disabled:opacity-50"
                   />
                 </Field>

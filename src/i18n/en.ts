@@ -788,6 +788,8 @@ export const en = {
   plannerOpenDay: 'Open day',
   plannerAddTaskForDay: 'Add task to this day',
   plannerWeekNoTasks: 'No tasks',
+  plannerWeekDropHint: 'Drop here to move to this day',
+  plannerWeekToastMoved: 'Moved “{title}” to {day}',
   plannerDayTasksCount: '{n} task(s)',
   plannerMoreTasks: '+{n} more',
   plannerNonWorkday: 'Non-workday',

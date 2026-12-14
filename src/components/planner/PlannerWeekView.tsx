@@ -1,5 +1,5 @@
 import { Plus } from '@phosphor-icons/react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Card, PriorityDot } from '@/components/ui'
 import { CLOSED_TASK_STATUSES } from '@/config/constants'
 import { useT } from '@/i18n'
@@ -20,12 +20,13 @@ export interface PlannerWeekViewProps {
   onToggleTask: (task: Task) => void
   onEditTask: (taskId: ID) => void
   onQuickAddDay: (day: DayKey) => void
+  onMoveTaskToDay?: (taskId: ID, sourceDay: DayKey, targetDay: DayKey) => void
 }
 
 /**
  * 7-column weekly planner view respecting `planning.weekStartsOn`.
- * Each day column lists scheduled and due tasks with quick completion,
- * duration totals, quick-add '+', and click-to-open-day drilldown.
+ * Supports drag-and-drop between days to reschedule tasks and shift their
+ * scheduled/due dates, alongside quick completion and day drilldown.
  */
 export function PlannerWeekView({
   weekDays,
@@ -38,8 +39,11 @@ export function PlannerWeekView({
   onToggleTask,
   onEditTask,
   onQuickAddDay,
+  onMoveTaskToDay,
 }: PlannerWeekViewProps) {
   const t = useT()
+  const [draggingTask, setDraggingTask] = useState<{ taskId: ID; sourceDay: DayKey } | null>(null)
+  const [dragOverDay, setDragOverDay] = useState<DayKey | null>(null)
 
   const tasksByDay = useMemo(
     () => groupTasksByCalendarDays(tasks, weekDays),
@@ -52,6 +56,9 @@ export function PlannerWeekView({
         const dayTasks = tasksByDay.get(day) ?? []
         const isToday = day === today
         const isSelected = day === selectedDay
+        const isDropTarget = Boolean(
+          onMoveTaskToDay && dragOverDay === day && draggingTask?.sourceDay !== day,
+        )
         const totalMinutes = dayTasks.reduce(
           (acc, task) => acc + effectiveDuration(task, planningSettings),
           0,
@@ -61,10 +68,45 @@ export function PlannerWeekView({
         return (
           <Card
             key={day}
+            data-week-day={day}
+            onDragOver={(e) => {
+              if (!onMoveTaskToDay) return
+              e.preventDefault()
+              if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+              if (dragOverDay !== day) setDragOverDay(day)
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverDay((prev) => (prev === day ? null : prev))
+              }
+            }}
+            onDrop={(e) => {
+              if (!onMoveTaskToDay) return
+              e.preventDefault()
+              setDragOverDay(null)
+              let taskId = draggingTask?.taskId ?? ''
+              let sourceDay: DayKey | '' = draggingTask?.sourceDay ?? ''
+              try {
+                const json = e.dataTransfer?.getData('application/json')
+                if (json) {
+                  const parsed = JSON.parse(json) as { taskId?: string; sourceDay?: string }
+                  if (parsed.taskId) taskId = parsed.taskId
+                  if (parsed.sourceDay) sourceDay = parsed.sourceDay
+                }
+              } catch {
+                // Fall back to state or plain text
+              }
+              if (!taskId) taskId = e.dataTransfer?.getData('text/plain') ?? ''
+              setDraggingTask(null)
+              if (taskId && sourceDay && sourceDay !== day) {
+                onMoveTaskToDay(taskId, sourceDay, day)
+              }
+            }}
             className={cn(
-              'flex min-h-[260px] flex-col overflow-hidden transition-colors',
+              'flex min-h-[260px] flex-col overflow-hidden transition-all',
               isToday && 'border-accent/60 bg-accent/[0.03] ring-1 ring-accent/25',
               isSelected && !isToday && 'border-foreground/30 ring-1 ring-foreground/15',
+              isDropTarget && 'border-accent bg-accent/[0.08] ring-2 ring-accent',
             )}
           >
             {/* Column Header */}
@@ -115,6 +157,12 @@ export function PlannerWeekView({
 
             {/* Tasks List */}
             <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
+              {isDropTarget ? (
+                <div className="rounded-lg border border-dashed border-accent/70 bg-accent/10 px-2 py-1.5 text-center text-[10px] font-semibold text-accent">
+                  {t('plannerWeekDropHint')}
+                </div>
+              ) : null}
+
               {dayTasks.length === 0 ? (
                 <p className="py-6 text-center text-[11px] text-muted-foreground/70">
                   {t('plannerWeekNoTasks')}
@@ -124,13 +172,36 @@ export function PlannerWeekView({
                   const closed = CLOSED_TASK_STATUSES.includes(task.status)
                   const project = task.projectId ? projectById.get(task.projectId) : undefined
                   const isTimed = Boolean(task.startDate && toDayKey(task.startDate) === day)
+                  const isBeingDragged =
+                    draggingTask?.taskId === task.id && draggingTask?.sourceDay === day
 
                   return (
                     <div
                       key={task.id}
+                      draggable={Boolean(onMoveTaskToDay)}
+                      onDragStart={(e) => {
+                        if (!onMoveTaskToDay) return
+                        setDraggingTask({ taskId: task.id, sourceDay: day })
+                        try {
+                          e.dataTransfer?.setData(
+                            'application/json',
+                            JSON.stringify({ taskId: task.id, sourceDay: day }),
+                          )
+                          e.dataTransfer?.setData('text/plain', task.id)
+                          if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+                        } catch {
+                          // Ignore synthetic event environments without dataTransfer
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDraggingTask(null)
+                        setDragOverDay(null)
+                      }}
                       className={cn(
-                        'group flex items-start gap-1.5 rounded-lg border border-border/70 bg-card p-2 text-xs transition-colors hover:border-accent/40',
+                        'group flex items-start gap-1.5 rounded-lg border border-border/70 bg-card p-2 text-xs transition-all hover:border-accent/40',
+                        Boolean(onMoveTaskToDay) && 'cursor-grab active:cursor-grabbing',
                         closed && 'opacity-65 bg-muted/20',
+                        isBeingDragged && 'scale-[0.98] border-dashed border-accent opacity-45',
                       )}
                       style={
                         project

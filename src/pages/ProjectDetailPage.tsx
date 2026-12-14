@@ -177,7 +177,7 @@ export function ProjectDetailPage() {
     if (!deleting) return
     const target = deleting
     const impact = await taskRepo.remove(target.id)
-    toast.success(
+    toast.warning(
       impact.tasks > 1
         ? t('toastDeletedSubtasks', { title: target.title, n: impact.tasks - 1 })
         : t('toastDeleted', { title: target.title }),

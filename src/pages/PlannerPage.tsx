@@ -19,6 +19,7 @@ import {
   Warning,
   X,
 } from '@phosphor-icons/react'
+import { addDays as addCalendarDays, differenceInCalendarDays } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   createWorkerTicker,
@@ -65,7 +66,7 @@ import { priorityLabel, useT } from '@/i18n'
 import { projectRepo } from '@/storage/projectRepo'
 import { filterTasks, taskRepo } from '@/storage/taskRepo'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
-import type { DayKey, Priority, Project, Task } from '@/types'
+import type { DayKey, ID, Priority, Project, Task } from '@/types'
 import { cn } from '@/utils/cn'
 import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { usePageVisible } from '@/utils/visibility'
@@ -489,6 +490,44 @@ export function PlannerPage() {
     const patch = proposalToPatches(p)[0]
     await taskRepo.update(patch.id, { startDate: patch.startDate, status: 'planned' })
     toast.success(t('plannerToastSingleScheduled', { title: task.title, time: formatMinutesOfDay(p.items[0].start) }))
+  }
+
+  async function handleMoveWeekTask(taskId: ID, sourceDay: DayKey, targetDay: DayKey) {
+    if (sourceDay === targetDay) return
+    const task = workspaceTasks.find((item) => item.id === taskId)
+    if (!task) return
+
+    const deltaDays = differenceInCalendarDays(fromDayKey(targetDay), fromDayKey(sourceDay))
+    if (deltaDays === 0) return
+
+    const shiftIso = (iso: string) => addCalendarDays(new Date(iso), deltaDays).toISOString()
+    const prevSnapshot = {
+      startDate: task.startDate,
+      dueDate: task.dueDate,
+      status: task.status,
+    }
+
+    const nextStartDate = task.startDate ? shiftIso(task.startDate) : null
+    const nextDueDate = task.dueDate ? shiftIso(task.dueDate) : null
+    const nextStatus = task.status === 'inbox' ? 'planned' : task.status
+
+    await taskRepo.update(task.id, {
+      startDate: nextStartDate,
+      dueDate: nextDueDate,
+      status: nextStatus,
+    })
+
+    toast.success(
+      t('plannerWeekToastMoved', { title: task.title, day: formatDayLabel(targetDay) }),
+      {
+        label: t('toastUndo'),
+        onClick: () => {
+          void taskRepo.update(task.id, prevSnapshot).then(() => {
+            toast.info(t('toastRestored', { title: task.title }))
+          })
+        },
+      },
+    )
   }
 
   const startHour = Math.floor(plan.workStart / 60)
@@ -1025,6 +1064,9 @@ export function PlannerPage() {
           onToggleTask={(task) => void handleToggleCalendarTask(task)}
           onEditTask={setEditingTaskId}
           onQuickAddDay={handleQuickAddForDay}
+          onMoveTaskToDay={(taskId, sourceDay, targetDay) =>
+            void handleMoveWeekTask(taskId, sourceDay, targetDay)
+          }
         />
       ) : viewMode === 'month' ? (
         <PlannerMonthView

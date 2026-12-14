@@ -174,7 +174,7 @@ export const useFocusStore = create<FocusState>()(
 
       setCountdownMinutes(countdownMinutes) {
         if (get().running || get().elapsedSeconds > 0) return
-        set({ countdownMinutes: Math.max(5, countdownMinutes) })
+        set({ countdownMinutes: Math.max(1, Math.round(countdownMinutes)) })
         get().updateDisplay()
       },
 
