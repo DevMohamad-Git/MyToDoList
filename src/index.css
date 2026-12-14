@@ -348,6 +348,40 @@ html[lang='fa'] button {
   }
 }
 
+@keyframes focusDigitTick {
+  0% {
+    opacity: 0.25;
+    transform: translateY(-7px) scale(0.94);
+    filter: blur(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes focusRingOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes focusHaloPulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.03);
+  }
+}
+
 /* Recharts paints an SVG focus outline on every bar/slice click; suppress it. */
 .recharts-wrapper :focus,
 .recharts-surface:focus {

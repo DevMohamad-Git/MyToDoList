@@ -21,12 +21,16 @@ export function Menu({
   trigger,
   items,
   align = 'right',
+  side = 'bottom',
   className,
+  menuClassName,
 }: {
   trigger: ReactNode
   items: MenuItem[]
   align?: 'left' | 'right'
+  side?: 'bottom' | 'top'
   className?: string
+  menuClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -54,8 +58,10 @@ export function Menu({
         <div
           role="menu"
           className={cn(
-            'liquid-glass-elevated absolute z-40 mt-1.5 min-w-44 overflow-hidden rounded-3xl p-1.5',
+            'liquid-glass-elevated absolute z-50 min-w-44 overflow-hidden rounded-3xl p-1.5',
+            side === 'top' ? 'bottom-full mb-2' : 'top-full mt-1.5',
             align === 'right' ? 'end-0' : 'start-0',
+            menuClassName,
           )}
         >
           {items.map((item, index) => (

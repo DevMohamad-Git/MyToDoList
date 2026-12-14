@@ -64,7 +64,7 @@ export function TaskTableView({
   collapsedGroups,
   onToggleGroupCollapse,
   projectById,
-  metadataCounts,
+  metadataCounts: _metadataCounts,
   subtasksByParent,
   selectedIds,
   onSelectChange,
@@ -301,11 +301,7 @@ export function TaskTableView({
     const closed = CLOSED_TASK_STATUSES.includes(task.status)
     const overdue = isTaskOverdue(task)
     const project = task.projectId ? projectById.get(task.projectId) : undefined
-    const subInfo = metadataCounts?.subtasks.get(task.id)
     const subtaskList = subtasksByParent?.get(task.id) ?? []
-    const subTotal = subInfo?.total ?? subtaskList.length
-    const subCompleted =
-      subInfo?.completed ?? subtaskList.filter((sub) => sub.status === 'completed').length
     const isSubtasksExpanded = expandedSubtaskCells.has(task.id)
     const isSelected = Boolean(selectedIds?.has(task.id))
 
@@ -384,59 +380,44 @@ export function TaskTableView({
           </div>
         </td>
 
-        {/* Subtasks (count + list) */}
+        {/* Subtasks list (without numeric counter) */}
         <td className="border-e border-border/50 px-3 py-2 align-middle">
-          {subTotal > 0 ? (
+          {subtaskList.length > 0 ? (
             <div className="flex min-w-0 flex-col gap-1">
-              <div className="flex items-center gap-1.5">
-                <Badge
-                  title={t('tasksTableSubtasksSummary', {
-                    completed: subCompleted,
-                    total: subTotal,
-                  })}
-                  className="tabular-nums"
-                >
-                  {subCompleted}/{subTotal}
-                </Badge>
-                {subtaskList.length > 3 ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleSubtaskCell(task.id)}
-                    className="cursor-pointer text-[10px] font-medium text-accent hover:underline"
-                  >
-                    {isSubtasksExpanded
-                      ? t('tasksTableLessSubtasks')
-                      : t('tasksTableMoreSubtasks', { n: subtaskList.length - 3 })}
-                  </button>
-                ) : null}
-              </div>
-              {subtaskList.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
-                    const subDone = sub.status === 'completed'
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => onOpen(sub)}
-                        dir="auto"
-                        title={sub.title}
+              <div className="flex flex-col gap-0.5">
+                {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
+                  const subDone = sub.status === 'completed'
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => onOpen(sub)}
+                      dir="auto"
+                      title={sub.title}
+                      className={cn(
+                        'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
+                        subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
+                      )}
+                    >
+                      <span
                         className={cn(
-                          'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
-                          subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
+                          'size-1.5 shrink-0 rounded-full',
+                          subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
                         )}
-                      >
-                        <span
-                          className={cn(
-                            'size-1.5 shrink-0 rounded-full',
-                            subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
-                          )}
-                        />
-                        <span className="truncate">{sub.title}</span>
-                      </button>
-                    )
-                  })}
-                </div>
+                      />
+                      <span className="truncate">{sub.title}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {subtaskList.length > 3 ? (
+                <button
+                  type="button"
+                  onClick={() => toggleSubtaskCell(task.id)}
+                  className="w-fit cursor-pointer text-[10px] font-medium text-accent hover:underline"
+                >
+                  {isSubtasksExpanded ? t('tasksCollapseSubtasks') : t('tasksExpandSubtasks')}
+                </button>
               ) : null}
             </div>
           ) : (

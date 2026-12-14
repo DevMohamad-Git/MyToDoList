@@ -162,7 +162,7 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
     expect(within(table).getByRole('columnheader', { name: 'پروژه' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'سررسید' })).toBeInTheDocument()
     expect(within(table).getByText('پروژه طراحی')).toBeInTheDocument()
-    expect(within(table).getByText('1/2')).toBeInTheDocument()
+    expect(within(table).queryByText('1/2')).not.toBeInTheDocument()
     expect(within(table).getByText('زیرکار اول')).toBeInTheDocument()
     expect(within(table).getByText('زیرکار دوم')).toBeInTheDocument()
     expect(within(table).getByText('#ui')).toBeInTheDocument()
@@ -201,11 +201,24 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
 
     // Opening a task opens centered TaskEditorModal (not side Drawer)
     fireEvent.click(screen.getByRole('button', { name: 'بازطراحی صفحه کارها' }))
+    let dialogEl!: HTMLElement
     await waitFor(() => {
-      const dialog = screen.getByRole('dialog')
-      expect(dialog).toHaveClass('max-w-2xl')
-      expect(dialog.parentElement).toHaveClass('justify-center')
+      dialogEl = screen.getByRole('dialog')
+      expect(dialogEl).toHaveClass('max-w-2xl')
+      expect(dialogEl.parentElement).toHaveClass('justify-center')
     })
+
+    fireEvent.click(within(dialogEl).getByRole('button', { name: 'بستن' }))
+
+    // Bulk select bar opens priority & project menus upward
+    fireEvent.click(screen.getByRole('button', { name: 'انتخاب همه' }))
+    const moveProjectBtn = await screen.findByRole('button', { name: 'انتقال به پروژه' })
+    fireEvent.click(moveProjectBtn)
+    const projectMenu = await screen.findByRole('menu')
+    expect(projectMenu).toHaveClass('bottom-full')
+
+    const clearButtons = screen.getAllByRole('button', { name: 'لغو انتخاب' })
+    fireEvent.click(clearButtons[0])
   })
 
   it('allows selecting existing tags or typing new tags in QuickAddDialog', async () => {

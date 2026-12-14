@@ -211,6 +211,8 @@ export function AppShell() {
   const isMoreRouteActive = moreItems.some((item) => location.pathname === item.to)
   const isAssistantRoute =
     location.pathname === '/assistant' || location.pathname.startsWith('/assistant/')
+  const isPlannerRoute =
+    location.pathname === '/planner' || location.pathname.startsWith('/planner/')
 
   // Shell-level focus context synchronization (isolated FocusTimerBadge handles 1s timer ticks)
   const syncContext = useFocusStore((s) => s.syncContext)
@@ -612,7 +614,8 @@ export function AppShell() {
         >
           <div
             className={cn(
-              'mx-auto w-full max-w-[1600px]',
+              'mx-auto w-full',
+              isPlannerRoute ? 'max-w-[1860px]' : 'max-w-[1600px]',
               isAssistantRoute ? 'h-full' : 'p-4 pt-2 sm:p-6 sm:pt-3',
             )}
           >

@@ -71,6 +71,8 @@ export function TaskBatchBar({
         </Button>
 
         <Menu
+          side="top"
+          menuClassName="max-h-60 overflow-y-auto"
           items={priorityMenuItems}
           trigger={
             <Button size="sm" variant="outline" className="gap-1.5 text-xs">
@@ -81,6 +83,8 @@ export function TaskBatchBar({
         />
 
         <Menu
+          side="top"
+          menuClassName="max-h-60 overflow-y-auto"
           items={projectMenuItems}
           trigger={
             <Button size="sm" variant="outline" className="gap-1.5 text-xs">

@@ -22,7 +22,7 @@ import {
   Timer,
   Tray,
 } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Badge,
@@ -60,6 +60,186 @@ import { formatDuration, formatTimer, fromDayKey } from '@/utils/date'
  * Fully internationalized and synchronized with global focusStore
  * to prevent timer freeze or reset upon page navigation.
  */
+
+/**
+ * Animated per-digit countdown/stopwatch display so only changing digits slide
+ * and fade smoothly on each second tick while steady digits stay rock-solid.
+ */
+function AnimatedTimerDigits({
+  value,
+  fontSize,
+  isBreak,
+  running,
+}: {
+  value: string
+  fontSize: number
+  isBreak: boolean
+  running: boolean
+}) {
+  return (
+    <div
+      role="timer"
+      aria-label={value}
+      dir="ltr"
+      className={cn(
+        'inline-flex items-center justify-center font-bold tracking-tight tabular-nums transition-colors',
+        isBreak ? 'text-emerald-400' : 'text-foreground',
+      )}
+      style={{ fontSize, lineHeight: 1 }}
+    >
+      {Array.from(value).map((ch, idx) =>
+        ch === ':' ? (
+          <span
+            key={`sep-${idx}`}
+            aria-hidden="true"
+            className={cn(
+              'mx-0.5 inline-block transition-opacity duration-500',
+              running ? 'opacity-90' : 'opacity-60',
+            )}
+          >
+            :
+          </span>
+        ) : (
+          <span
+            key={`${idx}-${ch}`}
+            aria-hidden="true"
+            className="inline-block min-w-[0.58em] text-center animate-[focusDigitTick_240ms_cubic-bezier(0.22,1,0.36,1)]"
+          >
+            {ch}
+          </span>
+        ),
+      )}
+    </div>
+  )
+}
+
+/**
+ * Glowing circular focus ring with ambient breathing halo, slow orbital
+ * track, smooth SVG stroke progression, and a glowing leading-edge bead.
+ */
+function AnimatedFocusRing({
+  progress,
+  running,
+  isBreak,
+  svgClassName,
+  strokeWidth = 9,
+  children,
+}: {
+  progress: number
+  running: boolean
+  isBreak: boolean
+  svgClassName: string
+  strokeWidth?: number
+  children: ReactNode
+}) {
+  const uid = useId().replace(/:/g, '')
+  const radius = 116
+  const circumference = 2 * Math.PI * radius
+  const clamped = Math.max(0, Math.min(1, progress))
+  const strokeDashoffset = Math.max(0, circumference * (1 - clamped))
+
+  const workGradId = `focusWorkGrad-${uid}`
+  const breakGradId = `focusBreakGrad-${uid}`
+  const glowId = `focusGlow-${uid}`
+
+  return (
+    <div className="relative flex items-center justify-center">
+      {/* Ambient breathing glow behind ring when running */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-4 rounded-full blur-2xl transition-opacity duration-500',
+          running ? 'opacity-100 animate-[focusHaloPulse_3.2s_ease-in-out_infinite]' : 'opacity-0',
+          isBreak ? 'bg-emerald-400/20' : 'bg-sky-400/20',
+        )}
+      />
+
+      <svg className={cn('-rotate-90 transform', svgClassName)} viewBox="0 0 280 280">
+        <defs>
+          <linearGradient id={workGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="55%" stopColor="#818cf8" />
+            <stop offset="100%" stopColor="#6366f1" />
+          </linearGradient>
+          <linearGradient id={breakGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#34d399" />
+            <stop offset="100%" stopColor="#10b981" />
+          </linearGradient>
+          <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
+            <feGaussianBlur stdDeviation="4" result="coloredBlur" />
+            <feMerge>
+              <feMergeNode in="coloredBlur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {/* Outer slow-orbiting dashed ring when active */}
+        <circle
+          cx="140"
+          cy="140"
+          r={radius + 12}
+          strokeDasharray="3 9"
+          strokeWidth="1.5"
+          fill="none"
+          style={{ transformOrigin: '140px 140px' }}
+          className={cn(
+            'transition-opacity duration-500',
+            isBreak ? 'stroke-emerald-400/35' : 'stroke-sky-400/35',
+            running ? 'opacity-100 animate-[focusRingOrbit_40s_linear_infinite]' : 'opacity-30',
+          )}
+        />
+
+        {/* Background Track */}
+        <circle
+          cx="140"
+          cy="140"
+          r={radius}
+          className="stroke-muted/35"
+          strokeWidth={strokeWidth}
+          fill="none"
+        />
+
+        {/* Animated Progress Stroke */}
+        <circle
+          cx="140"
+          cy="140"
+          r={radius}
+          stroke={isBreak ? `url(#${breakGradId})` : `url(#${workGradId})`}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          filter={`url(#${glowId})`}
+          fill="none"
+          className="transition-[stroke-dashoffset] duration-700 ease-out"
+        />
+
+        {/* Glowing progress head bead riding the arc */}
+        {clamped > 0 ? (
+          <g
+            style={{
+              transform: `rotate(${clamped * 360}deg)`,
+              transformOrigin: '140px 140px',
+            }}
+            className="transition-transform duration-700 ease-out"
+          >
+            <circle
+              cx={140 + radius}
+              cy="140"
+              r={running ? 6 : 4.5}
+              fill={isBreak ? '#6ee7b7' : '#bae6fd'}
+              filter={`url(#${glowId})`}
+              className="transition-all duration-300"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {children}
+    </div>
+  )
+}
 
 export function FocusPage() {
   const t = useT()
@@ -328,13 +508,12 @@ export function FocusPage() {
     }
   }
 
-  // Circular SVG Math
-  const ringPct =
-    mode === 'stopwatch' ? 0 : Math.min(100, (elapsedSeconds / Math.max(1, totalSeconds)) * 100)
-  const radius = 116
-  const circumference = 2 * Math.PI * radius
-  const strokeDashoffset =
-    mode === 'stopwatch' ? 0 : Math.max(0, circumference * (1 - ringPct / 100))
+  // Circular SVG Progress (0..1)
+  const ringProgress =
+    mode === 'stopwatch'
+      ? (elapsedSeconds % 60) / 60
+      : Math.min(1, elapsedSeconds / Math.max(1, totalSeconds))
+  const displayTimer = mode === 'stopwatch' ? formatTimer(elapsedSeconds) : formatTimer(remaining)
 
   return (
     <>
@@ -421,96 +600,53 @@ export function FocusPage() {
           />
 
           {/* Glowing Circular SVG Timer */}
-          <div className="relative my-6 flex items-center justify-center">
-            <svg
-              className="size-72 -rotate-90 transform drop-shadow-md sm:size-80"
-              viewBox="0 0 280 280"
+          <div className="my-6">
+            <AnimatedFocusRing
+              progress={ringProgress}
+              running={running}
+              isBreak={isBreak}
+              svgClassName="size-72 drop-shadow-md sm:size-80"
+              strokeWidth={9}
             >
-              <defs>
-                <linearGradient id="focusWorkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#38bdf8" />
-                  <stop offset="100%" stopColor="#6366f1" />
-                </linearGradient>
-                <linearGradient id="focusBreakGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#34d399" />
-                  <stop offset="100%" stopColor="#10b981" />
-                </linearGradient>
-                <filter id="focusGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="4" result="coloredBlur" />
-                  <feMerge>
-                    <feMergeNode in="coloredBlur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
+              {/* Inner Center Display */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <Badge
+                  className={cn(
+                    'mb-2 px-2.5 py-0.5 text-xs font-semibold',
+                    isBreak
+                      ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400'
+                      : 'border-accent/30 bg-accent/15 text-accent',
+                  )}
+                >
+                  {phaseLabel}
+                </Badge>
 
-              {/* Background Track */}
-              <circle
-                cx="140"
-                cy="140"
-                r={radius}
-                className="stroke-muted/40"
-                strokeWidth="9"
-                fill="none"
-              />
+                <AnimatedTimerDigits
+                  value={displayTimer}
+                  fontSize={64}
+                  isBreak={isBreak}
+                  running={running}
+                />
 
-              {/* Animated Progress Stroke */}
-              <circle
-                cx="140"
-                cy="140"
-                r={radius}
-                stroke={isBreak ? 'url(#focusBreakGrad)' : 'url(#focusWorkGrad)'}
-                strokeWidth="9"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                filter="url(#focusGlow)"
-                fill="none"
-                className="transition-[stroke-dashoffset] duration-700 ease-out"
-              />
-            </svg>
-
-            {/* Inner Center Display */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <Badge
-                className={cn(
-                  'mb-2 px-2.5 py-0.5 text-xs font-semibold',
-                  isBreak
-                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400'
-                    : 'border-accent/30 bg-accent/15 text-accent',
+                {activeTask ? (
+                  <div className="mt-2 flex max-w-[200px] items-center gap-1.5 truncate text-xs text-muted-foreground">
+                    {activeProject ? <ColorDot color={activeProject.color} size="sm" /> : null}
+                    <span className="truncate font-medium">{activeTask.title}</span>
+                  </div>
+                ) : (
+                  <span className="mt-2 text-xs text-muted-foreground">{t('focusGeneralSession')}</span>
                 )}
-              >
-                {phaseLabel}
-              </Badge>
 
-              <div
-                className={cn(
-                  'font-bold tracking-tight tabular-nums transition-colors',
-                  isBreak ? 'text-emerald-400' : 'text-foreground',
-                )}
-                style={{ fontSize: 64, lineHeight: 1 }}
-              >
-                {mode === 'stopwatch' ? formatTimer(elapsedSeconds) : formatTimer(remaining)}
+                {running ? (
+                  <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                    <span className="size-1.5 animate-ping rounded-full bg-emerald-400" />
+                    {t('focusStatusRunning')}
+                  </span>
+                ) : elapsedSeconds > 0 ? (
+                  <span className="mt-1 text-[11px] font-medium text-amber-400">{t('focusStatusPaused')}</span>
+                ) : null}
               </div>
-
-              {activeTask ? (
-                <div className="mt-2 flex max-w-[200px] items-center gap-1.5 truncate text-xs text-muted-foreground">
-                  {activeProject ? <ColorDot color={activeProject.color} size="sm" /> : null}
-                  <span className="truncate font-medium">{activeTask.title}</span>
-                </div>
-              ) : (
-                <span className="mt-2 text-xs text-muted-foreground">{t('focusGeneralSession')}</span>
-              )}
-
-              {running ? (
-                <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-400">
-                  <span className="size-1.5 animate-ping rounded-full bg-emerald-400" />
-                  {t('focusStatusRunning')}
-                </span>
-              ) : elapsedSeconds > 0 ? (
-                <span className="mt-1 text-[11px] font-medium text-amber-400">{t('focusStatusPaused')}</span>
-              ) : null}
-            </div>
+            </AnimatedFocusRing>
           </div>
 
           {/* Primary Controls */}
@@ -960,57 +1096,45 @@ export function FocusPage() {
             ) : null}
 
             {/* Huge Glowing Circle in Zen */}
-            <div className="relative my-4 flex items-center justify-center">
-              <svg className="size-80 -rotate-90 transform drop-shadow-2xl sm:size-96" viewBox="0 0 280 280">
-                <circle cx="140" cy="140" r={radius} className="stroke-muted/30" strokeWidth="8" fill="none" />
-                <circle
-                  cx="140"
-                  cy="140"
-                  r={radius}
-                  stroke={isBreak ? 'url(#focusBreakGrad)' : 'url(#focusWorkGrad)'}
-                  strokeWidth="8"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={strokeDashoffset}
-                  filter="url(#focusGlow)"
-                  fill="none"
-                  className="transition-[stroke-dashoffset] duration-700 ease-out"
-                />
-              </svg>
+            <div className="my-4">
+              <AnimatedFocusRing
+                progress={ringProgress}
+                running={running}
+                isBreak={isBreak}
+                svgClassName="size-80 drop-shadow-2xl sm:size-96"
+                strokeWidth={8}
+              >
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <Badge
+                    className={cn(
+                      'mb-3 px-3 py-0.5 text-xs font-semibold',
+                      isBreak
+                        ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400'
+                        : 'border-accent/30 bg-accent/15 text-accent',
+                    )}
+                  >
+                    {phaseLabel}
+                  </Badge>
 
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <Badge
-                  className={cn(
-                    'mb-3 px-3 py-0.5 text-xs font-semibold',
-                    isBreak
-                      ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400'
-                      : 'border-accent/30 bg-accent/15 text-accent',
-                  )}
-                >
-                  {phaseLabel}
-                </Badge>
+                  <AnimatedTimerDigits
+                    value={displayTimer}
+                    fontSize={78}
+                    isBreak={isBreak}
+                    running={running}
+                  />
 
-                <div
-                  className={cn(
-                    'font-bold tracking-tight tabular-nums transition-colors',
-                    isBreak ? 'text-emerald-400' : 'text-foreground',
-                  )}
-                  style={{ fontSize: 78, lineHeight: 1 }}
-                >
-                  {mode === 'stopwatch' ? formatTimer(elapsedSeconds) : formatTimer(remaining)}
+                  <div className="mt-3 flex items-center gap-2">
+                    {running ? (
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                        <span className="size-2 animate-ping rounded-full bg-emerald-400" />
+                        {t('focusStatusRunning')}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">{t('focusStatusPaused')}</span>
+                    )}
+                  </div>
                 </div>
-
-                <div className="mt-3 flex items-center gap-2">
-                  {running ? (
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                      <span className="size-2 animate-ping rounded-full bg-emerald-400" />
-                      {t('focusStatusRunning')}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">{t('focusStatusPaused')}</span>
-                  )}
-                </div>
-              </div>
+              </AnimatedFocusRing>
             </div>
 
             {/* Zen Controls */}

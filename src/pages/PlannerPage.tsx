@@ -493,7 +493,7 @@ export function PlannerPage() {
 
   const startHour = Math.floor(plan.workStart / 60)
   const endHour = Math.max(startHour + 1, Math.ceil(plan.workEnd / 60))
-  const hourHeight = zoom === 'compact' ? 44 : 64
+  const hourHeight = zoom === 'compact' ? 56 : 78
   const timelineMinutes = (endHour - startHour) * 60
 
   // Live Time Indicator calculation for today
@@ -831,8 +831,9 @@ export function PlannerPage() {
             <ArrowRight className="size-4 rtl:rotate-180" />
           </Button>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
+            className="border border-border/80 bg-[#E4E7EE] text-foreground shadow-xs hover:bg-[#DADFE8] dark:border-white/15 dark:bg-[#323744] dark:hover:bg-[#3B4150]"
             onClick={() => {
               const freshNow = new Date()
               refreshCurrentDay()
@@ -917,16 +918,19 @@ export function PlannerPage() {
 
       {/* ---------------------------------- behind schedule & transition suggestions -- */}
       {reschedulePlans.length > 0 || activeTransition ? (
-        <Card className="mb-4 border-amber-500/30 bg-amber-500/5 overflow-hidden">
+        <Card
+          variant="subtle"
+          className="mb-4 overflow-hidden border-orange-200/90 bg-gradient-to-br from-[#FFF6EC] via-[#FFEFDF] to-[#FFE5CC] shadow-sm backdrop-blur-none dark:border-orange-400/25 dark:from-[#2C221A] dark:via-[#271E17] dark:to-[#221A14]"
+        >
           {activeTransition ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-200/75 bg-orange-500/8 px-4 py-2.5 text-xs dark:border-orange-400/20">
               <div className="flex items-center gap-2 min-w-0">
-                <BellRinging className="size-4 shrink-0 text-amber-500 animate-bounce" />
+                <BellRinging className="size-4 shrink-0 text-orange-500 animate-bounce dark:text-orange-400" />
                 <span className="font-semibold text-foreground">
                   {t('plannerTransitionTitle', { title: activeTransition.currentTask.title })}
                 </span>
                 {activeTransition.previousTask ? (
-                  <span className="text-amber-500 font-medium">
+                  <span className="font-medium text-orange-700 dark:text-orange-300">
                     · {t('plannerPrevTaskPending', { title: activeTransition.previousTask.title })}
                   </span>
                 ) : null}
@@ -938,7 +942,7 @@ export function PlannerPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-6.5 px-2 text-[11px] border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10 hover:border-emerald-500"
+                      className="h-7 rounded-xl border-slate-300/80 bg-[#E4E7EE] px-2.5 text-[11px] text-emerald-700 shadow-xs hover:bg-[#DADFE8] dark:border-white/15 dark:bg-[#323744] dark:text-emerald-300 dark:hover:bg-[#3B4150]"
                       onClick={async () => {
                         if (activeTransition.previousTask) {
                           await taskRepo.toggleComplete(activeTransition.previousTask.id)
@@ -953,7 +957,7 @@ export function PlannerPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-6.5 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      className="h-7 rounded-xl border-slate-300/80 bg-[#E4E7EE] px-2.5 text-[11px] text-foreground shadow-xs hover:bg-[#DADFE8] dark:border-white/15 dark:bg-[#323744] dark:hover:bg-[#3B4150]"
                       onClick={async () => {
                         if (activeTransition.previousTask) {
                           await handleUnschedule(activeTransition.previousTask)
@@ -982,24 +986,25 @@ export function PlannerPage() {
           {reschedulePlans.length > 0 ? (
             <>
               <CardHeader
+                className="border-orange-200/70 dark:border-orange-400/20"
                 title={
                   behind.missedBlocks.length === 1
                     ? t('plannerBehindScheduleTitle1')
                     : t('plannerBehindScheduleTitleN', { n: behind.missedBlocks.length })
                 }
                 description={t('plannerBehindScheduleDesc', { dur: formatDuration(behind.behindMinutes) })}
-                icon={<Warning className="size-4 text-amber-400" />}
+                icon={<Warning className="size-4 text-orange-500 dark:text-orange-400" />}
               />
-              <CardBody className="grid gap-2 sm:grid-cols-3">
+              <CardBody className="grid gap-2.5 sm:grid-cols-3">
                 {reschedulePlans.map((rp) => (
                   <button
                     key={rp.strategy}
                     type="button"
                     onClick={() => setReschedulePlan(rp)}
-                    className="rounded-lg border border-border bg-card p-3 text-start transition-colors hover:border-accent"
+                    className="cursor-pointer rounded-2xl border border-slate-300/85 bg-[#E4E7EE] p-3.5 text-start shadow-[0_2px_6px_-1px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.75)] transition-all duration-150 hover:border-slate-400/90 hover:bg-[#DADFE8] hover:shadow-md active:translate-y-px dark:border-white/15 dark:bg-[#323744] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:bg-[#3B4150]"
                   >
-                    <div className="text-sm font-medium">{rp.label}</div>
-                    <p className="mt-1 text-xs text-muted-foreground">{rp.description}</p>
+                    <div className="text-sm font-semibold text-foreground">{rp.label}</div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{rp.description}</p>
                   </button>
                 ))}
               </CardBody>
@@ -1034,7 +1039,7 @@ export function PlannerPage() {
           onQuickAddDay={handleQuickAddForDay}
         />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+        <div className="grid gap-4 sm:-mx-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(400px,450px)] xl:grid-cols-[minmax(0,1.7fr)_minmax(420px,480px)]">
         {/* ------------------------------------------------------- timeline -- */}
         <Card className="overflow-hidden">
           <CardHeader
@@ -1227,7 +1232,7 @@ export function PlannerPage() {
         <Card
           ref={backlogRef}
           className={cn(
-            'flex flex-col transition-all',
+            'flex min-h-[540px] flex-col transition-all',
             isDraggingOverBacklog && 'ring-2 ring-accent border-accent bg-accent/5',
           )}
           onDragOver={(e) => {
@@ -1319,7 +1324,7 @@ export function PlannerPage() {
               />
             </CardBody>
           ) : (
-            <div className="divide-y divide-border/40">
+            <div className="max-h-[780px] flex-1 divide-y divide-border/40 overflow-y-auto">
               {filteredBacklog.map((task) => (
                 <div
                   key={task.id}

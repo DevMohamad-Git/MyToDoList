@@ -248,4 +248,36 @@ describe('PlannerPage midnight rollover, Today button, red time line, and schedu
     expect(screen.getByText('شنبه ۲۱ آذر')).toBeInTheDocument()
     expect(screen.getByText('10:15')).toBeInTheDocument()
   })
+
+  it('styles Today button with gray surface and renders overdue warning card with matte orange gradient and raised gray buttons', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // Saturday Dec 12, 2026 at 14:00 (so a 09:00 block is missed/behind schedule)
+    vi.setSystemTime(new Date(2026, 11, 12, 14, 0, 0, 0))
+    refreshCurrentDay()
+
+    await db.tasks.put(
+      createTask('ws_planner_test', {
+        id: 't_missed_1',
+        title: 'کار عقب‌افتاده صبح',
+        status: 'planned',
+        estimatedDuration: 60,
+        startDate: new Date(2026, 11, 12, 9, 0, 0, 0).toISOString(),
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <PlannerPage />
+      </MemoryRouter>,
+    )
+
+    const todayBtn = screen.getByRole('button', { name: 'امروز' })
+    expect(todayBtn).toHaveClass('bg-[#E4E7EE]')
+
+    const pushTomorrowBtn = await screen.findByRole('button', { name: /انتقال به فردا/ })
+    expect(pushTomorrowBtn).toHaveClass('rounded-2xl', 'bg-[#E4E7EE]')
+
+    const warningCard = pushTomorrowBtn.closest('.bg-gradient-to-br')
+    expect(warningCard).toBeInTheDocument()
+  })
 })
