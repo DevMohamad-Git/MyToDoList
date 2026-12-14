@@ -1,5 +1,5 @@
+import { ArrowsClockwise, Warning } from '@phosphor-icons/react'
 import React, { Component, type ReactNode } from 'react'
-import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui'
 
 interface ErrorBoundaryProps {
@@ -33,17 +33,17 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="m-4 flex flex-col items-center justify-center rounded-2xl border border-rose-500/30 bg-rose-500/5 p-8 text-center text-rose-200">
-          <div className="flex size-12 items-center justify-center rounded-full bg-rose-500/20 text-rose-400 mb-3">
-            <AlertTriangle className="size-6" />
+        <div className="liquid-glass m-4 flex flex-col items-center justify-center rounded-3xl border border-rose-500/30 bg-rose-500/8 p-8 text-center">
+          <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">
+            <Warning weight="duotone" className="size-6" />
           </div>
-          <h2 className="text-base font-semibold text-rose-300">
+          <h2 className="text-base font-semibold text-rose-700 dark:text-rose-300">
             {this.props.fallbackTitle ?? 'خطا در بارگذاری این بخش'}
           </h2>
-          <p className="mt-1 text-xs text-muted-foreground max-w-md">
+          <p className="mt-1 max-w-md text-xs text-muted-foreground">
             یک خطای غیرمنتظره در رندر این کامپوننت رخ داده است:
           </p>
-          <pre className="mt-3 max-w-xl overflow-x-auto rounded-lg border border-border bg-black/50 p-3 text-left font-mono text-[11px] text-rose-300">
+          <pre className="mt-3 max-w-xl overflow-x-auto rounded-2xl border border-border bg-black/50 p-3 text-left font-mono text-[11px] text-rose-300">
             {this.state.error?.message || 'Unknown runtime error'}
           </pre>
           <div className="mt-4 flex items-center gap-2">
@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               onClick={() => window.location.reload()}
               className="gap-1.5"
             >
-              <RefreshCw className="size-3.5" />
+              <ArrowsClockwise weight="regular" className="size-3.5" />
               تازه‌سازی صفحه
             </Button>
           </div>

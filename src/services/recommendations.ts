@@ -361,15 +361,19 @@ export function buildRecommendations(
 }
 
 export const SEVERITY_CLASS: Record<RecommendationSeverity, string> = {
-  critical: 'border-rose-500/30 bg-rose-500/5',
-  warning: 'border-amber-500/30 bg-amber-500/5',
-  info: 'border-sky-500/25 bg-sky-500/5',
-  positive: 'border-emerald-500/30 bg-emerald-500/5',
+  critical:
+    'border-[#DF8A7E]/45 bg-[#DF8A7E]/14 dark:border-[#DF8A7E]/30 dark:bg-[#DF8A7E]/12',
+  warning:
+    'border-[#E8D595]/65 bg-[#E8D595]/22 dark:border-[#E8D595]/30 dark:bg-[#E8D595]/12',
+  info:
+    'border-[#8499C6]/45 bg-[#8499C6]/15 dark:border-[#8499C6]/35 dark:bg-[#8499C6]/14',
+  positive:
+    'border-[#8BB89E]/45 bg-[#8BB89E]/16 dark:border-[#8BB89E]/30 dark:bg-[#8BB89E]/12',
 }
 
 export const SEVERITY_TEXT: Record<RecommendationSeverity, string> = {
-  critical: 'text-rose-400',
-  warning: 'text-amber-400',
-  info: 'text-sky-400',
-  positive: 'text-emerald-400',
+  critical: 'text-rose-700 dark:text-rose-300',
+  warning: 'text-amber-800 dark:text-amber-200',
+  info: 'text-sky-800 dark:text-sky-200',
+  positive: 'text-emerald-800 dark:text-emerald-300',
 }

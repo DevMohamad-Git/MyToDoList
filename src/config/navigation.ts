@@ -1,47 +1,48 @@
 import {
-  BarChart3,
-  CalendarDays,
+  CalendarDots,
+  ChartBar,
   CheckSquare,
-  ClipboardCheck,
-  FolderKanban,
-  LayoutDashboard,
+  ClipboardText,
+  Folders,
+  GearSix,
   Repeat,
-  Settings,
-  Sparkles,
+  Sparkle,
+  SquaresFour,
   Target,
   Timer,
   Trophy,
-} from 'lucide-react'
+  type Icon,
+} from '@phosphor-icons/react'
 import type { TranslationKey } from '@/i18n'
 
 export interface NavItem {
   key: string
   to: string
   label: TranslationKey
-  icon: typeof LayoutDashboard
+  icon: Icon
   end?: boolean
   keywords?: string[]
 }
 
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
-  { key: 'dashboard', to: '/', label: 'navDashboard', icon: LayoutDashboard, end: true, keywords: ['home', 'overview', 'داشبورد', 'خانه'] },
+  { key: 'dashboard', to: '/', label: 'navDashboard', icon: SquaresFour, end: true, keywords: ['home', 'overview', 'داشبورد', 'خانه'] },
   { key: 'tasks', to: '/tasks', label: 'navTasks', icon: CheckSquare, keywords: ['todo', 'list', 'کارها', 'تسک'] },
-  { key: 'planner', to: '/planner', label: 'navPlanner', icon: CalendarDays, keywords: ['calendar', 'schedule', 'برنامه', 'تقویم'] },
-  { key: 'projects', to: '/projects', label: 'navProjects', icon: FolderKanban, keywords: ['kanban', 'پروژه'] },
+  { key: 'planner', to: '/planner', label: 'navPlanner', icon: CalendarDots, keywords: ['calendar', 'schedule', 'برنامه', 'تقویم'] },
+  { key: 'projects', to: '/projects', label: 'navProjects', icon: Folders, keywords: ['kanban', 'پروژه'] },
   { key: 'focus', to: '/focus', label: 'navFocus', icon: Timer, keywords: ['pomodoro', 'timer', 'تمرکز', 'پومودورو'] },
 ]
 
 export const MORE_NAV_ITEMS: NavItem[] = [
   { key: 'habits', to: '/habits', label: 'navHabits', icon: Repeat, keywords: ['routine', 'عادت'] },
   { key: 'goals', to: '/goals', label: 'navGoals', icon: Target, keywords: ['okrs', 'هدف', 'اهداف'] },
-  { key: 'reviews', to: '/reviews', label: 'navReviews', icon: ClipboardCheck, keywords: ['daily', 'weekly', 'مرور'] },
-  { key: 'analytics', to: '/analytics', label: 'navAnalytics', icon: BarChart3, keywords: ['stats', 'charts', 'تحلیل', 'آنالیتیکس', 'آمار'] },
+  { key: 'reviews', to: '/reviews', label: 'navReviews', icon: ClipboardText, keywords: ['daily', 'weekly', 'مرور'] },
+  { key: 'analytics', to: '/analytics', label: 'navAnalytics', icon: ChartBar, keywords: ['stats', 'charts', 'تحلیل', 'آنالیتیکس', 'آمار'] },
   { key: 'achievements', to: '/achievements', label: 'navAchievements', icon: Trophy, keywords: ['badges', 'دستاورد'] },
 ]
 
 export const UTILITY_NAV_ITEMS: NavItem[] = [
-  { key: 'assistant', to: '/assistant', label: 'navAssistant', icon: Sparkles, keywords: ['ai', 'chat', 'دستیار', 'هوشمند'] },
-  { key: 'settings', to: '/settings', label: 'navSettings', icon: Settings, keywords: ['preferences', 'config', 'تنظیمات'] },
+  { key: 'assistant', to: '/assistant', label: 'navAssistant', icon: Sparkle, keywords: ['ai', 'chat', 'دستیار', 'هوشمند'] },
+  { key: 'settings', to: '/settings', label: 'navSettings', icon: GearSix, keywords: ['preferences', 'config', 'تنظیمات'] },
 ]
 
 export const ALL_NAV_ITEMS: NavItem[] = [

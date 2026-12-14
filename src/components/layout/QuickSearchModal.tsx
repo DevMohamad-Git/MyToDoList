@@ -1,10 +1,10 @@
-import { useReactiveQuery } from '@/hooks/useReactiveQuery'
-import { CheckCircle2, Circle, CornerDownLeft, Search } from 'lucide-react'
+import { ArrowElbowDownLeft, CheckCircle, Circle, MagnifyingGlass } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Input, Modal } from '@/components/ui'
 import { PRIORITY_DOT } from '@/config/constants'
 import { ALL_NAV_ITEMS, type NavItem } from '@/config/navigation'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { taskStatusLabel, useT } from '@/i18n'
 import { taskRepo } from '@/storage/taskRepo'
 import { useWorkspaceId } from '@/stores/workspace'
@@ -116,17 +116,20 @@ export function QuickSearchModal({
     <Modal open={open} onClose={onClose} size="md">
       <div className="flex flex-col gap-3" onKeyDown={handleKeyDown}>
         <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute start-3 size-4 text-muted-foreground" />
+          <MagnifyingGlass
+            weight="regular"
+            className="pointer-events-none absolute start-3.5 size-4 text-muted-foreground"
+          />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('quickSearchPlaceholder')}
-            className="ps-9"
+            className="ps-10"
             aria-label={t('shellQuickSearch')}
           />
         </div>
 
-        <div className="max-h-[55vh] overflow-y-auto space-y-3">
+        <div className="max-h-[55vh] space-y-3 overflow-y-auto">
           {results.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">{t('quickSearchEmpty')}</p>
           ) : null}
@@ -148,15 +151,17 @@ export function QuickSearchModal({
                       onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => selectResult({ kind: 'page', id: `page:${item.key}`, item })}
                       className={cn(
-                        'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm transition-colors cursor-pointer',
+                        'flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 py-2 text-start text-sm transition-colors',
                         active
-                          ? 'bg-accent/12 text-accent'
-                          : 'text-foreground hover:bg-muted/60',
+                          ? 'bg-accent/14 text-accent'
+                          : 'text-foreground hover:bg-muted/65',
                       )}
                     >
-                      <item.icon className="size-4 shrink-0" />
+                      <item.icon weight={active ? 'duotone' : 'regular'} className="size-4 shrink-0" />
                       <span className="truncate font-medium">{t(item.label)}</span>
-                      {active && <CornerDownLeft className="ms-auto size-3.5 opacity-70" />}
+                      {active && (
+                        <ArrowElbowDownLeft weight="regular" className="ms-auto size-3.5 opacity-70" />
+                      )}
                     </button>
                   )
                 })}
@@ -182,18 +187,18 @@ export function QuickSearchModal({
                       onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => selectResult({ kind: 'task', id: `task:${task.id}`, task })}
                       className={cn(
-                        'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-sm transition-colors cursor-pointer',
+                        'flex w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 py-2 text-start text-sm transition-colors',
                         active
-                          ? 'bg-accent/12 text-accent'
-                          : 'text-foreground hover:bg-muted/60',
+                          ? 'bg-accent/14 text-accent'
+                          : 'text-foreground hover:bg-muted/65',
                       )}
                     >
                       {done ? (
-                        <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+                        <CheckCircle weight="duotone" className="size-4 shrink-0 text-emerald-500" />
                       ) : (
-                        <Circle className="size-4 shrink-0 text-muted-foreground" />
+                        <Circle weight="regular" className="size-4 shrink-0 text-muted-foreground" />
                       )}
-                      <span className={cn('min-w-0 flex-1 truncate', done && 'line-through text-muted-foreground')}>
+                      <span className={cn('min-w-0 flex-1 truncate', done && 'text-muted-foreground line-through')}>
                         {task.title}
                       </span>
                       <span className={cn('size-2 shrink-0 rounded-full', PRIORITY_DOT[task.priority])} />
@@ -208,7 +213,7 @@ export function QuickSearchModal({
           )}
         </div>
 
-        <div className="border-t border-border pt-2 text-[11px] text-muted-foreground">
+        <div className="border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
           {t('quickSearchHint')}
         </div>
       </div>
