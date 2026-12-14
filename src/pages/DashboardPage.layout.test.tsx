@@ -98,8 +98,13 @@ describe('DashboardPage layout order and Next 7 Days strip', () => {
     const isBefore = (a: Node, b: Node) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-    // Row 2: Today's Plan is column 1 (before Quick Overview)
+    // Row 2: Today's Plan is column 1 (before Quick Overview) and aligns 3 + 2 with Row 1's 5-column grid
     expect(isBefore(todaysPlanHeading, quickOverviewHeading)).toBe(true)
+    const todaysPlanCard = todaysPlanHeading.closest('.liquid-glass')!
+    const quickOverviewCard = quickOverviewHeading.closest('.liquid-glass')!
+    expect(todaysPlanCard).toHaveClass('lg:col-span-3')
+    expect(quickOverviewCard).toHaveClass('lg:col-span-2')
+    expect(todaysPlanCard.parentElement).toHaveClass('lg:grid-cols-5')
     // Next 7 Days sits below Row 2 and above Recommendations
     expect(isBefore(quickOverviewHeading, next7Button)).toBe(true)
     expect(isBefore(next7Button, recommendationsHeading)).toBe(true)

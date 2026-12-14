@@ -729,10 +729,10 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* ---------------------------- 4. Row 2: Equal-Size Bento (1fr + 1fr) -- */}
-      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Column 1 (Start / Right in RTL): Today's Schedule */}
-        <Card className="flex min-w-0 flex-col overflow-hidden">
+      {/* ---------------------------- 4. Row 2: 3 + 2 Bento aligned with Row 1 (5 cols) -- */}
+      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
+        {/* Column 1 (Cols 1-3: aligns with Open Tasks .. Completed Today): Today's Schedule */}
+        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-3">
           <CardHeader
             title={t('dashTodaysPlan')}
             description={
@@ -804,15 +804,15 @@ export function DashboardPage() {
           )}
         </Card>
 
-        {/* Column 2 (End / Left in RTL): Quick Overview (Projects, Goals, Habits) */}
-        <Card className="flex min-w-0 flex-col overflow-hidden">
+        {/* Column 2 (Cols 4-5: aligns with Focus Today .. Today's Score): Quick Overview */}
+        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-2">
           <CardHeader
             title={t('dashQuickOverview')}
             icon={<Sparkle weight="duotone" className="size-4 text-[#8499C6]" />}
           />
-          <div className="grid flex-1 grid-cols-1 gap-2 p-3 md:grid-cols-3">
+          <div className="grid flex-1 grid-cols-1 gap-1.5 p-2.5 md:grid-cols-3">
             {/* Sub-card 1: Active Projects */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2.5 dark:bg-white/[0.04]">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2 dark:bg-white/[0.04]">
               <div className="mb-2 flex items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1">
                   <Folders weight="duotone" className="size-3.5 shrink-0 text-[#8499C6]" />
@@ -868,7 +868,7 @@ export function DashboardPage() {
             </div>
 
             {/* Sub-card 2: Goals */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2.5 dark:bg-white/[0.04]">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2 dark:bg-white/[0.04]">
               <div className="mb-2 flex items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1">
                   <Target weight="duotone" className="size-3.5 shrink-0 text-[#8499C6]" />
@@ -920,7 +920,7 @@ export function DashboardPage() {
             </div>
 
             {/* Sub-card 3: Habits Today */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2.5 dark:bg-white/[0.04]">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-2 dark:bg-white/[0.04]">
               <div className="mb-2 flex items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1">
                   <Flame weight="duotone" className="size-3.5 shrink-0 text-[#DF8A7E]" />
