@@ -467,218 +467,34 @@ export function DashboardPage() {
 
   return (
     <>
-      {/* ----------------------------------------- 1. Greeting + Next 7 Days Pill -- */}
-      <div className="mb-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              <span>{t('dashGreetingLead')}</span>{' '}
-              <span style={{ color: 'var(--pastel-blue)' }}>{t('dashTitle')}</span>
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {now.toLocaleDateString(intlLocale(), {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-              })}
-            </p>
-          </div>
-
-          <Menu
-            align="right"
-            trigger={
-              <Button variant="secondary" size="sm" className="gap-1.5">
-                <Plus weight="bold" className="size-3.5" />
-                <span>{t('dashQuickActions')}</span>
-                <CaretDown weight="regular" className="size-3 opacity-70" />
-              </Button>
-            }
-            items={quickActions}
-          />
-        </div>
-
-        {/* Next 7 Days interactive glass capsule */}
-        <div className="liquid-glass-pill flex flex-wrap items-center gap-1.5 rounded-3xl px-2.5 py-1.5 sm:rounded-full">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedUpcomingDay(null)
-              setUpcomingExpandedAll((prev) => !prev)
-            }}
-            className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors',
-              upcomingExpandedAll && !selectedUpcomingDay
-                ? 'bg-accent text-accent-foreground'
-                : 'text-foreground hover:bg-muted/60',
-            )}
-            title={t('dashNext7')}
-          >
-            <CalendarDots weight="duotone" className="size-4 text-[#8499C6]" />
-            <span className="hidden sm:inline">{t('dashNext7')}</span>
-            {summary.upcoming.length > 0 ? (
-              <span
-                className={cn(
-                  'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
-                  upcomingExpandedAll && !selectedUpcomingDay
-                    ? 'bg-white/25 text-white'
-                    : 'bg-[#8499C6]/20 text-foreground',
-                )}
-              >
-                {formatNum(summary.upcoming.length)}
-              </span>
-            ) : null}
-          </button>
-
-          <div className="grid flex-1 grid-cols-7 gap-1 sm:flex sm:flex-initial sm:items-center">
-            {upcomingDays.map((day) => {
-              const isSelected = selectedUpcomingDay === day.key
-              const hasTasks = day.count > 0
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  onClick={() => {
-                    setUpcomingExpandedAll(false)
-                    setSelectedUpcomingDay(isSelected ? null : day.key)
-                  }}
-                  title={`${day.dayName} ${day.dayNumber}${hasTasks ? ` (${formatNum(day.count)})` : ''}`}
-                  className={cn(
-                    'relative flex min-w-10 cursor-pointer flex-col items-center justify-center rounded-full px-2 py-1 text-center transition-all duration-150',
-                    isSelected
-                      ? 'bg-accent text-accent-foreground shadow-xs'
-                      : hasTasks
-                        ? 'bg-white/65 text-foreground hover:bg-white/90 dark:bg-white/10 dark:hover:bg-white/18'
-                        : 'text-muted-foreground hover:bg-muted/55 hover:text-foreground',
-                  )}
-                >
-                  <span className="text-[10px] leading-none font-medium opacity-85">
-                    {day.isTomorrow ? t('dTomorrow') : day.shortLabel}
-                  </span>
-                  <span className="mt-0.5 text-xs leading-none font-bold tabular-nums">
-                    {day.dayNumber}
-                  </span>
-                  {hasTasks ? (
-                    <span
-                      className="mt-0.5 size-1.5 rounded-full"
-                      style={{
-                        backgroundColor: isSelected ? '#ffffff' : 'var(--pastel-coral)',
-                      }}
-                    />
-                  ) : (
-                    <span className="mt-0.5 size-1.5 opacity-0" />
-                  )}
-                </button>
-              )
+      {/* ----------------------------------------- 1. Greeting + Quick Actions -- */}
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            <span>{t('dashGreetingLead')}</span>{' '}
+            <span style={{ color: 'var(--pastel-blue)' }}>{t('dashTitle')}</span>
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {now.toLocaleDateString(intlLocale(), {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
             })}
-          </div>
+          </p>
         </div>
-      </div>
 
-      {/* Expandable Next 7 Days Task Drawer / Panel */}
-      {isUpcomingPanelOpen ? (
-        <Card className="mb-4 overflow-hidden">
-          <CardHeader
-            title={
-              selectedUpcomingDay
-                ? (() => {
-                    const match = upcomingDays.find((d) => d.key === selectedUpcomingDay)
-                    if (!match) return t('dashNext7')
-                    return language === 'fa'
-                      ? formatJalali(match.date, 'EEEE d MMMM')
-                      : match.date.toLocaleDateString(intlLocale(), {
-                          weekday: 'long',
-                          day: 'numeric',
-                          month: 'long',
-                        })
-                  })()
-                : t('dashNext7')
-            }
-            description={
-              summary.upcoming.length === 0
-                ? t('dashNoDeadlinesWeek')
-                : summary.upcoming.length === 1
-                  ? t('dashDeadline1', { n: formatNum(1) })
-                  : t('dashDeadlineN', { n: formatNum(summary.upcoming.length) })
-            }
-            icon={<CalendarDots weight="duotone" className="size-4 text-[#8499C6]" />}
-            actions={
-              <div className="flex items-center gap-1.5">
-                {selectedUpcomingDay ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2.5 text-xs"
-                    onClick={() => {
-                      setSelectedUpcomingDay(null)
-                      setUpcomingExpandedAll(true)
-                    }}
-                  >
-                    {t('cAll')}
-                  </Button>
-                ) : null}
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t('cClose')}
-                  onClick={() => {
-                    setSelectedUpcomingDay(null)
-                    setUpcomingExpandedAll(false)
-                  }}
-                >
-                  <X weight="regular" className="size-4" />
-                </Button>
-              </div>
-            }
-          />
-          {displayedUpcomingGroups.length === 0 ||
-          displayedUpcomingGroups.every((g) => g.tasks.length === 0) ? (
-            <CardBody className="py-6 text-center">
-              <p className="text-xs text-muted-foreground">{t('dashNothingScheduled')}</p>
-            </CardBody>
-          ) : (
-            <div className="max-h-80 divide-y divide-border/50 overflow-y-auto">
-              {displayedUpcomingGroups.map((group) => (
-                <div key={group.key}>
-                  <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border/40 bg-muted/45 px-4 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-xs">
-                    <div className="flex items-center gap-2">
-                      <CalendarDots weight="duotone" className="size-3.5 text-[#8499C6]" />
-                      <span className="text-foreground">
-                        {language === 'fa'
-                          ? formatJalali(group.date, 'EEEE d MMMM')
-                          : group.date.toLocaleDateString(intlLocale(), {
-                              weekday: 'long',
-                              day: 'numeric',
-                              month: 'long',
-                            })}
-                      </span>
-                      {group.isTomorrow ? (
-                        <span className="rounded-full bg-[#E8D595]/30 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200">
-                          {t('dTomorrow')}
-                        </span>
-                      ) : null}
-                    </div>
-                    <span className="rounded-full bg-muted/80 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                      {formatNum(group.count)}
-                    </span>
-                  </div>
-                  <div className="divide-y divide-border/40">
-                    {group.tasks.map((task) => (
-                      <TaskRow
-                        key={task.id}
-                        task={task}
-                        project={task.projectId ? projectById.get(task.projectId) : null}
-                        onToggle={toggle}
-                        onOpen={openEditor}
-                        onEdit={openEditor}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      ) : null}
+        <Menu
+          align="right"
+          trigger={
+            <Button variant="secondary" size="sm" className="gap-1.5">
+              <Plus weight="bold" className="size-3.5" />
+              <span>{t('dashQuickActions')}</span>
+              <CaretDown weight="regular" className="size-3 opacity-70" />
+            </Button>
+          }
+          items={quickActions}
+        />
+      </div>
 
       {/* ---------------------------------- quiet assistant suggestion banner -- */}
       {!bannerDismissed && (
@@ -717,7 +533,7 @@ export function DashboardPage() {
       {/* ---------------------------- 3. Row 1: 5-card Bento Stats Grid -- */}
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {/* 1. Open Tasks + 7-day pastel blue capsule bar chart */}
-        <Card className="flex flex-col justify-between p-5">
+        <Card className="flex min-w-0 flex-col justify-between p-4 xl:p-5">
           <div>
             <div className="flex items-start justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">{t('dashOpenTasks')}</span>
@@ -756,7 +572,7 @@ export function DashboardPage() {
         </Card>
 
         {/* 2. Overdue */}
-        <Card className="flex flex-col justify-between p-5">
+        <Card className="flex min-w-0 flex-col justify-between p-4 xl:p-5">
           <div>
             <div className="flex items-start justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">{t('dashOverdue')}</span>
@@ -800,7 +616,7 @@ export function DashboardPage() {
         </Card>
 
         {/* 3. Completed Today */}
-        <Card className="flex flex-col justify-between p-5">
+        <Card className="flex min-w-0 flex-col justify-between p-4 xl:p-5">
           <div>
             <div className="flex items-start justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">
@@ -830,7 +646,7 @@ export function DashboardPage() {
         </Card>
 
         {/* 4. Today's Focus — Featured Blue-Violet Gradient Glass Card */}
-        <div className="liquid-glass-focus flex flex-col justify-between rounded-3xl p-5 transition-all duration-200">
+        <div className="liquid-glass-focus flex min-w-0 flex-col justify-between rounded-3xl p-4 transition-all duration-200 xl:p-5">
           <div>
             <div className="flex items-start justify-between gap-2">
               <span className="text-xs font-medium text-white/85">{t('dashFocusToday')}</span>
@@ -856,7 +672,7 @@ export function DashboardPage() {
         </div>
 
         {/* 5. Today's Score */}
-        <Card className="flex flex-col justify-between p-5">
+        <Card className="flex min-w-0 flex-col justify-between p-4 xl:p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-xs font-medium text-muted-foreground">
               {t('dashTodaysScore')}
@@ -913,195 +729,10 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* ---------------------------- 4. Row 2: Asymmetric Bento (8 + 4) -- */}
-      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Wider Column: Quick Overview (Projects, Goals, Habits) */}
-        <Card className="flex flex-col overflow-hidden lg:col-span-8">
-          <CardHeader
-            title={t('dashQuickOverview')}
-            icon={<Sparkle weight="duotone" className="size-4 text-[#8499C6]" />}
-          />
-          <div className="grid flex-1 grid-cols-1 gap-3 p-4 md:grid-cols-3">
-            {/* Sub-card 1: Active Projects */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3.5 dark:bg-white/[0.04]">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <Folders weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
-                  <span className="truncate text-xs font-semibold text-foreground">
-                    {t('dashActiveProjects')}
-                  </span>
-                </div>
-                <Link
-                  to="/projects"
-                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                >
-                  {t('dashAllProjects')}
-                </Link>
-              </div>
-
-              {summary.activeProjects.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-6 text-center">
-                  <p className="text-xs text-muted-foreground">{t('dashNoActiveProjects')}</p>
-                </div>
-              ) : (
-                <div className="max-h-72 space-y-2.5 overflow-y-auto pe-0.5">
-                  {summary.activeProjects.slice(0, 6).map(({ project, stats }) => (
-                    <Link
-                      key={project.id}
-                      to={`/projects/${project.id}`}
-                      className="block rounded-xl p-1.5 transition-colors hover:bg-muted/50"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="size-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: project.color }}
-                        />
-                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                          {project.name}
-                        </span>
-                        <span
-                          className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground"
-                          dir="ltr"
-                        >
-                          {Math.round(stats.progress)}%
-                        </span>
-                      </div>
-                      <ProgressBar
-                        className="mt-1.5"
-                        value={stats.progress}
-                        height="sm"
-                        color="var(--pastel-blue)"
-                      />
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Sub-card 2: Goals */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3.5 dark:bg-white/[0.04]">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <Target weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
-                  <span className="truncate text-xs font-semibold text-foreground">
-                    {t('dashGoals')}
-                  </span>
-                </div>
-                <Link
-                  to="/goals"
-                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                >
-                  {t('cAll')}
-                </Link>
-              </div>
-
-              {summary.activeGoals.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-6 text-center">
-                  <p className="text-xs text-muted-foreground">{t('dashNoActiveGoals')}</p>
-                </div>
-              ) : (
-                <div className="max-h-72 space-y-2.5 overflow-y-auto pe-0.5">
-                  {summary.activeGoals.slice(0, 6).map(({ goal, stats }) => (
-                    <div key={goal.id} className="rounded-xl p-1.5">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="size-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: goal.color }}
-                        />
-                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                          {goal.title}
-                        </span>
-                        <span
-                          className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground"
-                          dir="ltr"
-                        >
-                          {Math.round(stats.progress)}%
-                        </span>
-                      </div>
-                      <ProgressBar
-                        className="mt-1.5"
-                        value={stats.progress}
-                        height="sm"
-                        color={goal.color}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Sub-card 3: Habits Today */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3.5 dark:bg-white/[0.04]">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Flame weight="duotone" className="size-4 shrink-0 text-[#DF8A7E]" />
-                  <span className="truncate text-xs font-semibold text-foreground">
-                    {t('dashHabitsToday')}
-                  </span>
-                  <span className="rounded-full bg-muted/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                    {t('dashHabitsDone', {
-                      done: summary.habitsToday.filter((h) => h.count >= h.target).length,
-                      total: summary.habitsToday.length,
-                    })}
-                  </span>
-                </div>
-                <Link
-                  to="/habits"
-                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                >
-                  {t('cAll')}
-                </Link>
-              </div>
-
-              {summary.habitsToday.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-6 text-center">
-                  <p className="text-xs text-muted-foreground">{t('dashNoHabits')}</p>
-                </div>
-              ) : (
-                <div className="max-h-72 space-y-1 overflow-y-auto pe-0.5">
-                  {summary.habitsToday.map(({ habit, count, target, streak }) => {
-                    const completed = count >= target
-                    return (
-                      <button
-                        key={habit.id}
-                        type="button"
-                        onClick={() => void habitRepo.cycle(workspace.id, habit.id, todayKey(), target)}
-                        className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-start transition-colors hover:bg-muted/50 active:scale-[0.99]"
-                      >
-                        <span
-                          className={cn(
-                            'flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all',
-                            completed ? 'border-transparent text-white' : 'border-muted-foreground/40',
-                          )}
-                          style={completed ? { backgroundColor: habit.color } : undefined}
-                        >
-                          {completed ? <Check weight="bold" className="size-3" /> : null}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                          {habit.title}
-                        </span>
-                        {target > 1 ? (
-                          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                            {formatNum(count)}/{formatNum(target)}
-                          </span>
-                        ) : null}
-                        {streak > 0 ? (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                            <Flame weight="fill" className="size-3 text-[#DF8A7E]" />
-                            {formatNum(streak)}
-                          </span>
-                        ) : null}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </Card>
-
-        {/* Side Column: Today's Schedule */}
-        <Card className="flex flex-col overflow-hidden lg:col-span-4">
+      {/* ---------------------------- 4. Row 2: Balanced Bento (5fr + 7fr) -- */}
+      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        {/* Column 1 (Start / Right in RTL): Today's Schedule */}
+        <Card className="flex min-w-0 flex-col overflow-hidden">
           <CardHeader
             title={t('dashTodaysPlan')}
             description={
@@ -1172,7 +803,381 @@ export function DashboardPage() {
             </div>
           )}
         </Card>
+
+        {/* Column 2 (End / Left in RTL): Quick Overview (Projects, Goals, Habits) */}
+        <Card className="flex min-w-0 flex-col overflow-hidden">
+          <CardHeader
+            title={t('dashQuickOverview')}
+            icon={<Sparkle weight="duotone" className="size-4 text-[#8499C6]" />}
+          />
+          <div className="grid flex-1 grid-cols-1 gap-2.5 p-3.5 md:grid-cols-3">
+            {/* Sub-card 1: Active Projects */}
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3 dark:bg-white/[0.04]">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Folders weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
+                  <span className="truncate text-xs font-semibold text-foreground">
+                    {t('dashActiveProjects')}
+                  </span>
+                </div>
+                <Link
+                  to="/projects"
+                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  {t('dashAllProjects')}
+                </Link>
+              </div>
+
+              {summary.activeProjects.length === 0 ? (
+                <div className="flex flex-1 items-center justify-center py-6 text-center">
+                  <p className="text-xs text-muted-foreground">{t('dashNoActiveProjects')}</p>
+                </div>
+              ) : (
+                <div className="max-h-72 space-y-2 overflow-y-auto pe-0.5">
+                  {summary.activeProjects.slice(0, 6).map(({ project, stats }) => (
+                    <Link
+                      key={project.id}
+                      to={`/projects/${project.id}`}
+                      className="block rounded-xl p-1.5 transition-colors hover:bg-muted/50"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: project.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                          {project.name}
+                        </span>
+                        <span
+                          className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground"
+                          dir="ltr"
+                        >
+                          {Math.round(stats.progress)}%
+                        </span>
+                      </div>
+                      <ProgressBar
+                        className="mt-1.5"
+                        value={stats.progress}
+                        height="sm"
+                        color="var(--pastel-blue)"
+                      />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Sub-card 2: Goals */}
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3 dark:bg-white/[0.04]">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Target weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
+                  <span className="truncate text-xs font-semibold text-foreground">
+                    {t('dashGoals')}
+                  </span>
+                </div>
+                <Link
+                  to="/goals"
+                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  {t('cAll')}
+                </Link>
+              </div>
+
+              {summary.activeGoals.length === 0 ? (
+                <div className="flex flex-1 items-center justify-center py-6 text-center">
+                  <p className="text-xs text-muted-foreground">{t('dashNoActiveGoals')}</p>
+                </div>
+              ) : (
+                <div className="max-h-72 space-y-2 overflow-y-auto pe-0.5">
+                  {summary.activeGoals.slice(0, 6).map(({ goal, stats }) => (
+                    <div key={goal.id} className="rounded-xl p-1.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: goal.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                          {goal.title}
+                        </span>
+                        <span
+                          className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground"
+                          dir="ltr"
+                        >
+                          {Math.round(stats.progress)}%
+                        </span>
+                      </div>
+                      <ProgressBar
+                        className="mt-1.5"
+                        value={stats.progress}
+                        height="sm"
+                        color={goal.color}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Sub-card 3: Habits Today */}
+            <div className="flex min-w-0 flex-col rounded-2xl border border-border/50 bg-white/45 p-3 dark:bg-white/[0.04]">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Flame weight="duotone" className="size-4 shrink-0 text-[#DF8A7E]" />
+                  <span className="truncate text-xs font-semibold text-foreground">
+                    {t('dashHabitsToday')}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-muted/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                    {t('dashHabitsDone', {
+                      done: summary.habitsToday.filter((h) => h.count >= h.target).length,
+                      total: summary.habitsToday.length,
+                    })}
+                  </span>
+                </div>
+                <Link
+                  to="/habits"
+                  className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  {t('cAll')}
+                </Link>
+              </div>
+
+              {summary.habitsToday.length === 0 ? (
+                <div className="flex flex-1 items-center justify-center py-6 text-center">
+                  <p className="text-xs text-muted-foreground">{t('dashNoHabits')}</p>
+                </div>
+              ) : (
+                <div className="max-h-72 space-y-1 overflow-y-auto pe-0.5">
+                  {summary.habitsToday.map(({ habit, count, target, streak }) => {
+                    const completed = count >= target
+                    return (
+                      <button
+                        key={habit.id}
+                        type="button"
+                        onClick={() => void habitRepo.cycle(workspace.id, habit.id, todayKey(), target)}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-2 text-start transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                      >
+                        <span
+                          className={cn(
+                            'flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all',
+                            completed ? 'border-transparent text-white' : 'border-muted-foreground/40',
+                          )}
+                          style={completed ? { backgroundColor: habit.color } : undefined}
+                        >
+                          {completed ? <Check weight="bold" className="size-3" /> : null}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                          {habit.title}
+                        </span>
+                        {target > 1 ? (
+                          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                            {formatNum(count)}/{formatNum(target)}
+                          </span>
+                        ) : null}
+                        {streak > 0 ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                            <Flame weight="fill" className="size-3 text-[#DF8A7E]" />
+                            {formatNum(streak)}
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </Card>
       </div>
+
+      {/* ------------------------- 5. Row 3: Next 7 Days Full-Width Strip -- */}
+      <Card className="mb-4 overflow-hidden">
+        <div className="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:gap-3 sm:px-4 sm:py-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedUpcomingDay(null)
+              setUpcomingExpandedAll((prev) => !prev)
+            }}
+            className={cn(
+              'inline-flex shrink-0 cursor-pointer items-center gap-1.5 self-start rounded-full px-3 py-1.5 text-xs font-semibold transition-colors sm:self-auto',
+              upcomingExpandedAll && !selectedUpcomingDay
+                ? 'bg-accent text-accent-foreground'
+                : 'text-foreground hover:bg-muted/60',
+            )}
+            title={t('dashNext7')}
+          >
+            <CalendarDots
+              weight="duotone"
+              className={cn(
+                'size-4 shrink-0',
+                upcomingExpandedAll && !selectedUpcomingDay ? 'text-current' : 'text-[#8499C6]',
+              )}
+            />
+            <span>{t('dashNext7')}</span>
+            {summary.upcoming.length > 0 ? (
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+                  upcomingExpandedAll && !selectedUpcomingDay
+                    ? 'bg-white/25 text-white'
+                    : 'bg-[#8499C6]/20 text-foreground',
+                )}
+              >
+                {formatNum(summary.upcoming.length)}
+              </span>
+            ) : null}
+          </button>
+
+          <div className="grid min-w-0 flex-1 grid-cols-7 gap-1 sm:gap-1.5">
+            {upcomingDays.map((day) => {
+              const isSelected = selectedUpcomingDay === day.key
+              const hasTasks = day.count > 0
+              return (
+                <button
+                  key={day.key}
+                  type="button"
+                  onClick={() => {
+                    setUpcomingExpandedAll(false)
+                    setSelectedUpcomingDay(isSelected ? null : day.key)
+                  }}
+                  title={`${day.dayName} ${day.dayNumber}${hasTasks ? ` (${formatNum(day.count)})` : ''}`}
+                  className={cn(
+                    'relative flex min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl px-1.5 py-1.5 text-center transition-all duration-150 sm:rounded-full sm:px-2',
+                    isSelected
+                      ? 'bg-accent text-accent-foreground shadow-xs'
+                      : hasTasks
+                        ? 'bg-white/65 text-foreground hover:bg-white/90 dark:bg-white/10 dark:hover:bg-white/18'
+                        : 'text-muted-foreground hover:bg-muted/55 hover:text-foreground',
+                  )}
+                >
+                  <span className="max-w-full truncate text-[10px] leading-none font-medium opacity-85">
+                    {day.isTomorrow ? t('dTomorrow') : day.shortLabel}
+                  </span>
+                  <span className="mt-0.5 text-xs leading-none font-bold tabular-nums">
+                    {day.dayNumber}
+                  </span>
+                  {hasTasks ? (
+                    <span
+                      className="mt-0.5 size-1.5 rounded-full"
+                      style={{
+                        backgroundColor: isSelected ? '#ffffff' : 'var(--pastel-coral)',
+                      }}
+                    />
+                  ) : (
+                    <span className="mt-0.5 size-1.5 opacity-0" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {isUpcomingPanelOpen ? (
+          <div className="border-t border-border/60">
+            <CardHeader
+              title={
+                selectedUpcomingDay
+                  ? (() => {
+                      const match = upcomingDays.find((d) => d.key === selectedUpcomingDay)
+                      if (!match) return t('dashNext7')
+                      return language === 'fa'
+                        ? formatJalali(match.date, 'EEEE d MMMM')
+                        : match.date.toLocaleDateString(intlLocale(), {
+                            weekday: 'long',
+                            day: 'numeric',
+                            month: 'long',
+                          })
+                    })()
+                  : t('dashNext7')
+              }
+              description={
+                summary.upcoming.length === 0
+                  ? t('dashNoDeadlinesWeek')
+                  : summary.upcoming.length === 1
+                    ? t('dashDeadline1', { n: formatNum(1) })
+                    : t('dashDeadlineN', { n: formatNum(summary.upcoming.length) })
+              }
+              icon={<CalendarDots weight="duotone" className="size-4 text-[#8499C6]" />}
+              actions={
+                <div className="flex items-center gap-1.5">
+                  {selectedUpcomingDay ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => {
+                        setSelectedUpcomingDay(null)
+                        setUpcomingExpandedAll(true)
+                      }}
+                    >
+                      {t('cAll')}
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t('cClose')}
+                    onClick={() => {
+                      setSelectedUpcomingDay(null)
+                      setUpcomingExpandedAll(false)
+                    }}
+                  >
+                    <X weight="regular" className="size-4" />
+                  </Button>
+                </div>
+              }
+            />
+            {displayedUpcomingGroups.length === 0 ||
+            displayedUpcomingGroups.every((g) => g.tasks.length === 0) ? (
+              <CardBody className="py-6 text-center">
+                <p className="text-xs text-muted-foreground">{t('dashNothingScheduled')}</p>
+              </CardBody>
+            ) : (
+              <div className="max-h-80 divide-y divide-border/50 overflow-y-auto">
+                {displayedUpcomingGroups.map((group) => (
+                  <div key={group.key}>
+                    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border/40 bg-muted/45 px-4 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-xs">
+                      <div className="flex items-center gap-2">
+                        <CalendarDots weight="duotone" className="size-3.5 text-[#8499C6]" />
+                        <span className="text-foreground">
+                          {language === 'fa'
+                            ? formatJalali(group.date, 'EEEE d MMMM')
+                            : group.date.toLocaleDateString(intlLocale(), {
+                                weekday: 'long',
+                                day: 'numeric',
+                                month: 'long',
+                              })}
+                        </span>
+                        {group.isTomorrow ? (
+                          <span className="rounded-full bg-[#E8D595]/30 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200">
+                            {t('dTomorrow')}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="rounded-full bg-muted/80 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                        {formatNum(group.count)}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-border/40">
+                      {group.tasks.map((task) => (
+                        <TaskRow
+                          key={task.id}
+                          task={task}
+                          project={task.projectId ? projectById.get(task.projectId) : null}
+                          onToggle={toggle}
+                          onOpen={openEditor}
+                          onEdit={openEditor}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Card>
 
       {/* -------------------------------- 5. Row 3: Smart Recommendations -- */}
       <Card className="mb-4">

@@ -27,6 +27,8 @@ export const fa: Dictionary = {
   shellQuickSearch: 'جستجوی سریع',
   shellCollapseNav: 'جمع کردن منو',
   shellExpandNav: 'باز کردن منو',
+  shellResizeNav: 'تغییر عرض منو',
+  shellResizeNavHint: 'برای تغییر عرض بکشید · دوبار کلیک برای بازنشانی',
   shellStatusTitle: 'وضعیت فضای کاری',
   shellLocalStorageActive: 'ذخیره‌سازی محلی فعال است',
   shellQuickSettings: 'تنظیمات سریع',

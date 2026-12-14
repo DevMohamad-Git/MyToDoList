@@ -27,6 +27,8 @@ export const en = {
   shellQuickSearch: 'Quick search',
   shellCollapseNav: 'Collapse sidebar',
   shellExpandNav: 'Expand sidebar',
+  shellResizeNav: 'Resize sidebar',
+  shellResizeNavHint: 'Drag to resize · Double-click to reset',
   shellStatusTitle: 'Workspace status',
   shellLocalStorageActive: 'Local-first storage active',
   shellQuickSettings: 'Quick settings',

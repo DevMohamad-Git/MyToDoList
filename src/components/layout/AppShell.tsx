@@ -13,7 +13,13 @@ import {
   UserCircle,
   X,
 } from '@phosphor-icons/react'
-import { useEffect, useState } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { QuickSearchModal } from '@/components/layout/QuickSearchModal'
 import { WorkspaceSwitcher } from '@/components/layout/WorkspaceSwitcher'
@@ -35,7 +41,36 @@ import { formatTimer } from '@/utils/date'
 
 const MORE_OPEN_STORAGE_KEY = 'flowos.sidebar.moreOpen'
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'flowos.sidebar.collapsed'
+const SIDEBAR_WIDTH_STORAGE_KEY = 'flowos.sidebar.width'
 const NAV_MODULES_STORAGE_KEY = 'flowos.navigation_modules'
+
+const DEFAULT_SIDEBAR_WIDTH = 212
+const MIN_SIDEBAR_WIDTH = 176
+const MAX_SIDEBAR_WIDTH = 300
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)))
+}
+
+function readSidebarWidthPreference(): number {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return DEFAULT_SIDEBAR_WIDTH
+    return clampSidebarWidth(parsed)
+  } catch {
+    return DEFAULT_SIDEBAR_WIDTH
+  }
+}
+
+function writeSidebarWidthPreference(width: number) {
+  try {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clampSidebarWidth(width)))
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readMoreOpenPreference(): boolean {
   try {
@@ -128,6 +163,10 @@ export function AppShell() {
   const navigate = useNavigate()
   const [navOpen, setNavOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsedPreference)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(readSidebarWidthPreference)
+  const [isResizing, setIsResizing] = useState(false)
+  const asideRef = useRef<HTMLElement | null>(null)
+  const resizeCleanupRef = useRef<(() => void) | null>(null)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [quickSearchOpen, setQuickSearchOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState<boolean>(readMoreOpenPreference)
@@ -180,6 +219,13 @@ export function AppShell() {
     syncContext(workspaceId, settings)
   }, [workspaceId, settings, syncContext])
 
+  // Clean up any active sidebar resize listeners if AppShell unmounts mid-drag.
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.()
+    }
+  }, [])
+
   // Close the mobile drawer whenever the route changes.
   useEffect(() => setNavOpen(false), [location.pathname])
 
@@ -211,6 +257,53 @@ export function AppShell() {
 
   const isRailCompact = collapsed && !navOpen
 
+  const handleResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || isRailCompact) return
+    event.preventDefault()
+
+    resizeCleanupRef.current?.()
+
+    const startX = event.clientX
+    const startWidth = sidebarWidth
+    const asideEl = asideRef.current
+    const isRtl =
+      document.documentElement.dir === 'rtl' ||
+      (asideEl ? getComputedStyle(asideEl).direction === 'rtl' : false)
+
+    let latestWidth = startWidth
+    setIsResizing(true)
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const delta = isRtl ? startX - moveEvent.clientX : moveEvent.clientX - startX
+      latestWidth = clampSidebarWidth(startWidth + delta)
+      setSidebarWidth(latestWidth)
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+      resizeCleanupRef.current = null
+      setIsResizing(false)
+    }
+
+    const onPointerUp = () => {
+      cleanup()
+      writeSidebarWidthPreference(latestWidth)
+    }
+
+    resizeCleanupRef.current = cleanup
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerUp)
+  }
+
+  const handleResizeReset = () => {
+    if (isRailCompact) return
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)
+    writeSidebarWidthPreference(DEFAULT_SIDEBAR_WIDTH)
+  }
+
   const renderNavItem = (item: NavItem) => (
     <NavLink
       key={item.to}
@@ -219,7 +312,7 @@ export function AppShell() {
       title={isRailCompact ? t(item.label) : undefined}
       className={({ isActive }) =>
         cn(
-          'mb-1 flex items-center gap-3 rounded-full py-2.5 text-sm transition-all duration-150',
+          'mb-1 flex min-w-0 items-center gap-3 rounded-full py-2.5 text-sm transition-all duration-150',
           isRailCompact ? 'justify-center px-2.5' : 'px-3.5',
           isActive
             ? 'bg-white font-semibold text-[#262A32] shadow-sm'
@@ -233,7 +326,7 @@ export function AppShell() {
             weight={isActive ? 'duotone' : 'regular'}
             className={cn('size-[18px] shrink-0', isActive ? 'text-[#262A32]' : 'text-current')}
           />
-          {!isRailCompact ? <span className="truncate">{t(item.label)}</span> : null}
+          {!isRailCompact ? <span className="min-w-0 truncate">{t(item.label)}</span> : null}
           {!isRailCompact && item.to === '/focus' ? <FocusRunningDot /> : null}
         </>
       )}
@@ -241,7 +334,7 @@ export function AppShell() {
   )
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className={cn('flex h-full overflow-hidden', isResizing && 'select-none')}>
       {/* Mobile drawer backdrop */}
       {navOpen ? (
         <div
@@ -252,9 +345,12 @@ export function AppShell() {
 
       {/* Floating Smoked Liquid Glass Sidebar (2 separate vertical containers) */}
       <aside
+        ref={asideRef}
+        style={{ '--sidebar-w': `${sidebarWidth}px` } as CSSProperties}
         className={cn(
-          'fixed inset-y-0 start-0 z-40 flex shrink-0 flex-col gap-3 transition-all duration-200 max-lg:w-68 max-lg:p-3 lg:static lg:!translate-x-0 lg:p-3 lg:pe-0',
-          isRailCompact ? 'lg:w-[88px]' : 'lg:w-64',
+          'z-40 flex shrink-0 flex-col gap-3 max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:w-68 max-lg:p-3 lg:relative lg:!translate-x-0 lg:p-3 lg:pe-0',
+          isResizing ? 'transition-none' : 'transition-all duration-200',
+          isRailCompact ? 'lg:w-[88px]' : 'lg:w-[var(--sidebar-w)]',
           // Off-canvas only below `lg`. Hide-transforms are max-lg-scoped so they
           // cannot override desktop placement (rtl: variants otherwise win and shove
           // the rail off-screen in Persian).
@@ -271,11 +367,11 @@ export function AppShell() {
             )}
           >
             {!isRailCompact ? (
-              <div className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-[#6C84B5] to-[#5A72A3] text-xs font-bold text-white shadow-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6C84B5] to-[#5A72A3] text-xs font-bold text-white shadow-xs">
                   F
                 </span>
-                <span className="text-sm font-bold tracking-tight text-white">FlowOS</span>
+                <span className="truncate text-sm font-bold tracking-tight text-white">FlowOS</span>
               </div>
             ) : null}
 
@@ -325,7 +421,7 @@ export function AppShell() {
                       !moreOpen && '-rotate-90 rtl:rotate-90',
                     )}
                   />
-                  {!isRailCompact ? <span>{t('shellMore')}</span> : null}
+                  {!isRailCompact ? <span className="min-w-0 truncate">{t('shellMore')}</span> : null}
                   {!isRailCompact && isMoreRouteActive && !moreOpen ? (
                     <span className="ms-auto size-1.5 rounded-full bg-[#8499C6]" />
                   ) : null}
@@ -341,11 +437,36 @@ export function AppShell() {
         <div className="liquid-glass-dark shrink-0 rounded-[28px] p-2.5">
           <div>{utilityItems.map(renderNavItem)}</div>
           {!isRailCompact ? (
-            <div className="mt-1 border-t border-white/10 px-3 pt-2 text-[11px] text-white/50">
+            <div className="mt-1 truncate border-t border-white/10 px-3 pt-2 text-[11px] text-white/50">
               {t('shellFooter')}
             </div>
           ) : null}
         </div>
+
+        {/* Desktop Drag-to-Resize Handle on Inner Edge */}
+        {!isRailCompact ? (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('shellResizeNav')}
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={sidebarWidth}
+            title={t('shellResizeNavHint')}
+            onPointerDown={handleResizeStart}
+            onDoubleClick={handleResizeReset}
+            className="group/resizer absolute inset-y-4 -end-1.5 z-10 hidden w-3 cursor-col-resize touch-none items-center justify-center lg:flex"
+          >
+            <span
+              className={cn(
+                'w-[3px] rounded-full transition-all duration-150',
+                isResizing
+                  ? 'h-20 bg-[#8499C6]/85 opacity-100'
+                  : 'h-12 bg-[#8499C6]/45 opacity-0 group-hover/resizer:opacity-100',
+              )}
+            />
+          </div>
+        ) : null}
       </aside>
 
       {/* Main Content Column */}
