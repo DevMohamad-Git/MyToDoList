@@ -13,7 +13,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "npm run lint && npm run test && npm run build"
+    "verify": "npm run lint && npm run test && npm run build",
+    "autostart:install": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action install",
+    "autostart:uninstall": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action uninstall",
+    "autostart:status": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action status",
+    "server:restart": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action restart"
   },
   "dependencies": {
     "clsx": "^2.1.1",

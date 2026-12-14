@@ -262,48 +262,73 @@ describe('FlowOS Stage 7: launcher, drive D: safety, single-instance lock, and c
     }
   })
 
-  it('verifies FlowOS.bat, Stop-FlowOS.bat, and FlowOS-Launcher.ps1 Stage 7 structure and safety invariants', () => {
-    const flowBat = fs.readFileSync(path.join(PROJECT_ROOT, 'FlowOS.bat'), 'utf8')
-    const stopBat = fs.readFileSync(path.join(PROJECT_ROOT, 'Stop-FlowOS.bat'), 'utf8')
+  it('verifies Phase 7 bat-free autostart, launcher safety invariants, webmanifest, and SW-free configuration', () => {
+    // 1) .bat files must be completely removed from project root
+    expect(fs.existsSync(path.join(PROJECT_ROOT, 'FlowOS.bat'))).toBe(false)
+    expect(fs.existsSync(path.join(PROJECT_ROOT, 'Stop-FlowOS.bat'))).toBe(false)
+    expect(fs.existsSync(path.join(PROJECT_ROOT, 'FlowOS-Shortcuts.bat'))).toBe(false)
+
+    const autostartPs1 = fs.readFileSync(path.join(PROJECT_ROOT, 'scripts', 'FlowOS-Autostart.ps1'), 'utf8')
+    const hiddenVbs = fs.readFileSync(path.join(PROJECT_ROOT, 'scripts', 'FlowOS-Hidden.vbs'), 'utf8')
     const launcherPs1 = fs.readFileSync(path.join(PROJECT_ROOT, 'scripts', 'FlowOS-Launcher.ps1'), 'utf8')
     const dataDirJs = fs.readFileSync(path.join(PROJECT_ROOT, 'server', 'storage', 'dataDir.mjs'), 'utf8')
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'))
 
-    // Hidden launch in FlowOS.bat without leaving a black terminal open
-    expect(flowBat).toMatch(/start\s+""\s+powershell\.exe/i)
-    expect(flowBat).toMatch(/-WindowStyle\s+Hidden/i)
-    expect(flowBat).toContain('scripts\\FlowOS-Launcher.ps1')
+    // 2) Hidden VBS + Autostart PS1 structure (non-admin Scheduled Task + Startup fallback)
+    expect(hiddenVbs).toContain('FlowOS-Launcher.ps1')
+    expect(hiddenVbs).toContain('-WindowStyle Hidden')
+    expect(hiddenVbs).toContain('-ServerOnly -NoGui')
+    expect(hiddenVbs).toMatch(/\.Run\s+cmd,\s*0,\s*False/i)
 
-    // Stop-FlowOS.bat invokes -Stop cleanly
-    expect(stopBat).toContain('scripts\\FlowOS-Launcher.ps1')
-    expect(stopBat).toContain('-Stop')
+    expect(autostartPs1).toContain("'install', 'uninstall', 'status', 'restart'")
+    expect(autostartPs1).toContain('Register-ScheduledTask')
+    expect(autostartPs1).toContain('-RunLevel Limited')
+    expect(autostartPs1).toContain('-AtLogOn')
+    expect(autostartPs1).toContain('FlowOS-Hidden.vbs')
+    expect(autostartPs1).toContain('Install-FlowOSStartupShortcut')
+    expect(autostartPs1).toContain('D:\\FlowOS-Data')
+    expect(autostartPs1).toMatch(/Refusing to fall back to C:/i)
+    expect(autostartPs1).toContain('/api/health')
+    expect(autostartPs1).toContain("service -eq 'flowos-server'")
 
-    // No +s anywhere in attrib commands across PS1 and dataDir.mjs
+    // 3) npm scripts in package.json
+    expect(pkgJson.scripts['autostart:install']).toContain('FlowOS-Autostart.ps1')
+    expect(pkgJson.scripts['autostart:install']).toContain('-Action install')
+    expect(pkgJson.scripts['autostart:uninstall']).toContain('-Action uninstall')
+    expect(pkgJson.scripts['autostart:status']).toContain('-Action status')
+    expect(pkgJson.scripts['server:restart']).toContain('-Action restart')
+
+    // 4) No +s anywhere in attrib commands across PS1 and dataDir.mjs
     expect(launcherPs1).not.toMatch(/attrib\.exe[^\r\n]*\+s/i)
     expect(dataDirJs).not.toMatch(/execFileSync\(['"]attrib['"][^\r\n]*\+s/i)
     expect(launcherPs1).toMatch(/attrib\.exe\s+\+h/i)
     expect(dataDirJs).toContain("'+h', '-s'")
+    expect(launcherPs1).not.toContain('FlowOS.bat')
+    expect(launcherPs1).not.toContain('Stop-FlowOS.bat')
 
-    // Drive D: check & refusal of silent C: fallback
-    expect(launcherPs1).toContain("D:\\FlowOS-Data")
+    // 5) Drive D: check & refusal of silent C: fallback
+    expect(launcherPs1).toContain('D:\\FlowOS-Data')
     expect(launcherPs1).toMatch(/Refusing to fall back to C:/i)
     expect(launcherPs1).toContain('Resolve-FlowOSDataDirStrict')
 
-    // Strict localhost:5173 + /api/health + flowos-server verification, NO vite preview fallback
+    // 6) Strict localhost:5173 + /api/health + flowos-server verification, NO vite preview fallback
     expect(launcherPs1).toContain('$Port = 5173')
     expect(launcherPs1).toContain('http://localhost:$Port')
     expect(launcherPs1).toContain('/api/health')
     expect(launcherPs1).toContain("service -eq 'flowos-server'")
     expect(launcherPs1).not.toMatch(/Start-FlowOSVitePreviewFallback|vite\.js['"]?,\s*['"]preview['"]/i)
 
-    // Direct hidden Node server launch + dist check + server.log + safe -Stop
+    // 7) Direct hidden Node server launch + dist check + server.log + safe -Stop / -Restart / -ServerOnly
     expect(launcherPs1).toContain('server\\index.mjs')
     expect(launcherPs1).toContain('-WindowStyle Hidden')
     expect(launcherPs1).toContain('dist\\index.html')
     expect(launcherPs1).toContain('server.log')
     expect(launcherPs1).toContain('server.pid')
     expect(launcherPs1).toContain('Test-IsFlowOSServerProcess')
+    expect(launcherPs1).toContain('[switch]$ServerOnly')
+    expect(launcherPs1).toContain('[switch]$Restart')
 
-    // Browser launch safety: -WindowStyle Normal, standalone title matching (no false tab match), fallback + error logging
+    // 8) Browser launch safety: -WindowStyle Normal, standalone title matching, fallback + error logging
     expect(launcherPs1).toMatch(/Start-Process\s+-FilePath\s+\$browser\.Path\s+-ArgumentList\s+@\("--app=\$Url"\)\s+-WindowStyle\s+Normal/)
     expect(launcherPs1).toMatch(/Start-Process\s+-FilePath\s+\$Url\s+-WindowStyle\s+Normal/)
     expect(launcherPs1).toContain('IsWindowVisible')
@@ -312,5 +337,36 @@ describe('FlowOS Stage 7: launcher, drive D: safety, single-instance lock, and c
     expect(launcherPs1).toContain('-AllowFocusExisting')
     expect(launcherPs1).toContain(".Trim('\"')")
     expect(launcherPs1).toContain('Failed to launch')
+
+    // 9) Chrome Web App manifest readiness & NO Service Worker / Workbox
+    const manifestPath = path.join(PROJECT_ROOT, 'public', 'manifest.webmanifest')
+    expect(fs.existsSync(manifestPath)).toBe(true)
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    expect(manifest.name).toBe('FlowOS')
+    expect(manifest.start_url).toBe('/')
+    expect(manifest.display).toBe('standalone')
+    expect(Array.isArray(manifest.icons)).toBe(true)
+    expect(manifest.icons.length).toBeGreaterThan(0)
+    for (const icon of manifest.icons) {
+      const iconRel = String(icon.src || '').replace(/^\/+/, '')
+      expect(fs.existsSync(path.join(PROJECT_ROOT, 'public', iconRel))).toBe(true)
+    }
+
+    const indexHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8')
+    expect(indexHtml).toContain('href="/manifest.webmanifest"')
+    expect(indexHtml).not.toContain('FlowOS.bat')
+    expect(indexHtml).not.toMatch(/serviceWorker\.register/i)
+
+    const viteConfig = fs.readFileSync(path.join(PROJECT_ROOT, 'vite.config.ts'), 'utf8')
+    expect(viteConfig).not.toMatch(/VitePWA|vite-plugin-pwa|workbox/i)
+
+    const mainTsx = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.tsx'), 'utf8')
+    expect(mainTsx).toContain('cleanupLegacyPwa')
+    expect(mainTsx).not.toContain('registerServiceWorkerUpdates')
+
+    const staticMjs = fs.readFileSync(path.join(PROJECT_ROOT, 'server', 'static.mjs'), 'utf8')
+    expect(staticMjs).toContain("'index.html'")
+    expect(staticMjs).toContain("'manifest.webmanifest'")
+    expect(staticMjs).toContain("return 'no-cache'")
   })
 })

@@ -1,6 +1,7 @@
 ﻿param(
   [switch]$Stop,
-  [switch]$SetupShortcuts,
+  [switch]$Restart,
+  [switch]$ServerOnly,
   [switch]$NoGui
 )
 
@@ -15,6 +16,7 @@ $StateDir = Join-Path $env:LOCALAPPDATA 'FlowOS'
 $ServerPidFile = Join-Path $StateDir 'server.pid'
 $LegacyPidFile = Join-Path $StateDir 'preview.pid'
 $ServerLogFile = Join-Path $StateDir 'server.log'
+$ServerStdoutFile = Join-Path $StateDir 'server.stdout.log'
 $ServerStderrFile = Join-Path $StateDir 'server.stderr.log'
 $ServerEntry = Join-Path $ProjectDir 'server\index.mjs'
 $DistIndex = Join-Path $ProjectDir 'dist\index.html'
@@ -336,8 +338,13 @@ function Stop-FlowOSServer {
   }
   Clear-StaleDataDirLock -TargetDataDir $candidateDataDir
 
+  for ($i = 0; $i -lt 20; $i++) {
+    if (-not (Test-PortListening $Port)) { break }
+    Start-Sleep -Milliseconds 150
+  }
+
   if ($stoppedAny) {
-    Write-FlowOSLog -Level 'INFO' -Message 'FlowOS local server stopped via -Stop.'
+    Write-FlowOSLog -Level 'INFO' -Message 'FlowOS local server stopped cleanly.'
   }
   return $stoppedAny
 }
@@ -356,6 +363,7 @@ function Start-FlowOSLocalServer {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
   }
 
+  Remove-Item $ServerStdoutFile -Force -ErrorAction SilentlyContinue
   Remove-Item $ServerStderrFile -Force -ErrorAction SilentlyContinue
 
   $prevPort = $env:FLOWOS_PORT
@@ -372,7 +380,6 @@ function Start-FlowOSLocalServer {
       -ArgumentList @("`"$ServerEntry`"") `
       -WorkingDirectory $ProjectDir `
       -WindowStyle Hidden `
-      -RedirectStandardError $ServerStderrFile `
       -PassThru
   } finally {
     if ($null -eq $prevPort) { Remove-Item Env:FLOWOS_PORT -ErrorAction SilentlyContinue } else { $env:FLOWOS_PORT = $prevPort }
@@ -590,17 +597,6 @@ function Open-OrFocusFlowOSBrowser {
   }
 }
 
-function New-FlowOSShortcut {
-  param([string]$ShortcutPath)
-  $shell = New-Object -ComObject WScript.Shell
-  $sc = $shell.CreateShortcut($ShortcutPath)
-  $sc.TargetPath = Join-Path $ProjectDir 'FlowOS.bat'
-  $sc.WorkingDirectory = $ProjectDir
-  $sc.WindowStyle = 7
-  $sc.Description = 'FlowOS - Local-First Productivity OS'
-  $sc.Save()
-}
-
 if ($Stop) {
   $stopped = Stop-FlowOSServer
   if ($stopped) {
@@ -611,45 +607,9 @@ if ($Stop) {
   exit 0
 }
 
-if ($SetupShortcuts) {
-  $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'FlowOS.lnk'
-  $startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'FlowOS.lnk'
-
-  Write-Host ''
-  Write-Host '=== FlowOS Shortcuts Setup ===' -ForegroundColor Cyan
-  Write-Host '  1) Create Desktop shortcut'
-  Write-Host '  2) Create Windows Startup shortcut'
-  Write-Host '  3) Create BOTH (Desktop + Startup)'
-  Write-Host '  4) Remove Desktop & Startup shortcuts'
-  Write-Host '  0) Cancel'
-  Write-Host ''
-  $choice = Read-Host 'Select an option [1-4, 0]'
-
-  switch ($choice) {
-    '1' {
-      New-FlowOSShortcut -ShortcutPath $desktopLnk
-      Write-Host "[FlowOS] Desktop shortcut created: $desktopLnk" -ForegroundColor Green
-    }
-    '2' {
-      New-FlowOSShortcut -ShortcutPath $startupLnk
-      Write-Host "[FlowOS] Startup shortcut created: $startupLnk" -ForegroundColor Green
-    }
-    '3' {
-      New-FlowOSShortcut -ShortcutPath $desktopLnk
-      New-FlowOSShortcut -ShortcutPath $startupLnk
-      Write-Host "[FlowOS] Desktop shortcut created: $desktopLnk" -ForegroundColor Green
-      Write-Host "[FlowOS] Startup shortcut created: $startupLnk" -ForegroundColor Green
-    }
-    '4' {
-      if (Test-Path $desktopLnk) { Remove-Item $desktopLnk -Force }
-      if (Test-Path $startupLnk) { Remove-Item $startupLnk -Force }
-      Write-Host '[FlowOS] Shortcuts removed.' -ForegroundColor Yellow
-    }
-    default {
-      Write-Host '[FlowOS] Cancelled.'
-    }
-  }
-  exit 0
+if ($Restart) {
+  $ServerOnly = $true
+  $null = Stop-FlowOSServer
 }
 
 # --- Main Launch Flow ---
@@ -673,8 +633,10 @@ try {
   if (Test-PortListening $Port) {
     $existingHealth = Get-FlowOSHealth
     if ($null -ne $existingHealth) {
-      Write-FlowOSLog -Level 'INFO' -Message "FlowOS server already running on $AppUrl (PID $($existingHealth.pid)); opening or focusing standalone window."
-      Open-OrFocusFlowOSBrowser -Url $AppUrl -AllowFocusExisting
+      Write-FlowOSLog -Level 'INFO' -Message "FlowOS server already running on $AppUrl (PID $($existingHealth.pid))."
+      if (-not $ServerOnly) {
+        Open-OrFocusFlowOSBrowser -Url $AppUrl -AllowFocusExisting
+      }
       exit 0
     }
 
@@ -717,5 +679,7 @@ try {
   $mutex.Dispose()
 }
 
-Open-OrFocusFlowOSBrowser -Url $AppUrl
+if (-not $ServerOnly) {
+  Open-OrFocusFlowOSBrowser -Url $AppUrl
+}
 exit 0
