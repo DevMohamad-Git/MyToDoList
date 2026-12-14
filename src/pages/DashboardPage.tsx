@@ -28,7 +28,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
 import { TaskRow } from '@/components/tasks/TaskRow'
-import { groupTaskList } from '@/components/tasks/taskGrouping'
 import {
   Button,
   Card,
@@ -37,14 +36,17 @@ import {
   EmptyState,
   LoadingState,
   Menu,
+  PriorityDot,
   ProgressBar,
   ScoreRing,
+  StatusBadge,
   toast,
   type MenuItem,
 } from '@/components/ui'
+import { CLOSED_TASK_STATUSES } from '@/config/constants'
 import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useSnapshot } from '@/hooks/useSnapshot'
-import { intlLocale, ratingLabel, useI18n, useT } from '@/i18n'
+import { intlLocale, priorityLabel, ratingLabel, useI18n, useT } from '@/i18n'
 import { CreateGoalModal } from '@/pages/GoalsPage'
 import { HabitModal } from '@/pages/HabitsPage'
 import { CreateProjectModal } from '@/pages/ProjectsPage'
@@ -58,6 +60,7 @@ import type { ID, Task, WorkspaceSettings } from '@/types'
 import { cn } from '@/utils/cn'
 import {
   dayKeysBetween,
+  formatDate,
   formatDuration,
   formatTimer,
   fromDayKey,
@@ -301,12 +304,6 @@ export function DashboardPage() {
       recent7Bars,
     }
   }, [snapshot, currentTodayKey])
-
-  // Group today's scheduled tasks by project
-  const groupedScheduled = useMemo(() => {
-    if (!memoizedData?.summary.todayScheduled || !snapshot?.projects) return []
-    return groupTaskList(memoizedData.summary.todayScheduled, 'project', snapshot.projects, t)
-  }, [memoizedData?.summary.todayScheduled, snapshot?.projects, t])
 
   // Enhanced next 7 days model for the header calendar strip and expandable list
   const upcomingDays = useMemo(() => {
@@ -767,39 +764,123 @@ export function DashboardPage() {
               </Link>
             </CardBody>
           ) : (
-            <div className="max-h-72 flex-1 divide-y divide-border/50 overflow-y-auto sm:max-h-80">
-              {groupedScheduled.map((group) => (
-                <div key={group.key}>
-                  <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border/40 bg-muted/45 px-4 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-xs">
-                    <div className="flex items-center gap-2">
-                      {group.color ? (
-                        <span
-                          className="size-2.5 rounded-full"
-                          style={{ backgroundColor: group.color }}
-                        />
-                      ) : (
-                        <Folders weight="duotone" className="size-3.5 text-muted-foreground/70" />
-                      )}
-                      <span>{group.label}</span>
-                    </div>
-                    <span className="rounded-full bg-muted/80 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                      {formatNum(group.count)}
-                    </span>
-                  </div>
-                  <div className="divide-y divide-border/40">
-                    {group.tasks.map((task) => (
-                      <TaskRow
+            <div className="max-h-72 flex-1 overflow-auto sm:max-h-80">
+              <table className="w-full min-w-[540px] border-collapse text-xs">
+                <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="w-10 border-e border-border/60 px-2 py-2 text-center font-semibold">
+                      {t('tasksTableColDone')}
+                    </th>
+                    <th className="min-w-[150px] border-e border-border/60 px-3 py-2 text-start font-semibold">
+                      {t('tasksTableColTitle')}
+                    </th>
+                    <th className="w-28 border-e border-border/60 px-2.5 py-2 text-start font-semibold">
+                      {t('tasksTableColProject')}
+                    </th>
+                    <th className="w-24 border-e border-border/60 px-2.5 py-2 text-start font-semibold">
+                      {t('tasksTableColPriority')}
+                    </th>
+                    <th className="w-24 border-e border-border/60 px-2.5 py-2 text-start font-semibold">
+                      {t('teTabTime')}
+                    </th>
+                    <th className="w-24 px-2.5 py-2 text-start font-semibold">
+                      {t('tasksTableColStatus')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/55">
+                  {summary.todayScheduled.map((task) => {
+                    const closed = CLOSED_TASK_STATUSES.includes(task.status)
+                    const project = task.projectId ? projectById.get(task.projectId) : undefined
+                    const timeText = task.startDate
+                      ? formatNum(formatDate(task.startDate, 'HH:mm'))
+                      : task.estimatedDuration
+                        ? formatDuration(task.estimatedDuration, { compact: true })
+                        : null
+
+                    return (
+                      <tr
                         key={task.id}
-                        task={task}
-                        project={task.projectId ? projectById.get(task.projectId) : null}
-                        onToggle={toggle}
-                        onOpen={openEditor}
-                        onEdit={openEditor}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
+                        className={cn(
+                          'transition-colors hover:bg-muted/30',
+                          closed && 'bg-muted/20 opacity-70',
+                        )}
+                      >
+                        <td className="border-e border-border/50 px-2 py-2 text-center">
+                          <div className="flex items-center justify-center">
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={task.status === 'completed'}
+                              aria-label={
+                                task.status === 'completed'
+                                  ? t('taskReopen', { title: task.title })
+                                  : t('taskComplete', { title: task.title })
+                              }
+                              onClick={() => void toggle(task)}
+                              className={cn(
+                                'flex size-4 cursor-pointer items-center justify-center rounded-full border-2 transition-colors',
+                                task.status === 'completed'
+                                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                                  : 'border-muted-foreground/40 hover:border-accent',
+                              )}
+                            >
+                              {task.status === 'completed' ? (
+                                <Check weight="bold" className="size-2.5" />
+                              ) : null}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="border-e border-border/50 px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditor(task)}
+                            dir="auto"
+                            title={task.title}
+                            className={cn(
+                              'block max-w-full cursor-pointer truncate text-start font-medium transition-colors hover:text-accent',
+                              closed && 'text-muted-foreground line-through',
+                            )}
+                          >
+                            {task.title}
+                          </button>
+                        </td>
+                        <td className="border-e border-border/50 px-2.5 py-2">
+                          {project ? (
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className="size-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: project.color }}
+                              />
+                              <span className="truncate text-foreground" title={project.name}>
+                                {project.name}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="border-e border-border/50 px-2.5 py-2 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <PriorityDot priority={task.priority} />
+                            <span className="text-foreground">{priorityLabel(task.priority)}</span>
+                          </div>
+                        </td>
+                        <td className="border-e border-border/50 px-2.5 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
+                          {timeText ? (
+                            <span className="text-foreground">{timeText}</span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2 whitespace-nowrap">
+                          <StatusBadge status={task.status} />
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </Card>

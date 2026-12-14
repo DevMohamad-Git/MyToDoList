@@ -474,9 +474,9 @@ export function AppShell() {
       {/* Main Content Column */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Airy Top Liquid Glass Header Bar */}
-        <header className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-2 sm:px-6">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 px-4 pt-3 pb-2 sm:px-6 md:flex-nowrap md:gap-4">
           {/* Start side: Mobile nav trigger + Brand + Workspace switcher capsule */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               aria-label={t('shellOpenNav')}
@@ -499,24 +499,30 @@ export function AppShell() {
             <WorkspaceSwitcher />
           </div>
 
-          {/* End side: Pill controls (Search, Quick Create, Focus Badge, Status, Quick Settings) */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Center: Prominent, enlarged Quick Search bar */}
+          <div className="order-last basis-full md:order-none md:flex md:min-w-0 md:flex-1 md:basis-auto md:justify-center">
             <button
               type="button"
               onClick={() => setQuickSearchOpen(true)}
               aria-label={t('shellQuickSearch')}
               title={`${t('shellQuickSearch')} (Ctrl+K)`}
-              className="liquid-glass-pill inline-flex h-9 cursor-pointer items-center gap-2 rounded-full px-3 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-white/85 hover:text-foreground dark:hover:bg-white/14"
+              className="liquid-glass-pill flex h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-full px-4 text-sm font-medium text-muted-foreground shadow-xs transition-all duration-150 hover:bg-white/90 hover:text-foreground dark:hover:bg-white/14 md:max-w-md lg:max-w-lg"
             >
-              <MagnifyingGlass weight="regular" className="size-4 shrink-0" />
-              <span className="hidden md:inline">{t('shellQuickSearch')}</span>
+              <span className="flex min-w-0 items-center gap-2.5">
+                <MagnifyingGlass weight="regular" className="size-4.5 shrink-0 text-[#8499C6]" />
+                <span className="truncate">{t('shellQuickSearch')}</span>
+              </span>
               <kbd
-                className="hidden rounded-full border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[10px] font-normal lg:inline"
+                className="hidden shrink-0 rounded-full border border-border/60 bg-muted/60 px-2 py-0.5 text-[11px] font-normal sm:inline-flex"
                 dir="ltr"
               >
                 Ctrl+K
               </kbd>
             </button>
+          </div>
+
+          {/* End side: Pill controls (Quick Create, Focus Badge, Status, Quick Settings) */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
 
             <Button
               variant="primary"

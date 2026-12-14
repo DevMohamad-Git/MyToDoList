@@ -275,7 +275,7 @@ describe('PlannerPage midnight rollover, Today button, red time line, and schedu
     expect(todayBtn).toHaveClass('bg-[#E4E7EE]')
 
     const pushTomorrowBtn = await screen.findByRole('button', { name: /انتقال به فردا/ })
-    expect(pushTomorrowBtn).toHaveClass('rounded-2xl', 'bg-[#E4E7EE]')
+    expect(pushTomorrowBtn).toHaveClass('rounded-2xl', 'liquid-glass')
 
     const warningCard = pushTomorrowBtn.closest('.bg-gradient-to-br')
     expect(warningCard).toBeInTheDocument()

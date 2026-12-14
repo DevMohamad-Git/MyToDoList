@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { addDays } from 'date-fns'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -73,16 +73,24 @@ describe('DashboardPage layout order and Next 7 Days strip', () => {
     })
   })
 
-  it('places Today Plan before Quick Overview, and Next 7 Days between Row 2 and Recommendations', async () => {
+  it('places Today Plan before Quick Overview, renders Today Plan as an Excel-like table, and places Next 7 Days between Row 2 and Recommendations', async () => {
+    const todayIso = new Date().toISOString()
     const tomorrowIso = addDays(new Date(), 1).toISOString()
-    await db.tasks.put(
+    await db.tasks.bulkPut([
+      factories.createTask('ws_dash_layout', {
+        id: 't_today_1',
+        title: 'جلسهٔ مرور داشبورد',
+        status: 'planned',
+        priority: 'high',
+        startDate: todayIso,
+      }),
       factories.createTask('ws_dash_layout', {
         id: 't_upcoming_1',
         title: 'تحویل گزارش فردا',
         status: 'planned',
         dueDate: tomorrowIso,
       }),
-    )
+    ])
 
     render(
       <MemoryRouter>
@@ -105,6 +113,15 @@ describe('DashboardPage layout order and Next 7 Days strip', () => {
     expect(todaysPlanCard).toHaveClass('lg:col-span-3')
     expect(quickOverviewCard).toHaveClass('lg:col-span-2')
     expect(todaysPlanCard.parentElement).toHaveClass('lg:grid-cols-5')
+
+    // Today's Plan renders a structured Excel-like table
+    const todaysPlanTable = within(todaysPlanCard as HTMLElement).getByRole('table')
+    expect(within(todaysPlanTable).getByRole('columnheader', { name: 'عنوان کار' })).toBeInTheDocument()
+    expect(within(todaysPlanTable).getByRole('columnheader', { name: 'پروژه' })).toBeInTheDocument()
+    expect(within(todaysPlanTable).getByRole('columnheader', { name: 'اولویت' })).toBeInTheDocument()
+    expect(within(todaysPlanTable).getByRole('columnheader', { name: 'زمان' })).toBeInTheDocument()
+    expect(within(todaysPlanTable).getByRole('columnheader', { name: 'وضعیت' })).toBeInTheDocument()
+    expect(within(todaysPlanTable).getByText('جلسهٔ مرور داشبورد')).toBeInTheDocument()
     // Next 7 Days sits below Row 2 and above Recommendations
     expect(isBefore(quickOverviewHeading, next7Button)).toBe(true)
     expect(isBefore(next7Button, recommendationsHeading)).toBe(true)

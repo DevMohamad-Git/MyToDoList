@@ -199,12 +199,12 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
       expect(titleBtn).toHaveClass('line-through')
     })
 
-    // Opening a task opens centered TaskEditorModal (not side Drawer)
+    // Opening a task opens centered TaskEditorModal (same compact md size as QuickAddDialog)
     fireEvent.click(screen.getByRole('button', { name: 'بازطراحی صفحه کارها' }))
     let dialogEl!: HTMLElement
     await waitFor(() => {
       dialogEl = screen.getByRole('dialog')
-      expect(dialogEl).toHaveClass('max-w-2xl')
+      expect(dialogEl).toHaveClass('max-w-lg')
       expect(dialogEl.parentElement).toHaveClass('justify-center')
     })
 

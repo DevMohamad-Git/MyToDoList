@@ -920,7 +920,7 @@ export function PlannerPage() {
       {reschedulePlans.length > 0 || activeTransition ? (
         <Card
           variant="subtle"
-          className="mb-4 overflow-hidden border-orange-200/90 bg-gradient-to-br from-[#FFF6EC] via-[#FFEFDF] to-[#FFE5CC] shadow-sm backdrop-blur-none dark:border-orange-400/25 dark:from-[#2C221A] dark:via-[#271E17] dark:to-[#221A14]"
+          className="mb-4 overflow-hidden border-orange-200/85 bg-gradient-to-br from-[#FFF9F2] via-[#FFF2E4] to-[#FFE8D2] shadow-sm backdrop-blur-none dark:border-orange-400/25 dark:from-[#2B221B] dark:via-[#261E18] dark:to-[#211A14]"
         >
           {activeTransition ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-200/75 bg-orange-500/8 px-4 py-2.5 text-xs dark:border-orange-400/20">
@@ -942,7 +942,7 @@ export function PlannerPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 rounded-xl border-slate-300/80 bg-[#E4E7EE] px-2.5 text-[11px] text-emerald-700 shadow-xs hover:bg-[#DADFE8] dark:border-white/15 dark:bg-[#323744] dark:text-emerald-300 dark:hover:bg-[#3B4150]"
+                      className="liquid-glass h-7 rounded-xl px-2.5 text-[11px] text-emerald-700 hover:brightness-98 dark:text-emerald-300 dark:hover:brightness-110"
                       onClick={async () => {
                         if (activeTransition.previousTask) {
                           await taskRepo.toggleComplete(activeTransition.previousTask.id)
@@ -957,7 +957,7 @@ export function PlannerPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 rounded-xl border-slate-300/80 bg-[#E4E7EE] px-2.5 text-[11px] text-foreground shadow-xs hover:bg-[#DADFE8] dark:border-white/15 dark:bg-[#323744] dark:hover:bg-[#3B4150]"
+                      className="liquid-glass h-7 rounded-xl px-2.5 text-[11px] text-foreground hover:brightness-98 dark:hover:brightness-110"
                       onClick={async () => {
                         if (activeTransition.previousTask) {
                           await handleUnschedule(activeTransition.previousTask)
@@ -1001,7 +1001,7 @@ export function PlannerPage() {
                     key={rp.strategy}
                     type="button"
                     onClick={() => setReschedulePlan(rp)}
-                    className="cursor-pointer rounded-2xl border border-slate-300/85 bg-[#E4E7EE] p-3.5 text-start shadow-[0_2px_6px_-1px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.75)] transition-all duration-150 hover:border-slate-400/90 hover:bg-[#DADFE8] hover:shadow-md active:translate-y-px dark:border-white/15 dark:bg-[#323744] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:bg-[#3B4150]"
+                    className="liquid-glass cursor-pointer rounded-2xl p-3.5 text-start shadow-sm transition-all duration-150 hover:border-accent/45 hover:shadow-md active:translate-y-px"
                   >
                     <div className="text-sm font-semibold text-foreground">{rp.label}</div>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{rp.description}</p>

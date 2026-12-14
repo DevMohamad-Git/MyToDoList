@@ -62,19 +62,17 @@ import { formatDuration, formatTimer, fromDayKey } from '@/utils/date'
  */
 
 /**
- * Animated per-digit countdown/stopwatch display so only changing digits slide
- * and fade smoothly on each second tick while steady digits stay rock-solid.
+ * Crisp tabular-nums timer display without per-second flicker.
  */
 function AnimatedTimerDigits({
   value,
   fontSize,
   isBreak,
-  running,
 }: {
   value: string
   fontSize: number
   isBreak: boolean
-  running: boolean
+  running?: boolean
 }) {
   return (
     <div
@@ -82,51 +80,28 @@ function AnimatedTimerDigits({
       aria-label={value}
       dir="ltr"
       className={cn(
-        'inline-flex items-center justify-center font-bold tracking-tight tabular-nums transition-colors',
+        'font-bold tracking-tight tabular-nums transition-colors',
         isBreak ? 'text-emerald-400' : 'text-foreground',
       )}
       style={{ fontSize, lineHeight: 1 }}
     >
-      {Array.from(value).map((ch, idx) =>
-        ch === ':' ? (
-          <span
-            key={`sep-${idx}`}
-            aria-hidden="true"
-            className={cn(
-              'mx-0.5 inline-block transition-opacity duration-500',
-              running ? 'opacity-90' : 'opacity-60',
-            )}
-          >
-            :
-          </span>
-        ) : (
-          <span
-            key={`${idx}-${ch}`}
-            aria-hidden="true"
-            className="inline-block min-w-[0.58em] text-center animate-[focusDigitTick_240ms_cubic-bezier(0.22,1,0.36,1)]"
-          >
-            {ch}
-          </span>
-        ),
-      )}
+      {value}
     </div>
   )
 }
 
 /**
- * Glowing circular focus ring with ambient breathing halo, slow orbital
- * track, smooth SVG stroke progression, and a glowing leading-edge bead.
+ * Clean glowing circular focus ring with smooth linear arc progression.
  */
 function AnimatedFocusRing({
   progress,
-  running,
   isBreak,
   svgClassName,
   strokeWidth = 9,
   children,
 }: {
   progress: number
-  running: boolean
+  running?: boolean
   isBreak: boolean
   svgClassName: string
   strokeWidth?: number
@@ -144,28 +119,17 @@ function AnimatedFocusRing({
 
   return (
     <div className="relative flex items-center justify-center">
-      {/* Ambient breathing glow behind ring when running */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute inset-4 rounded-full blur-2xl transition-opacity duration-500',
-          running ? 'opacity-100 animate-[focusHaloPulse_3.2s_ease-in-out_infinite]' : 'opacity-0',
-          isBreak ? 'bg-emerald-400/20' : 'bg-sky-400/20',
-        )}
-      />
-
       <svg className={cn('-rotate-90 transform', svgClassName)} viewBox="0 0 280 280">
         <defs>
           <linearGradient id={workGradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="55%" stopColor="#818cf8" />
             <stop offset="100%" stopColor="#6366f1" />
           </linearGradient>
           <linearGradient id={breakGradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#34d399" />
             <stop offset="100%" stopColor="#10b981" />
           </linearGradient>
-          <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
+          <filter id={glowId} x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="4" result="coloredBlur" />
             <feMerge>
               <feMergeNode in="coloredBlur" />
@@ -174,33 +138,17 @@ function AnimatedFocusRing({
           </filter>
         </defs>
 
-        {/* Outer slow-orbiting dashed ring when active */}
-        <circle
-          cx="140"
-          cy="140"
-          r={radius + 12}
-          strokeDasharray="3 9"
-          strokeWidth="1.5"
-          fill="none"
-          style={{ transformOrigin: '140px 140px' }}
-          className={cn(
-            'transition-opacity duration-500',
-            isBreak ? 'stroke-emerald-400/35' : 'stroke-sky-400/35',
-            running ? 'opacity-100 animate-[focusRingOrbit_40s_linear_infinite]' : 'opacity-30',
-          )}
-        />
-
         {/* Background Track */}
         <circle
           cx="140"
           cy="140"
           r={radius}
-          className="stroke-muted/35"
+          className="stroke-muted/40"
           strokeWidth={strokeWidth}
           fill="none"
         />
 
-        {/* Animated Progress Stroke */}
+        {/* Smooth Progress Stroke */}
         <circle
           cx="140"
           cy="140"
@@ -212,28 +160,8 @@ function AnimatedFocusRing({
           strokeDashoffset={strokeDashoffset}
           filter={`url(#${glowId})`}
           fill="none"
-          className="transition-[stroke-dashoffset] duration-700 ease-out"
+          className="transition-[stroke-dashoffset] duration-1000 ease-linear"
         />
-
-        {/* Glowing progress head bead riding the arc */}
-        {clamped > 0 ? (
-          <g
-            style={{
-              transform: `rotate(${clamped * 360}deg)`,
-              transformOrigin: '140px 140px',
-            }}
-            className="transition-transform duration-700 ease-out"
-          >
-            <circle
-              cx={140 + radius}
-              cy="140"
-              r={running ? 6 : 4.5}
-              fill={isBreak ? '#6ee7b7' : '#bae6fd'}
-              filter={`url(#${glowId})`}
-              className="transition-all duration-300"
-            />
-          </g>
-        ) : null}
       </svg>
 
       {children}

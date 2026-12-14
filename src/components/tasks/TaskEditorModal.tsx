@@ -334,7 +334,7 @@ export function TaskEditorModal({
       onClose={onClose}
       title={draft.title || t('teTask')}
       description={t('teCreated', { date: formatDate(draft.createdAt) })}
-      size="lg"
+      size="md"
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -347,7 +347,7 @@ export function TaskEditorModal({
       }
     >
       <Tabs
-        className="mb-4"
+        className="mb-3"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -359,8 +359,9 @@ export function TaskEditorModal({
         ]}
       />
 
+      <div className="max-h-[58vh] overflow-y-auto pe-0.5">
       {tab === 'details' ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2.5">
           <Field label={t('teTitle')} required htmlFor="te-title">
             <Input
               id="te-title"
@@ -372,13 +373,14 @@ export function TaskEditorModal({
           <Field label={t('teDescription')} htmlFor="te-desc">
             <Textarea
               id="te-desc"
+              rows={2}
               value={draft.description}
               onChange={(e) => patch('description', e.target.value)}
               placeholder={t('teDescPlaceholder')}
             />
           </Field>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <Field label={t('teStatus')} htmlFor="te-status">
               <OptionSelect<TaskStatus>
                 id="te-status"
@@ -451,6 +453,7 @@ export function TaskEditorModal({
           <Field label={t('teNotes')} htmlFor="te-notes">
             <Textarea
               id="te-notes"
+              rows={2}
               value={draft.notes}
               onChange={(e) => patch('notes', e.target.value)}
               placeholder={t('teNotesPlaceholder')}
@@ -920,6 +923,7 @@ export function TaskEditorModal({
           </div>
         </div>
       ) : null}
+      </div>
     </Container>
   )
 }
