@@ -299,8 +299,20 @@ describe('Phase 4-4: PlannerPage Week & Month views, navigation, and drilldown',
 
     await waitFor(async () => {
       const updated = await taskRepo.get('t_week_dnd')
-      expect(updated?.startDate).toBe(new Date(2026, 11, 17, 11, 30, 0, 0).toISOString())
+      expect(updated?.startDate).toBeNull()
       expect(updated?.dueDate).toBe(new Date(2026, 11, 17, 18, 0, 0, 0).toISOString())
+    })
+
+    // Clicking "Open day" on Thursday opens Day view with the moved task ready in Backlog
+    const openDayButtons = targetColumn.querySelectorAll('button')
+    const footerOpenDayBtn = openDayButtons[openDayButtons.length - 1]
+    fireEvent.click(footerOpenDayBtn)
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'روزانه' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('پنج‌شنبه ۲۶ آذر')).toBeInTheDocument()
+      expect(screen.getByText('کار قابل جابه‌جایی هفتگی')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '+ برنامه' })).toBeInTheDocument()
     })
   })
 })

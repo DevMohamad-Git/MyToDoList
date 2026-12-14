@@ -313,8 +313,15 @@ export function PlannerPage() {
     if (backlogPriority !== 'all') {
       list = list.filter((task) => task.priority === backlogPriority)
     }
-    return [...list].sort((a, b) => urgencyScore(b, now) - urgencyScore(a, now)).slice(0, 15)
-  }, [backlogSource, backlogSearch, backlogPriority, now])
+    const sorted = [...list].sort((a, b) => {
+      const aDueDay = a.dueDate && toDayKey(a.dueDate) === day ? 1 : 0
+      const bDueDay = b.dueDate && toDayKey(b.dueDate) === day ? 1 : 0
+      if (aDueDay !== bDueDay) return bDueDay - aDueDay
+      return urgencyScore(b, now) - urgencyScore(a, now)
+    })
+    const dueOnDayCount = sorted.filter((t) => t.dueDate && toDayKey(t.dueDate) === day).length
+    return sorted.slice(0, Math.max(15, dueOnDayCount))
+  }, [backlogSource, backlogSearch, backlogPriority, now, day])
 
   const projectNames = useReactiveQuery(
     async () => {
@@ -507,12 +514,17 @@ export function PlannerPage() {
       status: task.status,
     }
 
-    const nextStartDate = task.startDate ? shiftIso(task.startDate) : null
-    const nextDueDate = task.dueDate ? shiftIso(task.dueDate) : null
+    // Move task onto targetDay in Backlog (startDate: null) with dueDate shifted to targetDay
+    // so clicking "Open day" shows it ready to plan in Backlog.
+    const nextDueDate = task.dueDate
+      ? shiftIso(task.dueDate)
+      : task.startDate
+        ? shiftIso(task.startDate)
+        : toISO(dayAtMinutes(targetDay, settings.planning.workingHours.end))
     const nextStatus = task.status === 'inbox' ? 'planned' : task.status
 
     await taskRepo.update(task.id, {
-      startDate: nextStartDate,
+      startDate: null,
       dueDate: nextDueDate,
       status: nextStatus,
     })
