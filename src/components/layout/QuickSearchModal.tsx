@@ -32,6 +32,7 @@ export function QuickSearchModal({
     () => (open ? taskRepo.allForWorkspace(workspaceId) : Promise.resolve([] as Task[])),
     [workspaceId, open],
     [] as Task[],
+    { entities: ['task'], workspaceId },
   )
 
   useEffect(() => {

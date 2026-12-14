@@ -31,6 +31,8 @@ export interface ProjectsData {
   portfolioSummary: PortfolioSummary
 }
 
+const PROJECTS_DATA_ENTITIES = ['project', 'task', 'timeEntry', 'goal'] as const
+
 /**
  * High-performance, isolated reactive data hook for projects.
  *
@@ -73,6 +75,8 @@ export function useProjectsData(workspaceId: ID): {
       }
     },
     [workspaceId],
+    undefined,
+    { entities: PROJECTS_DATA_ENTITIES, workspaceId },
   )
 
   const data = useMemo<ProjectsData | null>(() => {

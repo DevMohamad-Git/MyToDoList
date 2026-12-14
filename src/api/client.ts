@@ -42,39 +42,138 @@ function buildApiUrl(path: string): string {
   return `${base}${normalizedPath}`
 }
 
-function inferChangeHint(path: string, method: string): { entity: string; action: string } | null {
+const RESOURCE_TO_ENTITY: Record<string, string> = {
+  projects: 'project',
+  tasks: 'task',
+  attachments: 'attachment',
+  'time-entries': 'timeEntry',
+  'focus-sessions': 'focusSession',
+  goals: 'goal',
+  'habit-entries': 'habitEntry',
+  habits: 'habit',
+  'daily-reviews': 'dailyReview',
+  'weekly-reviews': 'weeklyReview',
+  achievements: 'achievement',
+  activity: 'activity',
+  meta: 'meta',
+  folders: 'folder',
+}
+
+function decodeSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg)
+  } catch {
+    return seg
+  }
+}
+
+function extractResponseMeta(responseData: unknown): {
+  id: string | null
+  workspaceId: string | null
+} {
+  if (!responseData || typeof responseData !== 'object' || Array.isArray(responseData)) {
+    return { id: null, workspaceId: null }
+  }
+  const obj = responseData as Record<string, unknown>
+  return {
+    id: typeof obj.id === 'string' ? obj.id : null,
+    workspaceId: typeof obj.workspaceId === 'string' ? obj.workspaceId : null,
+  }
+}
+
+function inferAction(method: string, suffix?: string): string {
+  if (suffix === 'reorder') return 'reordered'
+  if (suffix === 'bulk-schedule') return 'updated'
+  if (suffix === 'restore') return 'restored'
+  if (suffix === 'optimize') return 'optimized'
+  if (method === 'POST') return 'created'
+  if (method === 'PATCH') return 'updated'
+  if (method === 'PUT') return 'upserted'
+  if (method === 'DELETE') return 'deleted'
+  return method
+}
+
+function inferChangeHint(
+  path: string,
+  method: string,
+  responseData?: unknown,
+): { entity: string; action: string; workspaceId?: string | null; id?: string | null } | null {
   if (method === 'GET' || method === 'HEAD') return null
   const clean = path.split('?')[0]
-  if (clean.includes('/workspaces')) {
-    if (clean.includes('/projects')) return { entity: 'project', action: method }
-    if (clean.includes('/tasks')) return { entity: 'task', action: method }
-    if (clean.includes('/attachments')) return { entity: 'attachment', action: method }
-    if (clean.includes('/time-entries')) return { entity: 'timeEntry', action: method }
-    if (clean.includes('/focus-sessions')) return { entity: 'focusSession', action: method }
-    if (clean.includes('/goals')) return { entity: 'goal', action: method }
-    if (clean.includes('/habit-entries')) return { entity: 'habitEntry', action: method }
-    if (clean.includes('/habits')) return { entity: 'habit', action: method }
-    if (clean.includes('/daily-reviews')) return { entity: 'dailyReview', action: method }
-    if (clean.includes('/weekly-reviews')) return { entity: 'weeklyReview', action: method }
-    if (clean.includes('/achievements')) return { entity: 'achievement', action: method }
-    if (clean.includes('/activity')) return { entity: 'activity', action: method }
-    return { entity: 'workspace', action: method }
+  const parts = clean.split('/').filter(Boolean).map(decodeSegment)
+  const meta = extractResponseMeta(responseData)
+
+  if (parts[0] === 'api') {
+    if (parts[1] === 'migrate' && parts[2] === 'import') {
+      return { entity: '*', action: 'migrated', workspaceId: meta.workspaceId }
+    }
+    if (parts[1] === 'workspaces') {
+      if (parts.length === 2) {
+        return {
+          entity: 'workspace',
+          action: inferAction(method),
+          workspaceId: meta.id,
+          id: meta.id,
+        }
+      }
+      const wsId = parts[2]
+      if (parts.length === 3) {
+        return { entity: 'workspace', action: inferAction(method), workspaceId: wsId, id: wsId }
+      }
+      const resource = parts[3]
+      const tail = parts[parts.length - 1]
+      if (resource === 'maintenance' && tail === 'optimize') {
+        return { entity: '*', action: 'optimized', workspaceId: wsId }
+      }
+      if (resource === 'snapshots') {
+        if (tail === 'restore') {
+          return { entity: '*', action: 'restored', workspaceId: wsId }
+        }
+        return {
+          entity: 'meta',
+          action: inferAction(method),
+          workspaceId: wsId,
+          id: meta.id ?? (parts[4] ?? null),
+        }
+      }
+      const entity = RESOURCE_TO_ENTITY[resource]
+      if (entity) {
+        const isBulkOrReorder = tail === 'reorder' || tail === 'bulk-schedule'
+        const isUpsertPost =
+          method === 'POST' &&
+          (resource === 'habit-entries' || resource === 'daily-reviews' || resource === 'weekly-reviews')
+        const action = isUpsertPost ? 'upserted' : inferAction(method, tail)
+        return {
+          entity,
+          action,
+          workspaceId: wsId,
+          id: isBulkOrReorder || resource === 'folders' ? wsId : meta.id,
+        }
+      }
+      return { entity: 'workspace', action: inferAction(method), workspaceId: wsId, id: meta.id ?? wsId }
+    }
+
+    if (parts[1] === 'storage' && parts[2] === 'attachments' && parts[3]) {
+      return {
+        entity: 'attachment',
+        action: inferAction(method),
+        workspaceId: meta.workspaceId,
+        id: parts[3],
+      }
+    }
+
+    const entity = RESOURCE_TO_ENTITY[parts[1]]
+    if (entity) {
+      return {
+        entity,
+        action: inferAction(method),
+        workspaceId: meta.workspaceId,
+        id: meta.id ?? parts[2] ?? null,
+      }
+    }
   }
-  if (clean.includes('/projects')) return { entity: 'project', action: method }
-  if (clean.includes('/tasks')) return { entity: 'task', action: method }
-  if (clean.includes('/attachments')) return { entity: 'attachment', action: method }
-  if (clean.includes('/time-entries')) return { entity: 'timeEntry', action: method }
-  if (clean.includes('/focus-sessions')) return { entity: 'focusSession', action: method }
-  if (clean.includes('/goals')) return { entity: 'goal', action: method }
-  if (clean.includes('/habit-entries')) return { entity: 'habitEntry', action: method }
-  if (clean.includes('/habits')) return { entity: 'habit', action: method }
-  if (clean.includes('/daily-reviews')) return { entity: 'dailyReview', action: method }
-  if (clean.includes('/weekly-reviews')) return { entity: 'weeklyReview', action: method }
-  if (clean.includes('/achievements')) return { entity: 'achievement', action: method }
-  if (clean.includes('/activity')) return { entity: 'activity', action: method }
-  if (clean.includes('/meta')) return { entity: 'meta', action: method }
-  if (clean.includes('/folders')) return { entity: 'folder', action: method }
-  return { entity: '*', action: method }
+
+  return { entity: '*', action: inferAction(method), workspaceId: meta.workspaceId, id: meta.id }
 }
 
 function isServerUnavailableStatus(status: number, bodyText: string): boolean {
@@ -176,8 +275,13 @@ async function parseErrorResponse(res: Response, suppressConnectionError: boolea
   return new ApiError(res.status, message, unavailable)
 }
 
-function maybeNotifyMutation(path: string, method: string, options: ApiRequestOptions): void {
-  const hint = options.changeHint ?? inferChangeHint(path, method)
+function maybeNotifyMutation(
+  path: string,
+  method: string,
+  options: ApiRequestOptions,
+  responseData?: unknown,
+): void {
+  const hint = options.changeHint ?? inferChangeHint(path, method, responseData)
   if (hint) {
     notifyDataChanged(hint)
   }
@@ -193,7 +297,7 @@ export async function apiRequestJson<T>(
     throw await parseErrorResponse(res, Boolean(options.suppressConnectionError))
   }
   const data = (await res.json()) as T
-  maybeNotifyMutation(path, method, options)
+  maybeNotifyMutation(path, method, options, data)
   return { status: res.status, data }
 }
 
@@ -268,7 +372,7 @@ export async function apiPatchOptional<T>(
     throw await parseErrorResponse(res, Boolean(options.suppressConnectionError))
   }
   const data = (await res.json()) as T
-  maybeNotifyMutation(path, 'PATCH', options)
+  maybeNotifyMutation(path, 'PATCH', options, data)
   return data
 }
 
@@ -351,7 +455,7 @@ export async function uploadAttachment(
     throw await parseErrorResponse(res, false)
   }
   const created = (await res.json()) as Attachment
-  notifyDataChanged({ entity: 'attachment', action: 'POST', workspaceId, id: created.id })
+  notifyDataChanged({ entity: 'attachment', action: 'created', workspaceId, id: created.id })
   return created
 }
 

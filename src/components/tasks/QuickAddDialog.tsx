@@ -96,7 +96,13 @@ export function QuickAddDialog({
   const t = useT()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
-  const projects = useReactiveQuery(() => projectRepo.active(workspaceId), [workspaceId]) ?? []
+  const projects =
+    useReactiveQuery(
+      () => (open ? projectRepo.active(workspaceId) : []),
+      [workspaceId, open],
+      undefined,
+      { entities: ['project'], workspaceId },
+    ) ?? []
 
   const [raw, setRaw] = useState('')
   const [notes, setNotes] = useState('')

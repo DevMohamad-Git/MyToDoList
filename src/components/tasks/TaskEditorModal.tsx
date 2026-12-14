@@ -76,19 +76,38 @@ export function TaskEditorModal({
   const t = useT()
   const language = useI18n((s) => s.language)
   const workspaceId = useWorkspaceId()
-  const task = useReactiveQuery(() => (taskId ? taskRepo.get(taskId) : undefined), [taskId])
-  const projects = useReactiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
-  const goals = useReactiveQuery(() => goalRepo.list(workspaceId), [workspaceId]) ?? []
+  const task = useReactiveQuery(
+    () => (taskId ? taskRepo.get(taskId) : undefined),
+    [taskId],
+    undefined,
+    { entities: ['task'], workspaceId },
+  )
+  const projects =
+    useReactiveQuery(
+      () => (open ? projectRepo.list(workspaceId) : []),
+      [workspaceId, open],
+      undefined,
+      { entities: ['project'], workspaceId },
+    ) ?? []
+  const goals =
+    useReactiveQuery(
+      () => (open ? goalRepo.list(workspaceId) : []),
+      [workspaceId, open],
+      undefined,
+      { entities: ['goal'], workspaceId },
+    ) ?? []
   const subtasks =
-    useReactiveQuery(() => (taskId ? taskRepo.subtasks(workspaceId, taskId) : []), [workspaceId, taskId]) ?? []
+    useReactiveQuery(() => (open && taskId ? taskRepo.subtasks(workspaceId, taskId) : []), [workspaceId, taskId, open], undefined, { entities: ['task'], workspaceId }) ?? []
   const timeEntries =
-    useReactiveQuery(() => (taskId ? timeRepo.forTask(taskId) : []), [taskId]) ?? []
+    useReactiveQuery(() => (open && taskId ? timeRepo.forTask(taskId) : []), [taskId, open], undefined, { entities: ['timeEntry'], workspaceId }) ?? []
   const attachments =
-    useReactiveQuery(() => (taskId ? attachmentRepo.forTask(taskId) : []), [taskId]) ?? []
+    useReactiveQuery(() => (open && taskId ? attachmentRepo.forTask(taskId) : []), [taskId, open], undefined, { entities: ['attachment'], workspaceId }) ?? []
   const siblings =
     useReactiveQuery(
-      () => taskRepo.list(workspaceId, { status: ['inbox', 'planned', 'in_progress', 'blocked'] }),
-      [workspaceId],
+      () => (open ? taskRepo.list(workspaceId, { status: ['inbox', 'planned', 'in_progress', 'blocked'] }) : []),
+      [workspaceId, open],
+      undefined,
+      { entities: ['task'], workspaceId },
     ) ?? []
 
   const [tab, setTab] = useState<Tab>('details')

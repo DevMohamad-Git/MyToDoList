@@ -27,6 +27,8 @@ export function TaskNestedSubtasks({
     useReactiveQuery(
       () => taskRepo.subtasks(workspaceId, parentTaskId),
       [workspaceId, parentTaskId],
+      undefined,
+      { entities: ['task'], workspaceId },
     ) ?? []
 
   if (subtasks.length === 0) return null

@@ -83,6 +83,15 @@ function matchesFilter(task: Task, filter: TaskFilter, now: Date): boolean {
   return true
 }
 
+/** Pure in-memory filter + default sort matching `taskRepo.list`. */
+export function filterTasks(
+  rows: Task[],
+  filter: TaskFilter = {},
+  now: Date = new Date(),
+): Task[] {
+  return rows.filter((t) => matchesFilter(t, filter, now)).sort(compareTasks)
+}
+
 function collectSubtreeIds(all: Task[], rootId: ID): ID[] {
   const childrenOf = new Map<ID, ID[]>()
   for (const t of all) {
@@ -178,8 +187,7 @@ export const taskRepo = {
     } else {
       rows = await db.tasks.where('workspaceId').equals(workspaceId).toArray()
     }
-    const now = new Date()
-    return rows.filter((t) => matchesFilter(t, filter, now)).sort(compareTasks)
+    return filterTasks(rows, filter)
   },
 
   /**
@@ -478,90 +486,13 @@ export const taskRepo = {
   async setStatus(id: ID, status: TaskStatus): Promise<Task | undefined> {
     const before = await taskRepo.get(id)
     if (!before) return undefined
-    const closing = CLOSED_TASK_STATUSES.includes(status)
-    const wasClosed = CLOSED_TASK_STATUSES.includes(before.status)
-    const completedAt = status === 'completed' ? (before.completedAt ?? nowISO()) : null
-    const manualProgress =
-      status === 'completed' ? 100 : before.manualProgress === 100 ? null : before.manualProgress
-
-    if (isServerStorage()) {
-      const next = await apiPatchOptional<Task>(`/api/tasks/${encodeURIComponent(id)}`, {
-        status,
-        completedAt,
-        manualProgress,
-      })
-      if (!next) return undefined
-
-      if (status === 'completed' && !wasClosed) {
-        const subs = await taskRepo.subtasks(next.workspaceId, id)
-        await Promise.all(
-          subs
-            .filter((sub) => !CLOSED_TASK_STATUSES.includes(sub.status))
-            .map((sub) =>
-              apiPatchOptional(`/api/tasks/${encodeURIComponent(sub.id)}`, {
-                status: 'completed',
-                completedAt: nowISO(),
-                manualProgress: 100,
-              }),
-            ),
-        )
-        if (next.recurrence) await taskRepo.spawnNextOccurrence(next)
-      }
-      return next
-    }
-
-    const next: Task = {
-      ...before,
-      status,
-      completedAt,
-      // Reaching a terminal state means 100%; reopening drops the override so
-      // progress falls back to being derived from subtasks again.
-      manualProgress,
-      updatedAt: nowISO(),
-    }
-    await db.tasks.put(next)
-
-    if (status === 'completed' && !wasClosed) {
-      await logActivity(next.workspaceId, 'task_completed', 'task', id, `Completed “${next.title}”`, {
-        priority: next.priority,
-        onTime: next.dueDate ? next.completedAt! <= next.dueDate : true,
-      })
-      // Completing a parent closes out its remaining subtasks — leaving them
-      // open would make project progress read below 100% for a done parent.
-      const subs = await taskRepo.subtasks(next.workspaceId, id)
-      for (const sub of subs) {
-        if (!CLOSED_TASK_STATUSES.includes(sub.status)) {
-          await db.tasks.put({
-            ...sub,
-            status: 'completed',
-            completedAt: nowISO(),
-            manualProgress: 100,
-            updatedAt: nowISO(),
-          })
-        }
-      }
-      if (next.recurrence) await taskRepo.spawnNextOccurrence(next)
-    } else if (!closing && wasClosed) {
-      await logActivity(next.workspaceId, 'task_reopened', 'task', id, `Reopened “${next.title}”`)
-    } else if (closing && status === 'cancelled') {
-      await logActivity(next.workspaceId, 'task_updated', 'task', id, `Cancelled “${next.title}”`)
-    } else {
-      await logActivity(
-        next.workspaceId,
-        'task_updated',
-        'task',
-        id,
-        `“${next.title}” moved to ${status.replace('_', ' ')}`,
-        { from: before.status, to: status },
-      )
-    }
-    return next
+    return applyTaskStatus(before, status)
   },
 
   async toggleComplete(id: ID): Promise<Task | undefined> {
     const task = await taskRepo.get(id)
     if (!task) return undefined
-    return taskRepo.setStatus(task.id, task.status === 'completed' ? 'planned' : 'completed')
+    return applyTaskStatus(task, task.status === 'completed' ? 'planned' : 'completed')
   },
 
   /**
@@ -997,6 +928,88 @@ export const taskRepo = {
     }
     await db.tasks.put(task)
   },
+}
+
+async function applyTaskStatus(before: Task, status: TaskStatus): Promise<Task | undefined> {
+  const id = before.id
+  const closing = CLOSED_TASK_STATUSES.includes(status)
+  const wasClosed = CLOSED_TASK_STATUSES.includes(before.status)
+  const completedAt = status === 'completed' ? (before.completedAt ?? nowISO()) : null
+  const manualProgress =
+    status === 'completed' ? 100 : before.manualProgress === 100 ? null : before.manualProgress
+
+  if (isServerStorage()) {
+    const next = await apiPatchOptional<Task>(`/api/tasks/${encodeURIComponent(id)}`, {
+      status,
+      completedAt,
+      manualProgress,
+    })
+    if (!next) return undefined
+
+    if (status === 'completed' && !wasClosed) {
+      const subs = await taskRepo.subtasks(next.workspaceId, id)
+      await Promise.all(
+        subs
+          .filter((sub) => !CLOSED_TASK_STATUSES.includes(sub.status))
+          .map((sub) =>
+            apiPatchOptional(`/api/tasks/${encodeURIComponent(sub.id)}`, {
+              status: 'completed',
+              completedAt: nowISO(),
+              manualProgress: 100,
+            }),
+          ),
+      )
+      if (next.recurrence) await taskRepo.spawnNextOccurrence(next)
+    }
+    return next
+  }
+
+  const next: Task = {
+    ...before,
+    status,
+    completedAt,
+    // Reaching a terminal state means 100%; reopening drops the override so
+    // progress falls back to being derived from subtasks again.
+    manualProgress,
+    updatedAt: nowISO(),
+  }
+  await db.tasks.put(next)
+
+  if (status === 'completed' && !wasClosed) {
+    await logActivity(next.workspaceId, 'task_completed', 'task', id, `Completed “${next.title}”`, {
+      priority: next.priority,
+      onTime: next.dueDate ? next.completedAt! <= next.dueDate : true,
+    })
+    // Completing a parent closes out its remaining subtasks — leaving them
+    // open would make project progress read below 100% for a done parent.
+    const subs = await taskRepo.subtasks(next.workspaceId, id)
+    for (const sub of subs) {
+      if (!CLOSED_TASK_STATUSES.includes(sub.status)) {
+        await db.tasks.put({
+          ...sub,
+          status: 'completed',
+          completedAt: nowISO(),
+          manualProgress: 100,
+          updatedAt: nowISO(),
+        })
+      }
+    }
+    if (next.recurrence) await taskRepo.spawnNextOccurrence(next)
+  } else if (!closing && wasClosed) {
+    await logActivity(next.workspaceId, 'task_reopened', 'task', id, `Reopened “${next.title}”`)
+  } else if (closing && status === 'cancelled') {
+    await logActivity(next.workspaceId, 'task_updated', 'task', id, `Cancelled “${next.title}”`)
+  } else {
+    await logActivity(
+      next.workspaceId,
+      'task_updated',
+      'task',
+      id,
+      `“${next.title}” moved to ${status.replace('_', ' ')}`,
+      { from: before.status, to: status },
+    )
+  }
+  return next
 }
 
 /**

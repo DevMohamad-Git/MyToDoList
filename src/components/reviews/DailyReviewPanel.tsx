@@ -1,4 +1,3 @@
-import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { Check, Copy, HelpCircle, Save, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -15,7 +14,6 @@ import {
 } from '@/components/ui'
 import { computeDayStats } from '@/services/analytics'
 import { ratingFor } from '@/services/scoring'
-import { habitRepo } from '@/storage/habitRepo'
 import { reviewRepo } from '@/storage/reviewRepo'
 import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { useSnapshot } from '@/hooks/useSnapshot'
@@ -189,14 +187,14 @@ export function DailyReviewPanel({
     [snapshot.habits],
   )
 
-  const habitEntries = useReactiveQuery(
-    () => habitRepo.entriesBetween(workspaceId, day, day),
-    [workspaceId, day],
-  ) ?? []
-
   const completedHabitIds = useMemo(
-    () => new Set(habitEntries.filter((e) => e.count > 0).map((e) => e.habitId)),
-    [habitEntries],
+    () =>
+      new Set(
+        (snapshot.habitEntries ?? [])
+          .filter((e) => e.day === day && e.count > 0)
+          .map((e) => e.habitId),
+      ),
+    [snapshot.habitEntries, day],
   )
 
   // Focus sessions for the day

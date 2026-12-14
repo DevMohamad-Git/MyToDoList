@@ -2,6 +2,17 @@ import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { loadSnapshot, type WorkspaceSnapshot } from '@/services/analytics'
 import { useWorkspace } from '@/stores/workspace'
 
+const SNAPSHOT_ENTITIES = [
+  'task',
+  'project',
+  'goal',
+  'habit',
+  'habitEntry',
+  'timeEntry',
+  'focusSession',
+  'dailyReview',
+] as const
+
 /**
  * Reactive workspace snapshot.
  *
@@ -17,5 +28,7 @@ export function useSnapshot(): WorkspaceSnapshot | undefined {
     () => loadSnapshot(workspace),
     // `updatedAt` changes when settings change, which every derivation depends on.
     [workspace.id, workspace.updatedAt],
+    undefined,
+    { entities: SNAPSHOT_ENTITIES, workspaceId: workspace.id },
   )
 }

@@ -1,4 +1,3 @@
-import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   BarChart2,
   Calendar,
@@ -61,6 +60,7 @@ import {
   toPersianDigits,
 } from '@/utils/date'
 import { fireConfetti } from '@/utils/confetti'
+import { byOrderThenCreated } from '@/utils/math'
 import { HabitIcon, HabitIconPicker } from '@/components/habits/HabitIcon'
 import { HabitDetailModal } from '@/components/habits/HabitDetailModal'
 import { HabitNoteModal } from '@/components/habits/HabitNoteModal'
@@ -138,7 +138,10 @@ export function HabitsPage() {
 
   const [timeHorizon, setTimeHorizon] = useState<'endOfMonth' | 'week' | 'past'>('endOfMonth')
 
-  const habits = useReactiveQuery(() => habitRepo.list(workspaceId, true), [workspaceId]) ?? []
+  const habits = useMemo(
+    () => (snapshot ? [...snapshot.habits].sort(byOrderThenCreated) : []),
+    [snapshot],
+  )
   const statsById = useMemo(() => (snapshot ? habitStatsMap(snapshot) : new Map()), [snapshot])
 
   const visible = view === 'active' ? habits.filter((h) => !h.archived) : habits.filter((h) => h.archived)

@@ -124,24 +124,41 @@ export function FocusPage() {
     useReactiveQuery(
       () => taskRepo.list(workspaceId, { status: ['inbox', 'planned', 'in_progress', 'blocked'] }),
       [workspaceId],
+      undefined,
+      { entities: ['task'], workspaceId },
     ) ?? []
 
-  const projects = useReactiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
+  const projects =
+    useReactiveQuery(
+      () => projectRepo.list(workspaceId),
+      [workspaceId],
+      undefined,
+      { entities: ['project'], workspaceId },
+    ) ?? []
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
 
   const todaySessions =
     useReactiveQuery(
       () => focusRepo.forDay(workspaceId, today),
       [workspaceId, today],
+      undefined,
+      { entities: ['focusSession'], workspaceId },
     ) ?? []
 
   const allWorkspaceSessions =
-    useReactiveQuery(() => focusRepo.forWorkspace(workspaceId), [workspaceId]) ?? []
+    useReactiveQuery(
+      () => focusRepo.forWorkspace(workspaceId),
+      [workspaceId],
+      undefined,
+      { entities: ['focusSession'], workspaceId },
+    ) ?? []
 
   const subtasks =
     useReactiveQuery(
       () => (taskId ? taskRepo.subtasks(workspaceId, taskId) : []),
       [workspaceId, taskId],
+      undefined,
+      { entities: ['task'], workspaceId },
     ) ?? []
 
   const focusStreak = useMemo(() => {

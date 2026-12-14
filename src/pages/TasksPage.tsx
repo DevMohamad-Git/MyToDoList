@@ -40,15 +40,29 @@ import {
   SegmentedControl,
   toast,
 } from '@/components/ui'
+import { CLOSED_TASK_STATUSES } from '@/config/constants'
 import { TASKS_PAGE_CONFIG } from '@/config/tasksPageConfig'
 import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useDebounce } from '@/hooks/useDebounce'
 import { fromDayKey } from '@/utils/date'
 import { priorityLabel, useT, type TranslationKey } from '@/i18n'
+import { attachmentRepo } from '@/storage/attachmentRepo'
 import { projectRepo } from '@/storage/projectRepo'
-import { taskRepo, type DeletedTaskSnapshot, type TaskFilter } from '@/storage/taskRepo'
+import {
+  filterTasks,
+  taskRepo,
+  type DeletedTaskSnapshot,
+  type TaskFilter,
+} from '@/storage/taskRepo'
 import { useWorkspaceId } from '@/stores/workspace'
-import { PRIORITIES, type ID, type Priority, type Task, type TaskStatus } from '@/types'
+import {
+  PRIORITIES,
+  type Attachment,
+  type ID,
+  type Priority,
+  type Task,
+  type TaskStatus,
+} from '@/types'
 import { cn } from '@/utils/cn'
 
 /**
@@ -169,21 +183,77 @@ export function TasksPage() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [search])
 
-  // Reactive queries via storage layer
-  const projects = useReactiveQuery(() => projectRepo.list(workspaceId), [workspaceId]) ?? []
-  const tags = useReactiveQuery(() => taskRepo.allTags(workspaceId), [workspaceId]) ?? []
+  // Reactive queries via storage layer (single shared read for tasks + attachments)
+  const projects =
+    useReactiveQuery(
+      () => projectRepo.list(workspaceId),
+      [workspaceId],
+      undefined,
+      { entities: ['project'], workspaceId },
+    ) ?? []
+
+  const workspaceTasks = useReactiveQuery(
+    () => taskRepo.allForWorkspace(workspaceId),
+    [workspaceId],
+    undefined,
+    { entities: ['task'], workspaceId },
+  )
+
+  const workspaceAttachments = useReactiveQuery(
+    () => attachmentRepo.forWorkspace(workspaceId),
+    [workspaceId],
+    [] as Attachment[],
+    { entities: ['attachment'], workspaceId },
+  )
+
+  const tags = useMemo(() => {
+    if (!workspaceTasks) return []
+    const set = new Set<string>()
+    for (const task of workspaceTasks) {
+      for (const tagName of task.tags) set.add(tagName)
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b))
+  }, [workspaceTasks])
 
   // Phase 1: Real workspace-level stats (not scoped to temporary UI filters)
-  const globalCounts = useReactiveQuery(
-    () => taskRepo.workspaceCounts(workspaceId),
-    [workspaceId],
-  )
+  const globalCounts = useMemo(() => {
+    if (!workspaceTasks) return undefined
+    const now = new Date()
+    let inbox = 0
+    let blocked = 0
+    let overdue = 0
+    let open = 0
+    for (const task of workspaceTasks) {
+      if (task.archived) continue
+      const isClosed = CLOSED_TASK_STATUSES.includes(task.status)
+      if (!isClosed) open++
+      if (task.status === 'inbox') inbox++
+      if (task.status === 'blocked') blocked++
+      if (!isClosed && task.dueDate && new Date(task.dueDate) < now) overdue++
+    }
+    return { inbox, blocked, overdue, open, total: workspaceTasks.length }
+  }, [workspaceTasks])
 
   // Phase 1: Subtask and attachment metadata counts without N+1 queries
-  const metadataCounts = useReactiveQuery(
-    () => taskRepo.getMetadataCounts(workspaceId),
-    [workspaceId],
-  )
+  const metadataCounts = useMemo(() => {
+    if (!workspaceTasks) return undefined
+    const subtasks = new Map<ID, { total: number; completed: number }>()
+    for (const task of workspaceTasks) {
+      if (task.parentTaskId) {
+        const current = subtasks.get(task.parentTaskId) ?? { total: 0, completed: 0 }
+        current.total++
+        if (task.status === 'completed') current.completed++
+        subtasks.set(task.parentTaskId, current)
+      }
+    }
+    const attachments = new Map<ID, number>()
+    for (const att of workspaceAttachments) {
+      if (att.taskId) {
+        attachments.set(att.taskId, (attachments.get(att.taskId) ?? 0) + 1)
+      }
+    }
+    return { subtasks, attachments }
+  }, [workspaceTasks, workspaceAttachments])
 
   // Memoized query filter
   const filter: TaskFilter = useMemo(() => {
@@ -227,9 +297,9 @@ export function TasksPage() {
     return base
   }, [statusView, debouncedSearch, search, projectId, priority, tag, today])
 
-  const rawTasks = useReactiveQuery(
-    () => taskRepo.list(workspaceId, filter),
-    [workspaceId, filter],
+  const rawTasks = useMemo(
+    () => (workspaceTasks ? filterTasks(workspaceTasks, filter) : undefined),
+    [workspaceTasks, filter],
   )
 
   // Phase 3: Sort tasks

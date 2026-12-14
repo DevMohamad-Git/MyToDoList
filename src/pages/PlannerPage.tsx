@@ -63,7 +63,7 @@ import {
 import { CLOSED_TASK_STATUSES } from '@/config/constants'
 import { priorityLabel, useT } from '@/i18n'
 import { projectRepo } from '@/storage/projectRepo'
-import { taskRepo } from '@/storage/taskRepo'
+import { filterTasks, taskRepo } from '@/storage/taskRepo'
 import { useSettings, useWorkspaceId } from '@/stores/workspace'
 import type { DayKey, Priority, Project, Task } from '@/types'
 import { cn } from '@/utils/cn'
@@ -246,35 +246,35 @@ export function PlannerPage() {
     }
   }
 
-  const { start, end } = dayRange(day)
-  const scheduled =
-    useReactiveQuery(
-      () => taskRepo.scheduledBetween(workspaceId, toISO(start), toISO(end)),
-      [workspaceId, day],
-    ) ?? []
-  const backlogSource =
-    useReactiveQuery(
-      () =>
-        taskRepo.list(workspaceId, {
-          status: ['inbox', 'planned', 'in_progress', 'blocked'],
-          scheduled: false,
-        }),
-      [workspaceId],
-    ) ?? []
-  const allOpen =
-    useReactiveQuery(
-      () =>
-        taskRepo.list(workspaceId, {
-          status: ['inbox', 'planned', 'in_progress', 'blocked'],
-        }),
-      [workspaceId],
-    ) ?? []
+  // Single shared reactive read of workspace tasks; day, backlog, and open views derive in memory.
+  const workspaceTasks = useReactiveQuery(
+    () => taskRepo.allForWorkspace(workspaceId),
+    [workspaceId],
+    [] as Task[],
+    { entities: ['task'], workspaceId },
+  )
 
-  const workspaceTasks =
-    useReactiveQuery(
-      () => (viewMode === 'day' ? [] : taskRepo.allForWorkspace(workspaceId)),
-      [workspaceId, viewMode],
-    ) ?? []
+  const scheduled = useMemo(() => {
+    const { start, end } = dayRange(day)
+    const startISO = toISO(start)
+    const endISO = toISO(end)
+    return workspaceTasks.filter((t) =>
+      Boolean(t.startDate && t.startDate >= startISO && t.startDate <= endISO),
+    )
+  }, [workspaceTasks, day])
+
+  const allOpen = useMemo(
+    () =>
+      filterTasks(workspaceTasks, {
+        status: ['inbox', 'planned', 'in_progress', 'blocked'],
+      }),
+    [workspaceTasks],
+  )
+
+  const backlogSource = useMemo(
+    () => allOpen.filter((t) => !t.startDate),
+    [allOpen],
+  )
 
   const { weekStartDay, weekEndDay, weekDayKeys } = useMemo(() => {
     const { start: wsStart, end: wsEnd } = weekRange(fromDayKey(day), settings.planning.weekStartsOn)
@@ -321,6 +321,8 @@ export function PlannerPage() {
       return new Map(rows.map((p) => [p.id, p]))
     },
     [workspaceId],
+    undefined,
+    { entities: ['project'], workspaceId },
   )
 
   // Monitor when red current time line enters a task's timeframe

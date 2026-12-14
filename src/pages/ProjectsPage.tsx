@@ -469,6 +469,8 @@ export function CreateProjectModal({
   const queriedGoals = useReactiveQuery(
     () => (open && goalsProp === undefined && workspaceId ? goalRepo.list(workspaceId, ['active']) : []),
     [workspaceId, open, goalsProp],
+    undefined,
+    { entities: ['goal'], workspaceId },
   )
 
   const activeGoals = useMemo(

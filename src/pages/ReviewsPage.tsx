@@ -57,8 +57,14 @@ export function ReviewsPage() {
     }
   }, [todayStr, currentWeekStart])
 
-  const allDaily = useReactiveQuery(() => reviewRepo.allDaily(workspaceId), [workspaceId]) ?? []
-  const allWeekly = useReactiveQuery(() => reviewRepo.allWeekly(workspaceId), [workspaceId]) ?? []
+  const allDaily = useMemo(() => snapshot?.dailyReviews ?? [], [snapshot])
+  const allWeekly =
+    useReactiveQuery(
+      () => reviewRepo.allWeekly(workspaceId),
+      [workspaceId],
+      undefined,
+      { entities: ['weeklyReview'], workspaceId },
+    ) ?? []
 
   const existingDaily = useMemo(
     () => allDaily.find((r) => r.day === day),

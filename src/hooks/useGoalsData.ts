@@ -36,6 +36,8 @@ export interface GoalsData {
   portfolioSummary: GoalsPortfolioSummary
 }
 
+const GOALS_DATA_ENTITIES = ['goal', 'project', 'task', 'habit', 'habitEntry'] as const
+
 /**
  * High-performance, isolated reactive data hook for goals.
  *
@@ -71,6 +73,8 @@ export function useGoalsData(workspaceId: ID): {
       }
     },
     [workspaceId],
+    undefined,
+    { entities: GOALS_DATA_ENTITIES, workspaceId },
   )
 
   const data = useMemo<GoalsData | null>(() => {

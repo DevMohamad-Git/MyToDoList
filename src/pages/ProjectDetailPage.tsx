@@ -95,12 +95,16 @@ export function ProjectDetailPage() {
   const project = useReactiveQuery(
     async () => (projectId ? ((await projectRepo.get(projectId)) ?? null) : null),
     [projectId],
+    undefined,
+    { entities: ['project'], workspaceId },
   )
   const tasks =
     useReactiveQuery(
       () =>
         projectId ? taskRepo.byProject(workspaceId, projectId) : Promise.resolve([] as Task[]),
       [workspaceId, projectId],
+      undefined,
+      { entities: ['task'], workspaceId },
     ) ?? []
   const minutes = useReactiveQuery(
     () =>
@@ -108,12 +112,16 @@ export function ProjectDetailPage() {
         ? timeRepo.totalForProject(projectId)
         : Promise.resolve(0),
     [projectId],
+    undefined,
+    { entities: ['timeEntry'], workspaceId },
   )
 
   // Linked goals query
   const goals = useReactiveQuery(
     () => goalRepo.list(workspaceId),
     [workspaceId],
+    undefined,
+    { entities: ['goal'], workspaceId },
   ) ?? []
 
   const linkedGoals = useMemo(

@@ -90,7 +90,13 @@ export function AchievementsPage() {
   const [sortBy, setSortBy] = useState<SortOption>('closest')
 
   // Reactive DB ledger for earn-dates
-  const earned = useReactiveQuery(() => achievementRepo.list(workspaceId), [workspaceId]) ?? []
+  const earnedQuery = useReactiveQuery(
+    () => achievementRepo.list(workspaceId),
+    [workspaceId],
+    undefined,
+    { entities: ['achievement'], workspaceId },
+  )
+  const earned = useMemo(() => earnedQuery ?? [], [earnedQuery])
 
   // High-performance evaluation with precomputed index
   const progress = useMemo(
@@ -120,7 +126,7 @@ export function AchievementsPage() {
 
   // Batch sync newly unlocked achievements without render-blocking loops
   useEffect(() => {
-    if (!progress || progress.length === 0) return
+    if (!progress || progress.length === 0 || earnedQuery === undefined) return
 
     const newlyUnlocked = progress
       .filter((item) => item.unlocked && !syncedKeysRef.current.has(item.definition.key))
@@ -148,7 +154,7 @@ export function AchievementsPage() {
         }
       }
     })()
-  }, [progress, workspaceId, t])
+  }, [progress, earnedQuery, workspaceId, t])
 
   // "Almost There" Spotlight: Achievements between 50% and 99%
   const almostThere = useMemo(() => {
