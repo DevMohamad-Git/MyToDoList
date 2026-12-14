@@ -1,8 +1,11 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
+const execFileAsync = promisify(execFile)
 const IS_WINDOWS = process.platform === 'win32'
+const STAT_BATCH_SIZE = 32
 
 /**
  * Verify that the root/drive of `dataDir` exists without creating any folders.
@@ -97,6 +100,33 @@ export function getDataDirAttributes(dataDir) {
 }
 
 /**
+ * Asynchronously inspect whether `dataDir` exists and has Windows Hidden / System attributes.
+ */
+export async function getDataDirAttributesAsync(dataDir) {
+  const resolved = path.resolve(dataDir)
+  try {
+    await fs.promises.access(resolved, fs.constants.F_OK)
+  } catch {
+    return { exists: false, hidden: false, system: false }
+  }
+  if (!IS_WINDOWS) {
+    return { exists: true, hidden: false, system: false }
+  }
+  try {
+    const { stdout } = await execFileAsync('attrib', [resolved], { windowsHide: true, encoding: 'utf8' })
+    const line = stdout.split(/\r?\n/).find((l) => l.trim().length > 0) || ''
+    const attrCols = line.slice(0, 20)
+    return {
+      exists: true,
+      hidden: attrCols.includes('H'),
+      system: attrCols.includes('S'),
+    }
+  } catch {
+    return { exists: true, hidden: false, system: false }
+  }
+}
+
+/**
  * Open `dataDir` in Windows Explorer.
  */
 export function openDataDirInExplorer(dataDir, spawnFn = spawn) {
@@ -152,6 +182,122 @@ function getFileSize(filePath) {
     return fs.statSync(filePath).size
   } catch {
     return 0
+  }
+}
+
+async function getFileSizeAsync(filePath) {
+  try {
+    const stat = await fs.promises.stat(filePath)
+    return stat.size
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * Asynchronously walk a directory tree using `fs.promises` without blocking the event loop.
+ */
+export async function walkDirectoryStatsAsync(dirPath) {
+  let fileCount = 0
+  let totalBytes = 0
+  const stack = [dirPath]
+
+  while (stack.length > 0) {
+    const current = stack.pop()
+    let entries
+    try {
+      entries = await fs.promises.readdir(current, { withFileTypes: true })
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+        continue
+      }
+      throw err
+    }
+
+    const filePaths = []
+    for (const entry of entries) {
+      if (entry.name.includes('.tmp.')) continue
+      const fullPath = path.join(current, entry.name)
+      if (entry.isDirectory()) {
+        stack.push(fullPath)
+      } else if (entry.isFile()) {
+        filePaths.push(fullPath)
+      }
+    }
+
+    for (let i = 0; i < filePaths.length; i += STAT_BATCH_SIZE) {
+      const batch = filePaths.slice(i, i + STAT_BATCH_SIZE)
+      const sizes = await Promise.all(
+        batch.map(async (filePath) => {
+          try {
+            const stat = await fs.promises.stat(filePath)
+            return stat.size
+          } catch {
+            return null
+          }
+        }),
+      )
+      for (const size of sizes) {
+        if (size !== null) {
+          fileCount += 1
+          totalBytes += size
+        }
+      }
+    }
+  }
+
+  return { fileCount, totalBytes }
+}
+
+/**
+ * Asynchronously collect sizes and attribute status for `flowos.db`, `blobs/`, and `backups/`.
+ */
+export async function getStorageStatsAsync(dataDir, dbInfo = {}) {
+  const resolved = path.resolve(dataDir)
+  const dbPath = path.join(resolved, 'flowos.db')
+  const walPath = `${dbPath}-wal`
+  const shmPath = `${dbPath}-shm`
+  const blobsDir = path.join(resolved, 'blobs')
+  const backupsDir = path.join(resolved, 'backups')
+
+  const [attrs, dbSizeBytes, walSizeBytes, shmSizeBytes, attachments, backups] = await Promise.all([
+    getDataDirAttributesAsync(resolved),
+    getFileSizeAsync(dbPath),
+    getFileSizeAsync(walPath),
+    getFileSizeAsync(shmPath),
+    walkDirectoryStatsAsync(blobsDir),
+    walkDirectoryStatsAsync(backupsDir),
+  ])
+
+  const databaseTotalBytes = dbSizeBytes + walSizeBytes + shmSizeBytes
+
+  return {
+    dataDir: resolved,
+    exists: attrs.exists,
+    hidden: attrs.hidden,
+    system: attrs.system,
+    database: {
+      ok: dbInfo.ok ?? true,
+      path: dbPath,
+      sizeBytes: dbSizeBytes,
+      walSizeBytes,
+      shmSizeBytes,
+      totalBytes: databaseTotalBytes,
+      journalMode: dbInfo.journalMode ?? 'wal',
+      foreignKeys: dbInfo.foreignKeys ?? true,
+      tablesCount: dbInfo.tablesCount ?? 16,
+    },
+    attachments: {
+      dir: blobsDir,
+      fileCount: attachments.fileCount,
+      totalBytes: attachments.totalBytes,
+    },
+    backups: {
+      dir: backupsDir,
+      fileCount: backups.fileCount,
+      totalBytes: backups.totalBytes,
+    },
+    totalBytes: databaseTotalBytes + attachments.totalBytes + backups.totalBytes,
   }
 }
 

@@ -40,12 +40,40 @@ function getFileSize(filePath) {
   }
 }
 
+export const DEFAULT_STORAGE_ATTACHMENTS_LIMIT = 100
+export const MAX_STORAGE_ATTACHMENTS_LIMIT = 500
+const ACCESS_BATCH_SIZE = 16
+
+async function pathExistsAsync(targetPath) {
+  try {
+    await fs.promises.access(targetPath, fs.constants.F_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
- * List attachments sorted largest-to-smallest, enriched with workspace/task/project titles.
+ * Count total stored attachments (optionally scoped to `workspaceId`).
  */
-export function listStorageAttachments(db, dataDir, workspaceId = null) {
-  const whereClause = workspaceId ? 'WHERE a.workspaceId = ?' : ''
+export function countStorageAttachments(db, workspaceId = null) {
+  const whereClause = workspaceId ? 'WHERE workspaceId = ?' : ''
   const params = workspaceId ? [workspaceId] : []
+  const row = db.prepare(`SELECT COUNT(*) AS cnt FROM attachments ${whereClause}`).get(...params)
+  return Number(row?.cnt ?? 0)
+}
+
+/**
+ * Asynchronously list attachments sorted largest-to-smallest, enriched with workspace/task/project titles,
+ * checking blob presence with `fs.promises.access` and supporting `limit` / `offset` pagination.
+ */
+export async function listStorageAttachments(db, dataDir, workspaceId = null, options = {}) {
+  const rawLimit = options.limit ?? DEFAULT_STORAGE_ATTACHMENTS_LIMIT
+  const limit = Math.max(1, Math.min(MAX_STORAGE_ATTACHMENTS_LIMIT, Math.floor(Number(rawLimit) || DEFAULT_STORAGE_ATTACHMENTS_LIMIT)))
+  const offset = Math.max(0, Math.floor(Number(options.offset) || 0))
+
+  const whereClause = workspaceId ? 'WHERE a.workspaceId = ?' : ''
+  const params = workspaceId ? [workspaceId, limit, offset] : [limit, offset]
   const rows = db
     .prepare(
       `SELECT
@@ -58,36 +86,48 @@ export function listStorageAttachments(db, dataDir, workspaceId = null) {
        LEFT JOIN tasks t ON t.id = a.taskId
        LEFT JOIN projects p ON p.id = a.projectId
        ${whereClause}
-       ORDER BY a.size DESC, a.createdAt DESC`,
+       ORDER BY a.size DESC, a.createdAt DESC
+       LIMIT ? OFFSET ?`,
     )
     .all(...params)
 
-  return rows.map((row) => {
-    let blobExists = false
-    try {
-      const target = resolveBlobPath(dataDir, row.workspaceId, row.id)
-      blobExists = fs.existsSync(target)
-    } catch {
-      blobExists = false
+  const results = new Array(rows.length)
+  for (let i = 0; i < rows.length; i += ACCESS_BATCH_SIZE) {
+    const batch = rows.slice(i, i + ACCESS_BATCH_SIZE)
+    const mappedBatch = await Promise.all(
+      batch.map(async (row) => {
+        let blobExists = false
+        try {
+          const target = resolveBlobPath(dataDir, row.workspaceId, row.id)
+          blobExists = await pathExistsAsync(target)
+        } catch {
+          blobExists = false
+        }
+        return {
+          id: row.id,
+          workspaceId: row.workspaceId,
+          workspaceName: row.workspaceName ?? '',
+          taskId: row.taskId ?? null,
+          taskTitle: row.taskTitle ?? null,
+          projectId: row.projectId ?? null,
+          projectName: row.projectName ?? null,
+          filename: row.filename,
+          mimeType: row.mimeType,
+          size: Number(row.size ?? 0),
+          storage: row.storage,
+          blobKey: row.blobKey ?? null,
+          filePath: row.filePath ?? null,
+          blobExists,
+          createdAt: row.createdAt,
+        }
+      }),
+    )
+    for (let j = 0; j < mappedBatch.length; j += 1) {
+      results[i + j] = mappedBatch[j]
     }
-    return {
-      id: row.id,
-      workspaceId: row.workspaceId,
-      workspaceName: row.workspaceName ?? '',
-      taskId: row.taskId ?? null,
-      taskTitle: row.taskTitle ?? null,
-      projectId: row.projectId ?? null,
-      projectName: row.projectName ?? null,
-      filename: row.filename,
-      mimeType: row.mimeType,
-      size: Number(row.size ?? 0),
-      storage: row.storage,
-      blobKey: row.blobKey ?? null,
-      filePath: row.filePath ?? null,
-      blobExists,
-      createdAt: row.createdAt,
-    }
-  })
+  }
+
+  return results
 }
 
 /**

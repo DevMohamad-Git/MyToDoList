@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspaceId);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_status ON tasks(workspaceId, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_archived_status ON tasks(workspaceId, archived, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_project ON tasks(workspaceId, projectId);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_parent ON tasks(workspaceId, parentTaskId);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_dueDate ON tasks(workspaceId, dueDate);
@@ -174,6 +175,7 @@ CREATE TABLE IF NOT EXISTS timeEntries (
 CREATE INDEX IF NOT EXISTS idx_timeEntries_workspace ON timeEntries(workspaceId);
 CREATE INDEX IF NOT EXISTS idx_timeEntries_ws_day ON timeEntries(workspaceId, day);
 CREATE INDEX IF NOT EXISTS idx_timeEntries_ws_task ON timeEntries(workspaceId, taskId);
+CREATE INDEX IF NOT EXISTS idx_timeEntries_ws_project ON timeEntries(workspaceId, projectId);
 CREATE INDEX IF NOT EXISTS idx_timeEntries_task ON timeEntries(taskId);
 CREATE INDEX IF NOT EXISTS idx_timeEntries_project ON timeEntries(projectId);
 CREATE INDEX IF NOT EXISTS idx_timeEntries_startTime ON timeEntries(startTime);
@@ -198,6 +200,7 @@ CREATE TABLE IF NOT EXISTS focusSessions (
 CREATE INDEX IF NOT EXISTS idx_focusSessions_workspace ON focusSessions(workspaceId);
 CREATE INDEX IF NOT EXISTS idx_focusSessions_ws_day ON focusSessions(workspaceId, day);
 CREATE INDEX IF NOT EXISTS idx_focusSessions_ws_task ON focusSessions(workspaceId, taskId);
+CREATE INDEX IF NOT EXISTS idx_focusSessions_ws_project ON focusSessions(workspaceId, projectId);
 CREATE INDEX IF NOT EXISTS idx_focusSessions_ws_start ON focusSessions(workspaceId, startTime);
 CREATE INDEX IF NOT EXISTS idx_focusSessions_task ON focusSessions(taskId);
 CREATE INDEX IF NOT EXISTS idx_focusSessions_project ON focusSessions(projectId);

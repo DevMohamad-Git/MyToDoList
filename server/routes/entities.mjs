@@ -517,19 +517,80 @@ export function createEntitiesRouter(store, eventBus) {
       if (parts[1] === 'attachments' && (parts.length === 3 || (parts.length === 4 && (parts[3] === 'content' || parts[3] === 'download')))) {
         const id = parts[2]
         if (parts.length === 4 && method === 'GET') {
-          const content = store.attachments.readContent(id)
-          if (!content) {
+          const opened = await store.attachments.openContentStream(id)
+          if (!opened) {
             sendJson(res, 404, { ok: false, error: 'Attachment not found' })
             return true
           }
-          const safeFilename = encodeURIComponent(content.attachment.filename || 'attachment')
-          res.writeHead(200, {
-            'Content-Type': content.attachment.mimeType || 'application/octet-stream',
-            'Content-Length': content.buffer.length,
-            'Content-Disposition': `inline; filename*=UTF-8''${safeFilename}`,
-            'Cache-Control': 'no-store',
+          const { attachment, stream, size } = opened
+          const safeFilename = encodeURIComponent(attachment.filename || 'attachment')
+          const disposition = parts[3] === 'download' ? 'attachment' : 'inline'
+
+          await new Promise((resolve) => {
+            let settled = false
+            const cleanup = () => {
+              res.off('close', onResClose)
+              res.off('error', onResError)
+              res.off('finish', onResFinish)
+              stream.off('error', onStreamError)
+              stream.off('open', onStreamOpen)
+            }
+            const done = () => {
+              if (settled) return
+              settled = true
+              cleanup()
+              resolve()
+            }
+            const onResFinish = () => {
+              done()
+            }
+            const onResClose = () => {
+              if (!res.writableFinished) {
+                stream.destroy()
+              }
+              done()
+            }
+            const onResError = () => {
+              stream.destroy()
+              done()
+            }
+            const onStreamError = (err) => {
+              stream.destroy()
+              if (!res.headersSent) {
+                if (err && err.code === 'ENOENT') {
+                  sendJson(res, 404, { ok: false, error: 'Attachment not found' })
+                } else {
+                  sendJson(res, 500, {
+                    ok: false,
+                    error: err instanceof Error ? err.message : 'Failed to stream attachment',
+                  })
+                }
+              } else if (!res.writableEnded) {
+                res.destroy(err)
+              }
+              done()
+            }
+            const onStreamOpen = () => {
+              if (settled || res.destroyed) {
+                stream.destroy()
+                done()
+                return
+              }
+              res.writeHead(200, {
+                'Content-Type': attachment.mimeType || 'application/octet-stream',
+                'Content-Length': size,
+                'Content-Disposition': `${disposition}; filename*=UTF-8''${safeFilename}`,
+                'Cache-Control': 'no-store',
+              })
+              stream.pipe(res)
+            }
+
+            res.on('close', onResClose)
+            res.on('error', onResError)
+            res.on('finish', onResFinish)
+            stream.on('error', onStreamError)
+            stream.once('open', onStreamOpen)
           })
-          res.end(content.buffer)
           return true
         }
         if (parts.length === 3 && method === 'GET') {

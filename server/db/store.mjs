@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { deleteBlob, deleteWorkspaceBlobs, readBlob, writeBlob } from '../storage/blobs.mjs'
+import { deleteBlob, deleteWorkspaceBlobs, openBlobReadStream, readBlob, writeBlob } from '../storage/blobs.mjs'
 import { runTransaction } from './database.mjs'
 
 function nowISO() {
@@ -1079,6 +1079,13 @@ export function createFlowStore(db, dataDir) {
       const buffer = readBlob(dataDir, att.workspaceId, att.id)
       if (!buffer) return null
       return { attachment: att, buffer }
+    },
+    async openContentStream(id) {
+      const att = attachments.get(id)
+      if (!att) return null
+      const blob = await openBlobReadStream(dataDir, att.workspaceId, att.id)
+      if (!blob) return null
+      return { attachment: att, ...blob }
     },
     remove(id) {
       const att = attachments.get(id)

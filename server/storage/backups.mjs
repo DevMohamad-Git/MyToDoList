@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { backup as sqliteBackup } from 'node:sqlite'
-import { removeFileIfExists, writeFileAtomicSync } from './safeFs.mjs'
+import { removeFileIfExists, removeFileIfExistsAsync, writeFileAtomic } from './safeFs.mjs'
 
 export const EXPORT_FORMAT = 'flow-os.workspace'
 export const EXPORT_VERSION = 1
@@ -10,6 +10,7 @@ export const SCHEMA_VERSION = 2
 export const LATEST_BACKUP_FILENAME = 'flowos-latest.json'
 export const MAX_DAILY_BACKUPS = 5
 export const AUTO_BACKUP_DEBOUNCE_MS = 10_000
+export const AUTO_BACKUP_MIN_INTERVAL_MS = 60_000
 export const BACKUP_STATE_META_KEY = 'serverAutoBackupState'
 
 const DAILY_JSON_RE = /^flowos-(\d{4}-\d{2}-\d{2})\.json$/
@@ -353,15 +354,30 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
 }
 
 /**
+ * Compute deterministic SHA-256 hash directly from an already-serialized compact JSON buffer
+ * by excluding the volatile `exportedAt` timestamp without cloning or re-serializing the bundle.
+ */
+export function hashSerializedBundle(jsonBuf, exportedAt) {
+  const hasher = crypto.createHash('sha256')
+  if (typeof exportedAt === 'string' && exportedAt.length > 0) {
+    const token = Buffer.from(`"exportedAt":${JSON.stringify(exportedAt)}`, 'utf8')
+    const idx = jsonBuf.indexOf(token)
+    if (idx !== -1) {
+      hasher.update(jsonBuf.subarray(0, idx))
+      hasher.update(jsonBuf.subarray(idx + token.length))
+      return hasher.digest('hex')
+    }
+  }
+  hasher.update(jsonBuf)
+  return hasher.digest('hex')
+}
+
+/**
  * Compute deterministic SHA-256 hash of a workspace export bundle excluding volatile fields.
  */
 export function computeBundleHash(bundle) {
-  const canonical = {
-    ...bundle,
-    exportedAt: '',
-    statistics: undefined,
-  }
-  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex')
+  const jsonBuf = Buffer.from(JSON.stringify(bundle), 'utf8')
+  return hashSerializedBundle(jsonBuf, bundle?.exportedAt)
 }
 
 /**
@@ -440,6 +456,49 @@ export function listBackupFiles(dataDir) {
 }
 
 /**
+ * Asynchronously list all backup files in `<dataDir>/backups/` with size and timestamps.
+ */
+export async function listBackupFilesAsync(dataDir) {
+  const backupsDir = path.resolve(dataDir, 'backups')
+  let entries
+  try {
+    entries = await fs.promises.readdir(backupsDir, { withFileTypes: true })
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return []
+    throw err
+  }
+
+  const fileEntries = entries.filter((entry) => entry.isFile() && !entry.name.includes('.tmp.'))
+  const settled = await Promise.all(
+    fileEntries.map(async (entry) => {
+      const fullPath = path.join(backupsDir, entry.name)
+      try {
+        const stat = await fs.promises.stat(fullPath)
+        const kind = classifyBackupKind(entry.name)
+        return {
+          filename: entry.name,
+          sizeBytes: stat.size,
+          modifiedAt: stat.mtime.toISOString(),
+          createdAt: stat.birthtime ? stat.birthtime.toISOString() : stat.mtime.toISOString(),
+          kind,
+          isLatest: entry.name === LATEST_BACKUP_FILENAME,
+        }
+      } catch {
+        return null
+      }
+    }),
+  )
+
+  return settled.filter(Boolean).sort((a, b) => {
+    if (a.isLatest && !b.isLatest) return -1
+    if (!a.isLatest && b.isLatest) return 1
+    const timeDiff = b.modifiedAt.localeCompare(a.modifiedAt)
+    if (timeDiff !== 0) return timeDiff
+    return b.filename.localeCompare(a.filename)
+  })
+}
+
+/**
  * Safely delete a backup file inside `<dataDir>/backups/`.
  */
 export function deleteBackupFile(dataDir, filename) {
@@ -465,6 +524,15 @@ export function selectBackupsToPrune(filenames, pattern, keep = MAX_DAILY_BACKUP
   return matched.slice(Math.max(0, keep))
 }
 
+async function pathExistsAsync(targetPath) {
+  try {
+    await fs.promises.access(targetPath, fs.constants.F_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function writeDailyDatabaseBackupAtomic(db, backupsDir, dayKey) {
   const filename = `flowos-${dayKey}.db`
   const targetPath = path.join(backupsDir, filename)
@@ -473,10 +541,10 @@ async function writeDailyDatabaseBackupAtomic(db, backupsDir, dayKey) {
 
   try {
     await sqliteBackup(db, tmpPath)
-    fs.renameSync(tmpPath, targetPath)
+    await fs.promises.rename(tmpPath, targetPath)
     return { filename, targetPath }
   } catch (err) {
-    removeFileIfExists(tmpPath)
+    await removeFileIfExistsAsync(tmpPath)
     throw err
   }
 }
@@ -534,14 +602,23 @@ export function createAutoBackupManager({
   db,
   dataDir,
   debounceMs = AUTO_BACKUP_DEBOUNCE_MS,
+  minIntervalMs,
   maxDailyBackups = MAX_DAILY_BACKUPS,
   enabled = true,
   todayKeyFn = () => formatLocalDayKey(),
+  onBackupWritten = null,
 }) {
   const backupsDir = path.resolve(dataDir, 'backups')
+  const effectiveMinIntervalMs =
+    minIntervalMs !== undefined
+      ? Math.max(0, Number(minIntervalMs) || 0)
+      : debounceMs >= 1000
+        ? AUTO_BACKUP_MIN_INTERVAL_MS
+        : 0
   let pendingTimer = null
   let pendingWorkspaceId = null
   let inFlightPromise = null
+  let lastAutoWriteAtMs = 0
   let disposed = false
 
   function getStatus() {
@@ -549,6 +626,7 @@ export function createAutoBackupManager({
     return {
       enabled,
       debounceMs,
+      minIntervalMs: effectiveMinIntervalMs,
       maxDailyBackups,
       backupsDir,
       isBackingUp: Boolean(inFlightPromise),
@@ -577,43 +655,44 @@ export function createAutoBackupManager({
       return { status: 'no_workspace' }
     }
 
-    const hash = computeBundleHash(bundle)
+    // Single compact serialization + direct hash from the same buffer (halves peak RAM)
+    const jsonBuf = Buffer.from(JSON.stringify(bundle), 'utf8')
+    const hash = hashSerializedBundle(jsonBuf, bundle.exportedAt)
     const prev = readBackupState(db)
     const dayKey = todayKeyFn()
     const dailyJsonFilename = `flowos-${dayKey}.json`
     const latestPath = path.join(backupsDir, LATEST_BACKUP_FILENAME)
     const dailyJsonPath = path.join(backupsDir, dailyJsonFilename)
 
-    if (
-      !force &&
-      prev.lastHash === hash &&
-      prev.lastWorkspaceId === targetWsId &&
-      fs.existsSync(latestPath) &&
-      fs.existsSync(dailyJsonPath)
-    ) {
-      return { status: 'unchanged', hash, workspaceId: targetWsId }
+    if (!force && prev.lastHash === hash && prev.lastWorkspaceId === targetWsId) {
+      const [latestExists, dailyExists] = await Promise.all([
+        pathExistsAsync(latestPath),
+        pathExistsAsync(dailyJsonPath),
+      ])
+      if (latestExists && dailyExists) {
+        return { status: 'unchanged', hash, workspaceId: targetWsId }
+      }
     }
 
     try {
-      fs.mkdirSync(backupsDir, { recursive: true })
-      const jsonText = JSON.stringify(bundle, null, 2)
-      const jsonBuf = Buffer.from(jsonText, 'utf8')
+      await fs.promises.mkdir(backupsDir, { recursive: true })
 
-      writeFileAtomicSync(latestPath, jsonBuf)
-      writeFileAtomicSync(dailyJsonPath, jsonBuf)
+      await writeFileAtomic(latestPath, jsonBuf)
+      await writeFileAtomic(dailyJsonPath, jsonBuf)
       const dbBackup = await writeDailyDatabaseBackupAtomic(db, backupsDir, dayKey)
 
-      const existingFiles = fs.readdirSync(backupsDir)
+      const existingFiles = await fs.promises.readdir(backupsDir)
       const jsonToPrune = selectBackupsToPrune(existingFiles, DAILY_JSON_RE, maxDailyBackups)
       const dbToPrune = selectBackupsToPrune(existingFiles, DAILY_DB_RE, maxDailyBackups)
       let pruned = 0
       for (const oldName of [...jsonToPrune, ...dbToPrune]) {
-        if (removeFileIfExists(path.join(backupsDir, oldName))) {
+        if (await removeFileIfExistsAsync(path.join(backupsDir, oldName))) {
           pruned += 1
         }
       }
 
-      const timestamp = new Date().toISOString()
+      lastAutoWriteAtMs = Date.now()
+      const timestamp = new Date(lastAutoWriteAtMs).toISOString()
       writeBackupState(db, {
         lastBackupAt: timestamp,
         lastHash: hash,
@@ -622,6 +701,7 @@ export function createAutoBackupManager({
         lastWorkspaceId: targetWsId,
         lastError: null,
       })
+      onBackupWritten?.()
 
       return {
         status: 'written',
@@ -651,16 +731,24 @@ export function createAutoBackupManager({
 
   async function runNow(opts = {}) {
     clearPending()
-    if (inFlightPromise) {
-      await inFlightPromise
-    }
-    const promise = executeBackup(opts).finally(() => {
-      if (inFlightPromise === promise) {
+    const prevRun = inFlightPromise
+    let currentRun
+    currentRun = (async () => {
+      if (prevRun) {
+        try {
+          await prevRun
+        } catch {
+          // Ignore previous run errors before executing next queued backup
+        }
+      }
+      return executeBackup(opts)
+    })().finally(() => {
+      if (inFlightPromise === currentRun) {
         inFlightPromise = null
       }
     })
-    inFlightPromise = promise
-    return promise
+    inFlightPromise = currentRun
+    return currentRun
   }
 
   function schedule(workspaceId = null) {
@@ -671,12 +759,24 @@ export function createAutoBackupManager({
     if (workspaceId) {
       pendingWorkspaceId = workspaceId
     }
+    const elapsedSinceWrite = lastAutoWriteAtMs > 0 ? Date.now() - lastAutoWriteAtMs : effectiveMinIntervalMs
+    const cooldownRemaining = Math.max(0, effectiveMinIntervalMs - elapsedSinceWrite)
+    const delay = Math.max(debounceMs, cooldownRemaining)
+
     pendingTimer = setTimeout(() => {
       const targetWsId = pendingWorkspaceId
       pendingTimer = null
       pendingWorkspaceId = null
+
+      if (!enabled || disposed) return
+      const currentElapsed = lastAutoWriteAtMs > 0 ? Date.now() - lastAutoWriteAtMs : effectiveMinIntervalMs
+      const remaining = Math.max(0, effectiveMinIntervalMs - currentElapsed)
+      if (remaining > 0) {
+        schedule(targetWsId)
+        return
+      }
       void runNow({ force: false, workspaceId: targetWsId })
-    }, debounceMs)
+    }, delay)
     if (typeof pendingTimer.unref === 'function') {
       pendingTimer.unref()
     }

@@ -1,12 +1,44 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { deleteStorageAttachment, listStorageAttachments } from '../db/maintenance.mjs'
-import { deleteBackupFile, listBackupFiles } from '../storage/backups.mjs'
-import { getStorageStats, hideDataDir, openDataDirInExplorer, showDataDir } from '../storage/dataDir.mjs'
-import { writeFileAtomicSync } from '../storage/safeFs.mjs'
+import {
+  countStorageAttachments,
+  DEFAULT_STORAGE_ATTACHMENTS_LIMIT,
+  deleteStorageAttachment,
+  listStorageAttachments,
+  MAX_STORAGE_ATTACHMENTS_LIMIT,
+} from '../db/maintenance.mjs'
+import { deleteBackupFile, listBackupFilesAsync } from '../storage/backups.mjs'
+import { getStorageStatsAsync, hideDataDir, openDataDirInExplorer, showDataDir } from '../storage/dataDir.mjs'
+import { writeFileAtomic } from '../storage/safeFs.mjs'
 import { isLocalhostRequest, readAttachmentUpload, readJsonBody, sendJson } from './httpUtils.mjs'
 
 const MIGRATION_MAX_JSON_BYTES = 64 * 1024 * 1024
+
+function parseAttachmentPagination(searchParams) {
+  const rawLimit = searchParams.get('limit')
+  const rawOffset = searchParams.get('offset')
+  let limit = DEFAULT_STORAGE_ATTACHMENTS_LIMIT
+  if (rawLimit !== null && rawLimit !== '') {
+    const parsed = Number(rawLimit)
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      const err = new Error('Invalid limit parameter')
+      err.statusCode = 400
+      throw err
+    }
+    limit = Math.min(MAX_STORAGE_ATTACHMENTS_LIMIT, Math.floor(parsed))
+  }
+  let offset = 0
+  if (rawOffset !== null && rawOffset !== '') {
+    const parsed = Number(rawOffset)
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      const err = new Error('Invalid offset parameter')
+      err.statusCode = 400
+      throw err
+    }
+    offset = Math.floor(parsed)
+  }
+  return { limit, offset }
+}
 
 function stripSecretsFromMigrationBackup(input) {
   if (!input || typeof input !== 'object') return {}
@@ -55,7 +87,7 @@ function buildPreMigrationBackupPath(dataDir) {
  * managing backups and large attachments, and handling browser -> server migration.
  */
 export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, store, eventBus, extra = {}) {
-  const { db = null, autoBackup = null } = extra
+  const { db = null, autoBackup = null, onStorageMutated = null } = extra
 
   return async function handleStorageRoute(req, res, url) {
     const method = (req.method || 'GET').toUpperCase()
@@ -87,7 +119,8 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
         const sanitized = stripSecretsFromMigrationBackup(body)
         const { filename, targetPath } = buildPreMigrationBackupPath(dataDir)
         const text = JSON.stringify(sanitized, null, 2)
-        writeFileAtomicSync(targetPath, Buffer.from(text, 'utf8'))
+        await writeFileAtomic(targetPath, Buffer.from(text, 'utf8'))
+        onStorageMutated?.()
         sendJson(res, 200, {
           ok: true,
           filename,
@@ -168,7 +201,7 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           ok: true,
           backupsDir: path.resolve(dataDir, 'backups'),
           autoBackup: autoBackup ? autoBackup.getStatus() : null,
-          backups: listBackupFiles(dataDir),
+          backups: await listBackupFilesAsync(dataDir),
         })
         return true
       }
@@ -191,10 +224,11 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           sendJson(res, 500, { ok: false, error: result.error || 'Backup failed', result })
           return true
         }
+        onStorageMutated?.()
         sendJson(res, 200, {
           ok: true,
           result,
-          backups: listBackupFiles(dataDir),
+          backups: await listBackupFilesAsync(dataDir),
           autoBackup: autoBackup.getStatus(),
         })
         return true
@@ -218,6 +252,7 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           sendJson(res, 404, { ok: false, error: 'Backup file not found' })
           return true
         }
+        onStorageMutated?.()
         sendJson(res, 200, { ok: true, ...outcome })
         return true
       }
@@ -230,7 +265,7 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           return true
         }
         const dbDiag = getDbDiagnostics ? getDbDiagnostics() : {}
-        const stats = getStorageStats(dataDir, dbDiag)
+        const stats = await getStorageStatsAsync(dataDir, dbDiag)
         sendJson(res, 200, {
           ok: true,
           ...stats,
@@ -245,16 +280,26 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           return true
         }
         const workspaceId = url.searchParams.get('workspaceId') || null
+        const { limit, offset } = parseAttachmentPagination(url.searchParams)
         const dbDiag = getDbDiagnostics ? getDbDiagnostics() : {}
-        const stats = getStorageStats(dataDir, dbDiag)
-        const backupsList = listBackupFiles(dataDir)
-        const attachmentsList = db ? listStorageAttachments(db, dataDir, workspaceId) : []
+        const [stats, backupsList, attachmentsList] = await Promise.all([
+          getStorageStatsAsync(dataDir, dbDiag),
+          listBackupFilesAsync(dataDir),
+          db ? listStorageAttachments(db, dataDir, workspaceId, { limit, offset }) : Promise.resolve([]),
+        ])
+        const attachmentsTotal = db ? countStorageAttachments(db, workspaceId) : 0
         sendJson(res, 200, {
           ok: true,
           ...stats,
           autoBackup: autoBackup ? autoBackup.getStatus() : null,
           backupsList,
           attachmentsList,
+          attachmentsPagination: {
+            limit,
+            offset,
+            total: attachmentsTotal,
+            hasMore: offset + attachmentsList.length < attachmentsTotal,
+          },
         })
         return true
       }
@@ -269,9 +314,18 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           return true
         }
         const workspaceId = url.searchParams.get('workspaceId') || null
+        const { limit, offset } = parseAttachmentPagination(url.searchParams)
+        const attachments = await listStorageAttachments(db, dataDir, workspaceId, { limit, offset })
+        const total = countStorageAttachments(db, workspaceId)
         sendJson(res, 200, {
           ok: true,
-          attachments: listStorageAttachments(db, dataDir, workspaceId),
+          attachments,
+          pagination: {
+            limit,
+            offset,
+            total,
+            hasMore: offset + attachments.length < total,
+          },
         })
         return true
       }
@@ -319,6 +373,7 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           return true
         }
         const attrs = showDataDir(dataDir)
+        onStorageMutated?.()
         sendJson(res, 200, { ok: true, dataDir, ...attrs })
         return true
       }
@@ -333,6 +388,7 @@ export function createStorageRouter(dataDir, getDbDiagnostics, openExplorerFn, s
           return true
         }
         const attrs = hideDataDir(dataDir)
+        onStorageMutated?.()
         sendJson(res, 200, { ok: true, dataDir, ...attrs })
         return true
       }

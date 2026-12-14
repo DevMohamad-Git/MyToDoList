@@ -20,8 +20,10 @@ import { createSecretsRouter } from './routes/secrets.mjs'
 import { createStorageRouter } from './routes/storage.mjs'
 import { handleStaticRequest } from './static.mjs'
 import { AUTO_BACKUP_DEBOUNCE_MS, createAutoBackupManager } from './storage/backups.mjs'
-import { ensureDataDir, getStorageStats } from './storage/dataDir.mjs'
+import { ensureDataDir, getStorageStatsAsync } from './storage/dataDir.mjs'
 import { acquireDataDirLock } from './storage/lock.mjs'
+
+const HEALTH_STORAGE_CACHE_TTL_MS = 5_000
 
 /**
  * Create the main HTTP request handler + initialized SQLite database for FlowOS (Stage 2).
@@ -48,18 +50,59 @@ export function createFlowOSApp(options = {}) {
   const store = createFlowStore(dbHandle.db, dataDir)
   const eventBus = createEventBus()
 
+  const healthStatsTtlMs = options.healthStatsCacheTtlMs ?? HEALTH_STORAGE_CACHE_TTL_MS
+  let healthStatsCache = null
+  let healthStatsInFlight = null
+
+  function invalidateHealthStatsCache() {
+    healthStatsCache = null
+  }
+
   const autoBackup = createAutoBackupManager({
     db: dbHandle.db,
     dataDir,
     debounceMs: options.autoBackupDebounceMs ?? AUTO_BACKUP_DEBOUNCE_MS,
+    minIntervalMs: options.autoBackupMinIntervalMs,
     maxDailyBackups: options.maxDailyBackups,
     enabled: options.autoBackupEnabled !== false,
     todayKeyFn: options.todayKeyFn,
+    onBackupWritten: invalidateHealthStatsCache,
   })
+
+  async function getCachedHealthStorageStats(dbDiag) {
+    const now = Date.now()
+    if (healthStatsCache && now < healthStatsCache.expiresAt) {
+      return {
+        ...healthStatsCache.stats,
+        database: {
+          ...healthStatsCache.stats.database,
+          ok: dbDiag.ok ?? true,
+          journalMode: dbDiag.journalMode ?? healthStatsCache.stats.database.journalMode,
+          foreignKeys: dbDiag.foreignKeys ?? healthStatsCache.stats.database.foreignKeys,
+          tablesCount: dbDiag.tablesCount ?? healthStatsCache.stats.database.tablesCount,
+        },
+      }
+    }
+    if (!healthStatsInFlight) {
+      healthStatsInFlight = getStorageStatsAsync(dataDir, dbDiag)
+        .then((stats) => {
+          healthStatsCache = {
+            stats,
+            expiresAt: Date.now() + healthStatsTtlMs,
+          }
+          return stats
+        })
+        .finally(() => {
+          healthStatsInFlight = null
+        })
+    }
+    return healthStatsInFlight
+  }
 
   const mutationBus = {
     emit(event) {
       eventBus.emit(event)
+      invalidateHealthStatsCache()
       if (!event || event.entity === 'backup') return
       if (event.entity === 'meta' && String(event.id || '').startsWith('snapshot_')) return
       autoBackup.schedule(event.workspaceId || null)
@@ -70,6 +113,7 @@ export function createFlowOSApp(options = {}) {
   const handleStorageRoute = createStorageRouter(dataDir, getDbDiag, options.openExplorerFn, store, mutationBus, {
     db: dbHandle.db,
     autoBackup,
+    onStorageMutated: invalidateHealthStatsCache,
   })
   const handleMaintenanceRoute = createMaintenanceRouter({
     db: dbHandle.db,
@@ -100,7 +144,7 @@ export function createFlowOSApp(options = {}) {
       const sqliteAvailable = await sqliteCheckPromise
       const distExists = fs.existsSync(path.join(distDir, 'index.html'))
       const dbDiag = getDbDiag()
-      const storageStats = getStorageStats(dataDir, dbDiag)
+      const storageStats = await getCachedHealthStorageStats(dbDiag)
 
       sendJson(res, 200, {
         ok: dbDiag.ok,

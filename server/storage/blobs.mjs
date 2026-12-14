@@ -48,6 +48,27 @@ export function readBlob(dataDir, workspaceId, attachmentId) {
 }
 
 /**
+ * Stat an attachment blob and open a readable stream without buffering the whole file in RAM.
+ * Returns `null` if the file does not exist.
+ */
+export async function openBlobReadStream(dataDir, workspaceId, attachmentId) {
+  const target = resolveBlobPath(dataDir, workspaceId, attachmentId)
+  let stat
+  try {
+    stat = await fs.promises.stat(target)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null
+    throw err
+  }
+  if (!stat.isFile()) return null
+  return {
+    stream: fs.createReadStream(target),
+    size: stat.size,
+    filePath: target,
+  }
+}
+
+/**
  * Delete an attachment blob file and prune its workspace directory if empty.
  */
 export function deleteBlob(dataDir, workspaceId, attachmentId) {
