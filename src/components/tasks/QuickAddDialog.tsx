@@ -6,7 +6,7 @@ import {
   X,
 } from '@phosphor-icons/react'
 import { useNavigate } from 'react-router-dom'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   Field,
@@ -24,6 +24,7 @@ import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import { PRIORITIES, type ID, type Priority } from '@/types'
 import { useWorkspaceId } from '@/stores/workspace'
+import { cn } from '@/utils/cn'
 import { formatBytes, fromDateTimeInput } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -108,9 +109,16 @@ export function QuickAddDialog({
       undefined,
       { entities: ['project'], workspaceId },
     ) ?? []
+  const workspaceTasks = useReactiveQuery(
+    () => (open ? taskRepo.allForWorkspace(workspaceId) : []),
+    [workspaceId, open],
+    undefined,
+    { entities: ['task'], workspaceId },
+  )
 
   const [raw, setRaw] = useState('')
   const [notes, setNotes] = useState('')
+  const [tagsText, setTagsText] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [priority, setPriority] = useState<Priority>('medium')
   const [projectId, setProjectId] = useState<string>(defaultProjectId ?? '')
@@ -119,11 +127,21 @@ export function QuickAddDialog({
   const [busy, setBusy] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  const availableTags = useMemo(() => {
+    if (!workspaceTasks) return []
+    const set = new Set<string>()
+    for (const task of workspaceTasks) {
+      for (const tagName of task.tags) set.add(tagName)
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b))
+  }, [workspaceTasks])
+
   // Reset each time the dialog opens so a stale draft never leaks into the next capture.
   useEffect(() => {
     if (!open) return
     setRaw('')
     setNotes('')
+    setTagsText('')
     setFiles([])
     setPriority('medium')
     setProjectId(defaultProjectId ?? '')
@@ -132,6 +150,30 @@ export function QuickAddDialog({
   }, [open, defaultProjectId])
 
   const parsed = parseQuickAdd(raw)
+  const manualTags = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          tagsText
+            .split(/[,،]/)
+            .map((item) => item.trim().replace(/^#/, '').toLowerCase())
+            .filter(Boolean),
+        ),
+      ),
+    [tagsText],
+  )
+  const combinedTags = useMemo(
+    () => Array.from(new Set([...parsed.tags, ...manualTags])),
+    [parsed.tags, manualTags],
+  )
+
+  function toggleTag(tagName: string) {
+    const normalized = tagName.trim().toLowerCase()
+    const next = manualTags.includes(normalized)
+      ? manualTags.filter((item) => item !== normalized)
+      : [...manualTags, normalized]
+    setTagsText(next.join(', '))
+  }
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const selectedFiles = Array.from(e.target.files ?? [])
@@ -193,7 +235,7 @@ export function QuickAddDialog({
         title: parsed.title,
         notes: trimmedNotes,
         links,
-        tags: parsed.tags,
+        tags: combinedTags,
         priority: parsed.priority ?? priority,
         projectId: projectId || null,
         estimatedDuration: estimate ? Math.max(1, Number(estimate)) : null,
@@ -309,6 +351,38 @@ export function QuickAddDialog({
             />
           </Field>
         </div>
+
+        <Field label={t('teTags')} hint={t('teTagsHint')} htmlFor="qa-tags">
+          <Input
+            id="qa-tags"
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+            placeholder={t('teTagsPlaceholder')}
+          />
+          {availableTags.length > 0 ? (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {availableTags.map((tagName) => {
+                const selected = combinedTags.includes(tagName.toLowerCase())
+                return (
+                  <button
+                    key={tagName}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleTag(tagName)}
+                    className={cn(
+                      'inline-flex cursor-pointer items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                      selected
+                        ? 'border-accent bg-accent text-accent-foreground'
+                        : 'border-border/70 bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    #{tagName}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </Field>
 
         <Field label={t('qaNotes')} htmlFor="qa-notes">
           <Textarea

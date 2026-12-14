@@ -19,7 +19,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskBatchBar } from '@/components/tasks/TaskBatchBar'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
-import { TaskInlineAdd } from '@/components/tasks/TaskInlineAdd'
 import { TaskNestedSubtasks } from '@/components/tasks/TaskNestedSubtasks'
 import { TaskRow } from '@/components/tasks/TaskRow'
 import { TaskTableView } from '@/components/tasks/TaskTableView'
@@ -235,16 +234,26 @@ export function TasksPage() {
   }, [workspaceTasks])
 
   // Phase 1: Subtask and attachment metadata counts without N+1 queries
-  const metadataCounts = useMemo(() => {
-    if (!workspaceTasks) return undefined
+  const { metadataCounts, subtasksByParent } = useMemo(() => {
+    if (!workspaceTasks) {
+      return { metadataCounts: undefined, subtasksByParent: new Map<ID, Task[]>() }
+    }
     const subtasks = new Map<ID, { total: number; completed: number }>()
+    const byParent = new Map<ID, Task[]>()
     for (const task of workspaceTasks) {
       if (task.parentTaskId) {
         const current = subtasks.get(task.parentTaskId) ?? { total: 0, completed: 0 }
         current.total++
         if (task.status === 'completed') current.completed++
         subtasks.set(task.parentTaskId, current)
+
+        const list = byParent.get(task.parentTaskId)
+        if (list) list.push(task)
+        else byParent.set(task.parentTaskId, [task])
       }
+    }
+    for (const list of byParent.values()) {
+      list.sort((a, b) => a.order - b.order)
     }
     const attachments = new Map<ID, number>()
     for (const att of workspaceAttachments) {
@@ -252,7 +261,7 @@ export function TasksPage() {
         attachments.set(att.taskId, (attachments.get(att.taskId) ?? 0) + 1)
       }
     }
-    return { subtasks, attachments }
+    return { metadataCounts: { subtasks, attachments }, subtasksByParent: byParent }
   }, [workspaceTasks, workspaceAttachments])
 
   // Memoized query filter
@@ -521,7 +530,7 @@ export function TasksPage() {
         </div>
 
         {/* Centered Large Search Bar */}
-        <div className="w-full flex-1 md:max-w-3xl md:mx-4">
+        <div className="w-full flex-1 md:max-w-3xl">
           <div className="relative w-full">
             <MagnifyingGlass className="pointer-events-none absolute top-1/2 start-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -547,15 +556,6 @@ export function TasksPage() {
               </kbd>
             )}
           </div>
-        </div>
-
-        {/* Balanced status indicator on the end */}
-        <div className="hidden md:flex items-center justify-end shrink-0 min-w-24 text-xs text-muted-foreground">
-          {sortedTasks && sortedTasks.length > 0 ? (
-            <span className="rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-              {openCount} {t('filterOpen')}
-            </span>
-          ) : null}
         </div>
       </div>
 
@@ -846,13 +846,6 @@ export function TasksPage() {
 
       {/* Task List / Virtualized Container */}
       <Card className="overflow-hidden">
-        {/* Inline Quick Add permanently at top of list */}
-        <TaskInlineAdd
-          workspaceId={workspaceId}
-          defaultProjectId={projectId || null}
-          currentStatusView={statusView}
-        />
-
         {!rawTasks ? (
           <LoadingState label={t('tasksLoading')} />
         ) : sortedTasks.length === 0 ? (
@@ -874,6 +867,7 @@ export function TasksPage() {
             onToggleGroupCollapse={toggleGroupCollapse}
             projectById={projectById}
             metadataCounts={metadataCounts}
+            subtasksByParent={subtasksByParent}
             selectedIds={TASKS_PAGE_CONFIG.phase3PowerFeatures ? selectedIds : undefined}
             onSelectChange={TASKS_PAGE_CONFIG.phase3PowerFeatures ? handleSelectTask : undefined}
             onToggle={toggle}
@@ -1027,7 +1021,6 @@ export function TasksPage() {
 
       <QuickAddDialog open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
       <TaskEditorModal
-        mode="drawer"
         taskId={editingId}
         open={editingId != null}
         onClose={() => setEditingId(null)}

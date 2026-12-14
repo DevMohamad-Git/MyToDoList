@@ -40,6 +40,7 @@ export interface TaskTableViewProps {
     subtasks: Map<ID, { total: number; completed: number }>
     attachments: Map<ID, number>
   }
+  subtasksByParent?: Map<ID, Task[]>
   selectedIds?: Set<ID>
   onSelectChange?: (task: Task, selected: boolean) => void
   onToggle: (task: Task) => void
@@ -64,6 +65,7 @@ export function TaskTableView({
   onToggleGroupCollapse,
   projectById,
   metadataCounts,
+  subtasksByParent,
   selectedIds,
   onSelectChange,
   onToggle,
@@ -75,7 +77,17 @@ export function TaskTableView({
   const t = useT()
   const language = useI18n((s) => s.language)
   const showBulkSelect = Boolean(onSelectChange)
-  const colCount = showBulkSelect ? 10 : 9
+  const colCount = showBulkSelect ? 11 : 10
+  const [expandedSubtaskCells, setExpandedSubtaskCells] = useState<Set<ID>>(new Set())
+
+  const toggleSubtaskCell = useCallback((taskId: ID) => {
+    setExpandedSubtaskCells((prev) => {
+      const next = new Set(prev)
+      if (next.has(taskId)) next.delete(taskId)
+      else next.add(taskId)
+      return next
+    })
+  }, [])
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const rowObserverRef = useRef<ResizeObserver | null>(null)
@@ -290,6 +302,11 @@ export function TaskTableView({
     const overdue = isTaskOverdue(task)
     const project = task.projectId ? projectById.get(task.projectId) : undefined
     const subInfo = metadataCounts?.subtasks.get(task.id)
+    const subtaskList = subtasksByParent?.get(task.id) ?? []
+    const subTotal = subInfo?.total ?? subtaskList.length
+    const subCompleted =
+      subInfo?.completed ?? subtaskList.filter((sub) => sub.status === 'completed').length
+    const isSubtasksExpanded = expandedSubtaskCells.has(task.id)
     const isSelected = Boolean(selectedIds?.has(task.id))
 
     return (
@@ -349,7 +366,7 @@ export function TaskTableView({
           </div>
         </td>
 
-        {/* Title + Subtask Counter */}
+        {/* Title */}
         <td className="border-e border-border/50 px-3 py-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -364,12 +381,67 @@ export function TaskTableView({
             >
               {task.title}
             </button>
-            {subInfo && subInfo.total > 0 ? (
-              <Badge title={t('taskSubtasks')} className="tabular-nums">
-                {subInfo.completed}/{subInfo.total}
-              </Badge>
-            ) : null}
           </div>
+        </td>
+
+        {/* Subtasks (count + list) */}
+        <td className="border-e border-border/50 px-3 py-2 align-middle">
+          {subTotal > 0 ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <Badge
+                  title={t('tasksTableSubtasksSummary', {
+                    completed: subCompleted,
+                    total: subTotal,
+                  })}
+                  className="tabular-nums"
+                >
+                  {subCompleted}/{subTotal}
+                </Badge>
+                {subtaskList.length > 3 ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleSubtaskCell(task.id)}
+                    className="cursor-pointer text-[10px] font-medium text-accent hover:underline"
+                  >
+                    {isSubtasksExpanded
+                      ? t('tasksTableLessSubtasks')
+                      : t('tasksTableMoreSubtasks', { n: subtaskList.length - 3 })}
+                  </button>
+                ) : null}
+              </div>
+              {subtaskList.length > 0 ? (
+                <div className="flex flex-col gap-0.5">
+                  {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
+                    const subDone = sub.status === 'completed'
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => onOpen(sub)}
+                        dir="auto"
+                        title={sub.title}
+                        className={cn(
+                          'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
+                          subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'size-1.5 shrink-0 rounded-full',
+                            subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
+                          )}
+                        />
+                        <span className="truncate">{sub.title}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
         </td>
 
         {/* Inline Status Selector */}
@@ -534,7 +606,7 @@ export function TaskTableView({
 
   return (
     <div ref={scrollContainerRef} className="relative max-h-[72vh] overflow-auto">
-      <table className="w-full min-w-[920px] border-collapse text-xs">
+      <table className="w-full min-w-[1080px] border-collapse text-xs">
         <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
           <tr className="border-b border-border text-muted-foreground">
             {showBulkSelect ? (
@@ -547,6 +619,9 @@ export function TaskTableView({
             </th>
             <th className="min-w-[220px] border-e border-border/60 px-3 py-2.5 text-start font-semibold">
               {t('tasksTableColTitle')}
+            </th>
+            <th className="min-w-[180px] w-48 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+              {t('tasksTableColSubtasks')}
             </th>
             <th className="w-34 border-e border-border/60 px-2.5 py-2.5 text-start font-semibold">
               {t('tasksTableColStatus')}

@@ -35,6 +35,7 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
   let projectRepo: typeof import('@/storage/projectRepo').projectRepo
   let taskRepo: typeof import('@/storage/taskRepo').taskRepo
   let TasksPage: typeof import('@/pages/TasksPage').TasksPage
+  let QuickAddDialog: typeof import('@/components/tasks/QuickAddDialog').QuickAddDialog
   let Toaster: typeof import('@/components/ui').Toaster
 
   beforeAll(async () => {
@@ -46,6 +47,7 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
     ;({ projectRepo } = await import('@/storage/projectRepo'))
     ;({ taskRepo } = await import('@/storage/taskRepo'))
     ;({ TasksPage } = await import('@/pages/TasksPage'))
+    ;({ QuickAddDialog } = await import('@/components/tasks/QuickAddDialog'))
     ;({ Toaster } = await import('@/components/ui'))
   })
 
@@ -154,13 +156,20 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
 
     const table = screen.getByRole('table')
     expect(within(table).getByRole('columnheader', { name: 'عنوان کار' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'زیرکارها' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'وضعیت' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'اولویت' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'پروژه' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'سررسید' })).toBeInTheDocument()
     expect(within(table).getByText('پروژه طراحی')).toBeInTheDocument()
     expect(within(table).getByText('1/2')).toBeInTheDocument()
+    expect(within(table).getByText('زیرکار اول')).toBeInTheDocument()
+    expect(within(table).getByText('زیرکار دوم')).toBeInTheDocument()
     expect(within(table).getByText('#ui')).toBeInTheDocument()
+
+    // No "{n} باز" header pill and no inline quick-add input above the table
+    expect(screen.queryByText(/^\d+\s+باز$/)).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(/افزودن کار جدید/)).not.toBeInTheDocument()
 
     // Inline status change
     const statusSelect = within(table).getByLabelText(/تغییر وضعیت.*بازطراحی صفحه کارها/)
@@ -188,6 +197,43 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
     await waitFor(() => {
       const titleBtn = screen.getByRole('button', { name: 'بازطراحی صفحه کارها' })
       expect(titleBtn).toHaveClass('line-through')
+    })
+
+    // Opening a task opens centered TaskEditorModal (not side Drawer)
+    fireEvent.click(screen.getByRole('button', { name: 'بازطراحی صفحه کارها' }))
+    await waitFor(() => {
+      const dialog = screen.getByRole('dialog')
+      expect(dialog).toHaveClass('max-w-2xl')
+      expect(dialog.parentElement).toHaveClass('justify-center')
+    })
+  })
+
+  it('allows selecting existing tags or typing new tags in QuickAddDialog', async () => {
+    await taskRepo.create('ws_tbl', { title: 'کار قدیمی', tags: ['backend', 'urgent'] })
+
+    render(
+      <MemoryRouter>
+        <QuickAddDialog open={true} onClose={() => {}} />
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const existingTagBtn = await screen.findByRole('button', { name: '#backend' })
+    fireEvent.click(existingTagBtn)
+
+    const tagsInput = screen.getByLabelText('برچسب‌ها') as HTMLInputElement
+    expect(tagsInput.value).toBe('backend')
+    fireEvent.change(tagsInput, { target: { value: 'backend, api' } })
+
+    const titleInput = screen.getByPlaceholderText('چه کاری باید انجام شود؟')
+    fireEvent.change(titleInput, { target: { value: 'ساخت سرویس جدید' } })
+    fireEvent.click(screen.getByRole('button', { name: 'افزودن کار' }))
+
+    await waitFor(async () => {
+      const all = await taskRepo.allForWorkspace('ws_tbl')
+      const created = all.find((item) => item.title === 'ساخت سرویس جدید')
+      expect(created).toBeDefined()
+      expect(created?.tags).toEqual(['backend', 'api'])
     })
   })
 })
