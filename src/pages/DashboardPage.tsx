@@ -153,7 +153,7 @@ function ActiveFocusBanner({
             <Button
               variant="primary"
               size="sm"
-              className="bg-white text-[#1E1E20] hover:bg-white/90"
+              className="bg-white text-[#262A32] hover:bg-white/90"
               onClick={() => startFocus(workspaceId, settings)}
             >
               <Play weight="fill" className="size-3.5" />
@@ -847,7 +847,7 @@ export function DashboardPage() {
           <div className="mt-4">
             <Link
               to="/focus"
-              className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-[#1E1E20] shadow-sm transition-all duration-150 hover:bg-white/90 active:scale-[0.98]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-[#262A32] shadow-sm transition-all duration-150 hover:bg-white/90 active:scale-[0.98]"
             >
               <Play weight="fill" className="size-3" />
               <span>{t('dashStartFocus')}</span>

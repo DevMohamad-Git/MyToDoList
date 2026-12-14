@@ -1,19 +1,19 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
-  ChevronDown,
-  Inbox,
-  Layers,
+  ArrowCounterClockwise,
+  CaretDown,
+  FunnelSimple,
   List,
-  ListFilter,
+  MagnifyingGlass,
   Plus,
-  RotateCcw,
-  Search,
-  ShieldAlert,
-  Sparkles,
+  ShieldWarning,
   SlidersHorizontal,
-  Table2,
+  Sparkle,
+  Stack,
+  Table,
+  Tray,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
@@ -523,7 +523,7 @@ export function TasksPage() {
         {/* Centered Large Search Bar */}
         <div className="w-full flex-1 md:max-w-3xl md:mx-4">
           <div className="relative w-full">
-            <Search className="pointer-events-none absolute top-1/2 start-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlass className="pointer-events-none absolute top-1/2 start-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               ref={searchInputRef}
               type="text"
@@ -593,7 +593,7 @@ export function TasksPage() {
               {sortedTasks?.length ?? '…'}
             </span>
             <div className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500 dark:bg-blue-400/15 dark:text-blue-400">
-              <ListFilter className="size-4" />
+              <FunnelSimple className="size-4" />
             </div>
           </div>
         </div>
@@ -632,7 +632,7 @@ export function TasksPage() {
                 : (sortedTasks?.filter((task) => task.status === 'inbox').length ?? 0)}
             </span>
             <div className="flex size-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-500 dark:bg-amber-400/15 dark:text-amber-400">
-              <Inbox className="size-4" />
+              <Tray className="size-4" />
             </div>
           </div>
         </div>
@@ -681,7 +681,7 @@ export function TasksPage() {
                 : (sortedTasks?.filter((task) => task.status === 'blocked').length ?? 0)}
             </span>
             <div className="flex size-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-500 dark:bg-rose-400/15 dark:text-rose-400">
-              <ShieldAlert className="size-4" />
+              <ShieldWarning className="size-4" />
             </div>
           </div>
         </div>
@@ -733,7 +733,7 @@ export function TasksPage() {
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                <Table2 className="size-3.5" />
+                <Table className="size-3.5" />
                 <span>{t('tasksViewTable')}</span>
               </button>
             </div>
@@ -767,7 +767,7 @@ export function TasksPage() {
               <>
                 <div className="hidden sm:block h-4 w-px bg-border/60 mx-0.5" />
                 <div className="flex items-center gap-1">
-                  <Layers className="size-3.5 text-muted-foreground" />
+                  <Stack className="size-3.5 text-muted-foreground" />
                   <OptionSelect<GroupByMode>
                     value={groupBy}
                     onChange={setGroupBy}
@@ -806,7 +806,7 @@ export function TasksPage() {
                 className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                 title={t('tasksResetFilters')}
               >
-                <RotateCcw className="size-3" />
+                <ArrowCounterClockwise className="size-3" />
                 <span className="hidden sm:inline">{t('tasksResetFilters')}</span>
               </Button>
             ) : null}
@@ -836,7 +836,7 @@ export function TasksPage() {
 
             <Link to="/assistant?prompt=%DA%A9%D8%A7%D8%B1%D9%87%D8%A7%DB%8C%20%D8%A8%D8%A7%D8%B2%20%D9%85%D9%86%20%D8%B1%D9%88%20%D8%A8%D8%B1%D8%B1%D8%B3%DB%8C%20%DA%A9%D9%86">
               <Button size="sm" variant="secondary" className="h-8 gap-1.5 text-xs text-accent">
-                <Sparkles className="size-3.5" />
+                <Sparkle className="size-3.5" />
                 <span className="hidden sm:inline">{t('withAssistant')}</span>
               </Button>
             </Link>
@@ -857,7 +857,7 @@ export function TasksPage() {
           <LoadingState label={t('tasksLoading')} />
         ) : sortedTasks.length === 0 ? (
           <EmptyState
-            icon={<ListFilter className="size-8" />}
+            icon={<FunnelSimple className="size-8" />}
             title={t('tasksNoMatch')}
             description={t('tasksNoMatchDesc')}
             action={
@@ -906,7 +906,7 @@ export function TasksPage() {
                           {group.count}
                         </span>
                       </div>
-                      <ChevronDown
+                      <CaretDown
                         className={cn(
                           'size-3.5 text-muted-foreground transition-transform',
                           isGroupCollapsed ? '-rotate-90' : '',
@@ -970,7 +970,7 @@ export function TasksPage() {
                                         : t('tasksExpandSubtasks')
                                     }
                                   >
-                                    <ChevronDown
+                                    <CaretDown
                                       className={cn(
                                         'size-3 transition-transform',
                                         isExpanded ? 'rotate-180' : '',

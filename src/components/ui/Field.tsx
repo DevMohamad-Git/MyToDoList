@@ -57,11 +57,20 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return <textarea className={cn(CONTROL, 'min-h-20 resize-y py-2.5 leading-relaxed', className)} {...props} />
 }
 
-export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({
+  className,
+  controlClassName,
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & { controlClassName?: string }) {
   return (
     <div className={cn('relative inline-flex h-9 w-full items-center', className)}>
       <select
-        className={cn(CONTROL, 'h-full w-full cursor-pointer appearance-none pe-8 text-[length:inherit]')}
+        className={cn(
+          CONTROL,
+          'h-full w-full cursor-pointer appearance-none pe-8 text-[length:inherit]',
+          controlClassName,
+        )}
         {...props}
       >
         {children}

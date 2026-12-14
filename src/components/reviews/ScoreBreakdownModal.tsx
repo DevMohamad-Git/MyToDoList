@@ -1,14 +1,14 @@
 import {
-  AlertCircle,
-  Award,
-  CheckCircle2,
+  CheckCircle,
   Clock,
   Flame,
-  HelpCircle,
   Lightbulb,
+  Medal,
+  Question,
   ShieldCheck,
-  TrendingUp,
-} from 'lucide-react'
+  TrendUp,
+  WarningCircle,
+} from '@phosphor-icons/react'
 import {
   Badge,
   Button,
@@ -45,17 +45,17 @@ export function ScoreBreakdownModal({
   // Map component key to Persian translation and icon
   const componentMeta: Record<
     string,
-    { label: string; description: string; icon: typeof CheckCircle2 }
+    { label: string; description: string; icon: typeof CheckCircle }
   > = {
     taskCompletion: {
       label: t('compTaskCompletion'),
       description: t('compTaskCompletionHelp'),
-      icon: CheckCircle2,
+      icon: CheckCircle,
     },
     priorityCompletion: {
       label: t('compPriorityCompletion'),
       description: t('compPriorityCompletionHelp'),
-      icon: TrendingUp,
+      icon: TrendUp,
     },
     deadlineDiscipline: {
       label: t('compDeadlineDiscipline'),
@@ -70,7 +70,7 @@ export function ScoreBreakdownModal({
     focusTime: {
       label: t('compFocusTime'),
       description: t('compFocusTimeHelp'),
-      icon: Award,
+      icon: Medal,
     },
     consistency: {
       label: t('compConsistency'),
@@ -85,7 +85,7 @@ export function ScoreBreakdownModal({
       onClose={onClose}
       title={
         <div className="flex items-center gap-2">
-          <HelpCircle className="size-5 text-accent shrink-0" />
+          <Question className="size-5 text-accent shrink-0" />
           <span>{title}</span>
         </div>
       }
@@ -151,7 +151,7 @@ export function ScoreBreakdownModal({
               const meta = componentMeta[comp.key] ?? {
                 label: comp.label,
                 description: '',
-                icon: CheckCircle2,
+                icon: CheckCircle,
               }
               const Icon = meta.icon
               const hasValue = comp.value !== null
@@ -209,7 +209,7 @@ export function ScoreBreakdownModal({
         {/* Rating Reference Table */}
         <div className="rounded-xl border border-border bg-muted/20 p-3.5 text-xs">
           <div className="font-semibold text-foreground mb-2 flex items-center gap-1.5">
-            <AlertCircle className="size-4 text-accent" />
+            <WarningCircle className="size-4 text-accent" />
             <span>آستانه رتبه‌بندی امتیازات:</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-[11px]">

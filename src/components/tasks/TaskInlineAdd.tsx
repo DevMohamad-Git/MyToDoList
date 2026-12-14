@@ -1,4 +1,4 @@
-import { CornerDownLeft, Loader2, Plus } from 'lucide-react'
+import { ArrowElbowDownLeft, Plus, SpinnerGap } from '@phosphor-icons/react'
 import { useState, type KeyboardEvent } from 'react'
 import { parseQuickAdd } from '@/components/tasks/QuickAddDialog'
 import { toast } from '@/components/ui'
@@ -102,7 +102,7 @@ export function TaskInlineAdd({
       <div className="group mx-auto flex max-w-2xl items-center gap-3 rounded-xl border border-border/80 bg-card px-4 py-2 shadow-xs transition-all hover:border-accent/40 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
         <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground transition-colors group-focus-within:text-accent">
           {submitting ? (
-            <Loader2 className="size-4 animate-spin" />
+            <SpinnerGap className="size-4 animate-spin" />
           ) : (
             <Plus className="size-4" />
           )}
@@ -124,7 +124,7 @@ export function TaskInlineAdd({
             {destinationLabel}
           </span>
           <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-sans text-muted-foreground shadow-2xs">
-            Enter <CornerDownLeft className="size-2.5" />
+            Enter <ArrowElbowDownLeft className="size-2.5" />
           </kbd>
         </div>
       </div>

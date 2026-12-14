@@ -1,4 +1,13 @@
-import { AlertTriangle, CheckCircle2, Database, HardDrive, Loader2, RefreshCw, ShieldCheck, XCircle } from 'lucide-react'
+import {
+  ArrowsClockwise,
+  CheckCircle,
+  Database,
+  HardDrive,
+  ShieldCheck,
+  SpinnerGap,
+  Warning,
+  XCircle,
+} from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { Button, Modal } from '@/components/ui'
 import { useI18n } from '@/i18n'
@@ -108,7 +117,7 @@ export function MigrationWizardModal({
       footer={
         result?.ok && result.allMatched ? (
           <Button variant="primary" onClick={() => void handleFinishServerSwitch()}>
-            <CheckCircle2 className="size-4" />
+            <CheckCircle weight="duotone" className="size-4" />
             {isFa ? 'ادامه با سرور محلی' : 'Continue with local server'}
           </Button>
         ) : (
@@ -118,11 +127,11 @@ export function MigrationWizardModal({
             </Button>
             <Button variant="primary" onClick={() => void handleStartMigration()} disabled={running}>
               {running ? (
-                <Loader2 className="size-4 animate-spin" />
+                <SpinnerGap weight="regular" className="size-4 animate-spin" />
               ) : result && !result.ok ? (
-                <RefreshCw className="size-4" />
+                <ArrowsClockwise weight="regular" className="size-4" />
               ) : (
-                <HardDrive className="size-4" />
+                <HardDrive weight="duotone" className="size-4" />
               )}
               {running
                 ? isFa
@@ -145,7 +154,7 @@ export function MigrationWizardModal({
         {!result && (
           <div className="rounded-lg border border-border/70 bg-muted/30 p-3.5 text-xs space-y-2">
             <div className="flex items-start gap-2.5">
-              <ShieldCheck className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+              <ShieldCheck weight="duotone" className="size-4 text-emerald-500 shrink-0 mt-0.5" />
               <div className="space-y-1 leading-relaxed text-muted-foreground">
                 <p className="font-semibold text-foreground">
                   {isFa
@@ -165,7 +174,7 @@ export function MigrationWizardModal({
         {/* Live progress indicator while running */}
         {running && (
           <div className="flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs font-medium text-accent">
-            <Loader2 className="size-4 animate-spin shrink-0" />
+            <SpinnerGap weight="regular" className="size-4 animate-spin shrink-0" />
             <span>{isFa ? STEP_LABELS_FA[step] : STEP_LABELS_EN[step]}</span>
           </div>
         )}
@@ -174,7 +183,7 @@ export function MigrationWizardModal({
         {result?.ok && result.allMatched && (
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs space-y-1.5">
             <div className="flex items-center gap-2 font-semibold text-emerald-500">
-              <CheckCircle2 className="size-4 shrink-0" />
+              <CheckCircle weight="duotone" className="size-4 shrink-0" />
               <span>
                 {isFa
                   ? 'انتقال با موفقیت انجام شد و تعداد تمام رکوردها برابر است.'
@@ -198,7 +207,7 @@ export function MigrationWizardModal({
         {result && !result.ok && (
           <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs space-y-1.5">
             <div className="flex items-center gap-2 font-semibold text-rose-500">
-              <AlertTriangle className="size-4 shrink-0" />
+              <Warning weight="duotone" className="size-4 shrink-0" />
               <span>
                 {isFa
                   ? 'انتقال کامل نشد'
@@ -222,7 +231,7 @@ export function MigrationWizardModal({
                 <tr>
                   <th className="px-3 py-2 text-start font-medium">
                     <span className="inline-flex items-center gap-1.5">
-                      <Database className="size-3.5" />
+                      <Database weight="duotone" className="size-3.5" />
                       {isFa ? 'نوع رکورد' : 'Record type'}
                     </span>
                   </th>
@@ -262,7 +271,7 @@ export function MigrationWizardModal({
                                 'bg-emerald-500/10 text-emerald-500',
                               )}
                             >
-                              <CheckCircle2 className="size-3" />
+                              <CheckCircle weight="duotone" className="size-3" />
                               {isFa ? 'برابر' : 'Match'}
                             </span>
                           ) : (
@@ -272,7 +281,7 @@ export function MigrationWizardModal({
                                 'bg-rose-500/10 text-rose-500',
                               )}
                             >
-                              <XCircle className="size-3" />
+                              <XCircle weight="duotone" className="size-3" />
                               {isFa ? 'ناهمسان' : 'Mismatch'}
                             </span>
                           )}

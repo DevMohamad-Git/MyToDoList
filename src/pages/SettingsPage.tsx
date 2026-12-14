@@ -1,43 +1,43 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Archive,
-  Award,
+  ArrowCounterClockwise,
+  ArrowsClockwise,
   Bell,
+  CaretDown,
+  CaretUp,
   Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  CheckCircle,
   Clock,
+  ClockCounterClockwise,
   Coffee,
   Database,
-  Download,
+  DownloadSimple,
   Eye,
-  EyeOff,
+  EyeSlash,
   Flame,
+  FloppyDisk,
   FolderOpen,
+  GearSix,
   HardDrive,
-  History,
   Hourglass,
-  Languages,
   Laptop,
+  Lightning,
+  Medal,
   Moon,
   Palette,
   Paperclip,
-  RefreshCw,
-  RotateCcw,
-  Save,
-  Scale,
-  Settings as SettingsIcon,
+  Scales,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
+  Sparkle,
   Sun,
   Target,
   Timer,
-  Trash2,
-  Upload,
-  Zap,
-} from 'lucide-react'
+  Translate,
+  Trash,
+  UploadSimple,
+} from '@phosphor-icons/react'
 import {
   Button,
   Card,
@@ -112,7 +112,7 @@ interface ScoringPreset {
   id: string
   titleKey: TranslationKey
   descKey: TranslationKey
-  icon: typeof Award
+  icon: typeof Medal
   weights: ScoringWeights
 }
 
@@ -121,7 +121,7 @@ const SCORING_PRESETS: ScoringPreset[] = [
     id: 'balanced',
     titleKey: 'setPresetBalanced',
     descKey: 'setPresetBalancedDesc',
-    icon: Scale,
+    icon: Scales,
     weights: {
       taskCompletion: 30,
       priorityCompletion: 25,
@@ -163,7 +163,7 @@ const SCORING_PRESETS: ScoringPreset[] = [
     id: 'simple',
     titleKey: 'setPresetSimple',
     descKey: 'setPresetSimpleDesc',
-    icon: CheckCircle2,
+    icon: CheckCircle,
     weights: {
       taskCompletion: 60,
       priorityCompletion: 15,
@@ -672,11 +672,11 @@ export function SettingsPage() {
       diagnostics.anomalies.orphanedTimeEntriesCount
     : 0
 
-  const settingsTabs: { id: SettingsTab; label: string; icon: typeof SettingsIcon }[] = [
+  const settingsTabs: { id: SettingsTab; label: string; icon: typeof GearSix }[] = [
     { id: 'general', label: t('setTabGeneral'), icon: Palette },
     { id: 'planning', label: t('setTabPlanning'), icon: Timer },
-    { id: 'scoring', label: t('setTabScoring'), icon: Award },
-    { id: 'assistant', label: t('setTabAssistant'), icon: Sparkles },
+    { id: 'scoring', label: t('setTabScoring'), icon: Medal },
+    { id: 'assistant', label: t('setTabAssistant'), icon: Sparkle },
     { id: 'data', label: t('setTabData'), icon: Database },
   ]
 
@@ -717,7 +717,7 @@ export function SettingsPage() {
               <CardHeader
                 title={t('setWorkspace')}
                 description={t('setIdentityDesc')}
-                icon={<SettingsIcon className="size-4" />}
+                icon={<GearSix className="size-4" />}
               />
               <CardBody className="flex flex-col gap-3">
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -735,7 +735,7 @@ export function SettingsPage() {
                 </div>
                 <div>
                   <Button variant="primary" size="sm" onClick={() => void saveIdentity()}>
-                    <Save className="size-3.5" />
+                    <FloppyDisk className="size-3.5" />
                     {t('setSaveWorkspace')}
                   </Button>
                 </div>
@@ -826,7 +826,7 @@ export function SettingsPage() {
                         size="sm"
                         onClick={() => appearance.setFontSize(DEFAULT_FONT_SIZE)}
                       >
-                        <RotateCcw className="size-3.5" />
+                        <ArrowCounterClockwise className="size-3.5" />
                         {t('setFontReset')}
                       </Button>
                     )}
@@ -888,7 +888,7 @@ export function SettingsPage() {
                       onChange={appearance.setReducedMotion}
                       label={t('setReducedMotion')}
                       description={t('setReducedMotionDesc')}
-                      icon={<Zap className="size-4 text-accent" />}
+                      icon={<Lightning className="size-4 text-accent" />}
                     />
                   </div>
                   <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
@@ -909,7 +909,7 @@ export function SettingsPage() {
               <CardHeader
                 title={t('setLanguage')}
                 description={t('setLanguageDesc')}
-                icon={<Languages className="size-4" />}
+                icon={<Translate className="size-4" />}
               />
               <CardBody>
                 <SegmentedControl
@@ -1076,7 +1076,7 @@ export function SettingsPage() {
                       checked={workspace.settings.pomodoro.autoStartNextWork}
                       onChange={(v) => void patchSettings({ pomodoro: { autoStartNextWork: v } })}
                       label={t('setAutoNext')}
-                      icon={<Zap className="size-4 text-accent" />}
+                      icon={<Lightning className="size-4 text-accent" />}
                     />
                   </div>
                   <div className="rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
@@ -1110,7 +1110,7 @@ export function SettingsPage() {
                 <CardHeader
                   title={t('setDailyScore')}
                   description={t('setScoreDesc')}
-                  icon={<Award className="size-4 text-accent" />}
+                  icon={<Medal className="size-4 text-accent" />}
                   actions={
                     <Button
                       variant="ghost"
@@ -1122,7 +1122,7 @@ export function SettingsPage() {
                         )
                       }
                     >
-                      <RotateCcw className="size-3.5" />
+                      <ArrowCounterClockwise className="size-3.5" />
                       {t('setResetWeights')}
                     </Button>
                   }
@@ -1157,7 +1157,7 @@ export function SettingsPage() {
                           )
                         }}
                       >
-                        <Scale className="size-3.5" />
+                        <Scales className="size-3.5" />
                         {t('setNormalizeWeights')}
                       </Button>
                     )}
@@ -1252,7 +1252,7 @@ export function SettingsPage() {
                       </div>
                       <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
                         <span>{showAdvancedScoring ? t('setHideDetails') : t('setShowDetails')}</span>
-                        {showAdvancedScoring ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                        {showAdvancedScoring ? <CaretUp className="size-3.5" /> : <CaretDown className="size-3.5" />}
                       </div>
                     </button>
                   </div>
@@ -1311,7 +1311,7 @@ export function SettingsPage() {
                     disabled={statsRefreshing || diagLoading}
                     onClick={() => void handleRefreshAllStats()}
                   >
-                    <RefreshCw
+                    <ArrowsClockwise
                       className={cn('size-3.5', (statsRefreshing || diagLoading) && 'animate-spin')}
                     />
                     {t('setRefreshStats')}
@@ -1374,7 +1374,7 @@ export function SettingsPage() {
                     label={t('setLastExport')}
                     value={lastExportName ? t('setDone') : '—'}
                     hint={lastExportName ?? t('setNoExportYet')}
-                    icon={<Download className="size-4" />}
+                    icon={<DownloadSimple className="size-4" />}
                   />
                 </div>
 
@@ -1393,7 +1393,7 @@ export function SettingsPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button variant="outline" size="sm" onClick={() => void handleCreateSnapshot()} disabled={busy}>
-                      <Save className="size-3.5" />
+                      <FloppyDisk className="size-3.5" />
                       {t('setCreateSnapshot')}
                     </Button>
                     {snapshots.length > 0 && (
@@ -1403,7 +1403,7 @@ export function SettingsPage() {
                           size="sm"
                           onClick={() => setSnapshotsModalOpen(true)}
                         >
-                          <History className="size-3.5" />
+                          <ClockCounterClockwise className="size-3.5" />
                           {t('setViewSnapshots')}
                         </Button>
                         <Button
@@ -1412,7 +1412,7 @@ export function SettingsPage() {
                           onClick={() => setClearAllSnapshotsOpen(true)}
                           disabled={busy}
                         >
-                          <Trash2 className="size-3.5" />
+                          <Trash className="size-3.5" />
                           {t('setClearAllSnapshots')}
                         </Button>
                       </>
@@ -1422,11 +1422,11 @@ export function SettingsPage() {
 
                 <div className="flex flex-wrap items-end gap-3">
                   <Button variant="primary" onClick={() => void doExport()} disabled={busy}>
-                    <Download className="size-4" />
+                    <DownloadSimple className="size-4" />
                     {t('setExportWs')}
                   </Button>
                   <Button variant="secondary" onClick={() => void doImport()} disabled={busy}>
-                    <Upload className="size-4" />
+                    <UploadSimple className="size-4" />
                     {t('setImportFile')}
                   </Button>
                 </div>
@@ -1446,7 +1446,7 @@ export function SettingsPage() {
                       checked={exportOptions.includeActivity}
                       onChange={(v) => setExportOptions((o) => ({ ...o, includeActivity: v }))}
                       label={t('setIncludeActivity')}
-                      icon={<History className="size-4 text-accent" />}
+                      icon={<ClockCounterClockwise className="size-4 text-accent" />}
                     />
                   </div>
                 </div>
@@ -1454,7 +1454,7 @@ export function SettingsPage() {
                 {/* Create Sample Workspace */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-border/70 bg-card p-3.5 shadow-2xs">
                   <div className="flex items-center gap-3">
-                    <Sparkles className="size-4 text-accent shrink-0" />
+                    <Sparkle className="size-4 text-accent shrink-0" />
                     <div>
                       <p className="text-xs font-medium text-foreground">{t('setSampleWsTitle')}</p>
                       <p className="text-2xs text-muted-foreground">{t('setSampleWsDesc')}</p>
@@ -1466,7 +1466,7 @@ export function SettingsPage() {
                     disabled={creatingDemo}
                     onClick={() => void handleCreateSampleWorkspace()}
                   >
-                    <Sparkles className="size-3.5" />
+                    <Sparkle className="size-3.5" />
                     {t('setCreateSampleWs')}
                   </Button>
                 </div>
@@ -1488,7 +1488,7 @@ export function SettingsPage() {
                         disabled={backingUpNow || busy}
                         onClick={() => void handleRunBackupNow()}
                       >
-                        <Save className="size-3.5" />
+                        <FloppyDisk className="size-3.5" />
                         {backingUpNow ? t('setBackingUp') : t('setBackupNowBtn')}
                       </Button>
                     }
@@ -1566,7 +1566,7 @@ export function SettingsPage() {
                                   onClick={() => setBackupToDelete(backup)}
                                   className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 shrink-0"
                                 >
-                                  <Trash2 className="size-3.5" />
+                                  <Trash className="size-3.5" />
                                 </Button>
                               </div>
                             )
@@ -1625,7 +1625,7 @@ export function SettingsPage() {
                               onClick={() => setAttachmentToDelete(att)}
                               className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 shrink-0"
                             >
-                              <Trash2 className="size-3.5" />
+                              <Trash className="size-3.5" />
                             </Button>
                           </div>
                         ))}
@@ -1658,7 +1658,7 @@ export function SettingsPage() {
                               : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
                           )}
                         >
-                          {storageOverview.hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                          {storageOverview.hidden ? <EyeSlash className="size-3" /> : <Eye className="size-3" />}
                           <span>
                             {storageOverview.hidden ? t('setDataDirStatusHidden') : t('setDataDirStatusVisible')}
                           </span>
@@ -1682,7 +1682,7 @@ export function SettingsPage() {
                         disabled={folderActionBusy}
                         onClick={() => void handleHideDataDir()}
                       >
-                        <EyeOff className="size-3.5" />
+                        <EyeSlash className="size-3.5" />
                         {t('setHideDataDirBtn')}
                       </Button>
                       <Button
@@ -1705,7 +1705,7 @@ export function SettingsPage() {
               <CardHeader
                 title={t('setDbHealth')}
                 description={t('setDbHealthDesc')}
-                icon={<Sparkles className="size-4 text-accent" />}
+                icon={<Sparkle className="size-4 text-accent" />}
                 actions={
                   <div className="flex items-center gap-2">
                     <Button
@@ -1714,7 +1714,7 @@ export function SettingsPage() {
                       disabled={diagLoading}
                       onClick={() => void runDiagnostics()}
                     >
-                      <RotateCcw className={`size-3.5 ${diagLoading ? 'animate-spin' : ''}`} />
+                      <ArrowCounterClockwise className={`size-3.5 ${diagLoading ? 'animate-spin' : ''}`} />
                       {t('setScanDb')}
                     </Button>
                     <Button
@@ -1723,7 +1723,7 @@ export function SettingsPage() {
                       disabled={optimizing}
                       onClick={() => void handleOptimize()}
                     >
-                      <Sparkles className="size-3.5" />
+                      <Sparkle className="size-3.5" />
                       {optimizing ? t('setOptimizing') : t('setOptimizeDb')}
                     </Button>
                   </div>
@@ -1796,7 +1796,7 @@ export function SettingsPage() {
                     ) : null}
                     {totalAnomalies === 0 && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-500 border border-emerald-500/20">
-                        <CheckCircle2 className="size-3.5" />
+                        <CheckCircle className="size-3.5" />
                         <span>100% OK</span>
                       </span>
                     )}
@@ -1910,23 +1910,23 @@ export function SettingsPage() {
               <CardHeader
                 title={t('setDangerZone')}
                 description={t('setDangerDesc')}
-                icon={<Trash2 className="size-4 text-rose-400" />}
+                icon={<Trash className="size-4 text-rose-400" />}
               />
               <CardBody className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={() => setResetSettingsOpen(true)}>
-                  <RotateCcw className="size-4" />
+                  <ArrowCounterClockwise className="size-4" />
                   {t('setResetSettings')}
                 </Button>
                 <Button variant="outline" onClick={() => setResetAchievementsOpen(true)}>
-                  <Award className="size-4 text-amber-500" />
+                  <Medal className="size-4 text-amber-500" />
                   {t('setResetAchievements')}
                 </Button>
                 <Button variant="outline" onClick={() => setClearOpen(true)}>
-                  <Trash2 className="size-4" />
+                  <Trash className="size-4" />
                   {t('setClearContent')}
                 </Button>
                 <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-                  <Trash2 className="size-4" />
+                  <Trash className="size-4" />
                   {t('setDeleteWorkspace')}
                 </Button>
               </CardBody>
@@ -1950,7 +1950,7 @@ export function SettingsPage() {
               {t('cCancel')}
             </Button>
             <Button variant="primary" onClick={() => void confirmImport()} disabled={busy}>
-              <Upload className="size-4" />
+              <UploadSimple className="size-4" />
               {importMode === 'merge' ? t('impConfirmMergeBtn') : t('impConfirmBtn')}
             </Button>
           </>
@@ -2047,7 +2047,7 @@ export function SettingsPage() {
                 size="sm"
                 onClick={() => setClearAllSnapshotsOpen(true)}
               >
-                <Trash2 className="size-3.5" />
+                <Trash className="size-3.5" />
                 {t('setClearAllSnapshots')}
               </Button>
             ) : <div />}
@@ -2098,7 +2098,7 @@ export function SettingsPage() {
                     onClick={() => setSnapshotToRestore(s)}
                     disabled={busy}
                   >
-                    <RotateCcw className="size-3.5" />
+                    <ArrowCounterClockwise className="size-3.5" />
                     {t('setRestoreSnapshot')}
                   </Button>
                   <Button
@@ -2108,7 +2108,7 @@ export function SettingsPage() {
                     disabled={busy}
                     className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash className="size-3.5" />
                   </Button>
                 </div>
               </div>

@@ -1,20 +1,20 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Calendar,
+  ArrowCounterClockwise,
+  ArrowSquareOut,
+  ArrowUUpLeft,
+  CalendarBlank,
   Check,
   Clock,
-  ExternalLink,
-  FolderKanban,
+  Folders,
   Info,
-  ListTodo,
-  Pencil,
-  RotateCcw,
-  Sparkles,
+  ListBullets,
+  PencilSimple,
+  Sparkle,
   Tag,
-  Undo2,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { Badge, Button, Card, CardBody, Input } from '@/components/ui'
 import type { AssistantProposal } from '@/types/assistant'
 import type { ID } from '@/types'
@@ -98,7 +98,7 @@ export function TreePreviewCard({
               {createdProjectId ? (
                 <Link to={`/projects/${createdProjectId}`}>
                   <Button size="sm" variant="secondary" className="h-7 text-xs">
-                    <FolderKanban className="size-3.5" />
+                    <Folders className="size-3.5" />
                     <span>مشاهده پروژه</span>
                   </Button>
                 </Link>
@@ -110,14 +110,14 @@ export function TreePreviewCard({
                 onClick={onRollback}
                 disabled={isProcessing}
               >
-                <Undo2 className="size-3.5" />
+                <ArrowUUpLeft className="size-3.5" />
                 <span>واگردانی ساخت</span>
               </Button>
             </div>
           </div>
         ) : actionStatus === 'undone' ? (
           <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted/40 p-2.5 text-xs text-muted-foreground">
-            <RotateCcw className="size-4" />
+            <ArrowCounterClockwise className="size-4" />
             <span>آیتم‌های ساخته‌شده توسط این پیشنهاد با موفقیت واگردانی (حذف) شدند.</span>
           </div>
         ) : actionStatus === 'cancelled' ? (
@@ -149,7 +149,7 @@ export function TreePreviewCard({
               className="flex size-7 shrink-0 items-center justify-center rounded-md"
               style={{ backgroundColor: `${currentProposal.project.color || '#3b82f6'}20`, color: currentProposal.project.color || '#3b82f6' }}
             >
-              <FolderKanban className="size-4" />
+              <Folders className="size-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate">{currentProposal.project.name}</div>
@@ -161,7 +161,7 @@ export function TreePreviewCard({
             </div>
             {currentProposal.project.deadline ? (
               <Badge className="gap-1">
-                <Calendar className="size-3" />
+                <CalendarBlank className="size-3" />
                 <span>{formatJalali(new Date(currentProposal.project.deadline))}</span>
               </Badge>
             ) : null}
@@ -172,7 +172,7 @@ export function TreePreviewCard({
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span className="flex items-center gap-1">
-              <ListTodo className="size-3.5" />
+              <ListBullets className="size-3.5" />
               <span>کارهای پیشنهادی ({activeTasksCount} از {tasks.length} فعال):</span>
             </span>
           </div>
@@ -235,7 +235,7 @@ export function TreePreviewCard({
                               className="text-muted-foreground hover:text-foreground"
                               title="ویرایش عنوان"
                             >
-                              <Pencil className="size-3" />
+                              <PencilSimple className="size-3" />
                             </button>
                           ) : null}
                         </div>
@@ -260,7 +260,7 @@ export function TreePreviewCard({
 
                         {task.dueDate ? (
                           <span className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                            <Calendar className="size-2.5" />
+                            <CalendarBlank className="size-2.5" />
                             {formatJalali(new Date(task.dueDate))}
                           </span>
                         ) : null}
@@ -289,7 +289,7 @@ export function TreePreviewCard({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] text-accent hover:underline"
                             >
-                              <ExternalLink className="size-2.5" />
+                              <ArrowSquareOut className="size-2.5" />
                               <span>{link.label || 'منبع معتبر'}</span>
                             </a>
                           ))}
@@ -329,7 +329,7 @@ export function TreePreviewCard({
                 disabled={activeTasksCount === 0 || isProcessing}
                 onClick={() => onConfirm(currentProposal)}
               >
-                <Sparkles className="size-3.5" />
+                <Sparkle className="size-3.5" />
                 <span>بساز ({activeTasksCount} کار)</span>
               </Button>
 
@@ -339,7 +339,7 @@ export function TreePreviewCard({
                 disabled={isProcessing}
                 onClick={onRequestChanges}
               >
-                <Pencil className="size-3.5" />
+                <PencilSimple className="size-3.5" />
                 <span>تغییر بده</span>
               </Button>
             </div>

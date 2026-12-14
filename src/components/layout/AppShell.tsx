@@ -222,7 +222,7 @@ export function AppShell() {
           'mb-1 flex items-center gap-3 rounded-full py-2.5 text-sm transition-all duration-150',
           isRailCompact ? 'justify-center px-2.5' : 'px-3.5',
           isActive
-            ? 'bg-white font-semibold text-[#1E1E20] shadow-sm'
+            ? 'bg-white font-semibold text-[#262A32] shadow-sm'
             : 'font-medium text-white/75 hover:bg-white/10 hover:text-white',
         )
       }
@@ -231,7 +231,7 @@ export function AppShell() {
         <>
           <item.icon
             weight={isActive ? 'duotone' : 'regular'}
-            className={cn('size-[18px] shrink-0', isActive ? 'text-[#1E1E20]' : 'text-current')}
+            className={cn('size-[18px] shrink-0', isActive ? 'text-[#262A32]' : 'text-current')}
           />
           {!isRailCompact ? <span className="truncate">{t(item.label)}</span> : null}
           {!isRailCompact && item.to === '/focus' ? <FocusRunningDot /> : null}
@@ -272,7 +272,7 @@ export function AppShell() {
           >
             {!isRailCompact ? (
               <div className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-[#8499C6] to-[#DF8A7E] text-xs font-bold text-white shadow-xs">
+                <span className="flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-[#6C84B5] to-[#5A72A3] text-xs font-bold text-white shadow-xs">
                   F
                 </span>
                 <span className="text-sm font-bold tracking-tight text-white">FlowOS</span>
@@ -367,7 +367,7 @@ export function AppShell() {
               to="/"
               className="flex shrink-0 items-center gap-2 rounded-full pe-1 transition-opacity hover:opacity-85 lg:hidden"
             >
-              <span className="flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-[#8499C6] to-[#DF8A7E] text-xs font-bold text-white shadow-xs">
+              <span className="flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-[#6C84B5] to-[#5A72A3] text-xs font-bold text-white shadow-xs">
                 F
               </span>
               <span className="hidden text-sm font-bold tracking-tight sm:inline">FlowOS</span>

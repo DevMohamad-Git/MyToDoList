@@ -1,19 +1,19 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   ArrowLeft,
-  CalendarClock,
-  CheckCircle2,
+  CalendarDots,
+  CheckCircle,
   Circle,
   Copy,
-  Download,
+  DownloadSimple,
   Flag,
+  MagnifyingGlass,
   Plus,
-  Search,
-  Share2,
+  ShareNetwork,
   Target,
-  Trash2,
+  Trash,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
@@ -239,7 +239,7 @@ export function ProjectDetailPage() {
             <Menu
               trigger={
                 <Button variant="outline" size="sm" className="gap-1.5">
-                  <Share2 className="size-3.5" />
+                  <ShareNetwork className="size-3.5" />
                   {t('projectDetailExport')}
                 </Button>
               }
@@ -251,7 +251,7 @@ export function ProjectDetailPage() {
                 },
                 {
                   label: t('projectsDownloadReport'),
-                  icon: <Download className="size-3.5" />,
+                  icon: <DownloadSimple className="size-3.5" />,
                   onSelect: () => downloadProjectSummary(project, stats ?? undefined, tasks),
                 },
               ]}
@@ -273,7 +273,7 @@ export function ProjectDetailPage() {
           <PriorityBadge priority={project.priority} />
           {project.deadline ? (
             <Badge>
-              <CalendarClock className="size-3" />
+              <CalendarDots className="size-3" />
               {t('projectsDue', { date: formatDate(project.deadline) })}
             </Badge>
           ) : null}
@@ -361,7 +361,7 @@ export function ProjectDetailPage() {
             actions={
               <div className="flex items-center gap-2">
                 <div className="relative w-36 sm:w-48">
-                  <Search className="pointer-events-none absolute start-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+                  <MagnifyingGlass className="pointer-events-none absolute start-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={taskSearch}
                     onChange={(e) => setTaskSearch(e.target.value)}
@@ -446,7 +446,7 @@ export function ProjectDetailPage() {
                     total: milestonesList.length,
                   })
             }
-            icon={<CheckCircle2 className="size-4" />}
+            icon={<CheckCircle className="size-4" />}
           />
           {milestonesList.length > 0 ? (
             <div className="border-b border-border px-4 py-3">
@@ -474,7 +474,7 @@ export function ProjectDetailPage() {
                     className="shrink-0 text-muted-foreground transition-colors hover:text-accent"
                   >
                     {milestone.completed ? (
-                      <CheckCircle2 className="size-4 text-emerald-400" />
+                      <CheckCircle className="size-4 text-emerald-400" />
                     ) : (
                       <Circle className="size-4" />
                     )}
@@ -491,7 +491,7 @@ export function ProjectDetailPage() {
                     </span>
                     {milestone.dueDate ? (
                       <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <CalendarClock className="size-3" />
+                        <CalendarDots className="size-3" />
                         <span className={isOverdue ? 'text-rose-400 font-medium' : ''}>
                           {t('projectsDue', { date: formatDate(milestone.dueDate) })}
                           {isOverdue ? ` ${t('projectsDueOverdue')}` : ''}
@@ -630,7 +630,7 @@ function EditProjectModal({
               className="me-auto text-rose-400 hover:text-rose-300"
               onClick={() => setDeleteOpen(true)}
             >
-              <Trash2 className="size-4" />
+              <Trash className="size-4" />
               {t('cDelete')}
             </Button>
             <Button variant="ghost" onClick={onClose} disabled={busy}>

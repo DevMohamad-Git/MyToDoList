@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus } from '@phosphor-icons/react'
 import { useMemo } from 'react'
 import { Card } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_DOT } from '@/config/constants'

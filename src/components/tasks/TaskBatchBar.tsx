@@ -1,4 +1,10 @@
-import { CheckCheck, Flag, FolderInput, Trash2, X } from 'lucide-react'
+import {
+  Checks,
+  Flag,
+  FolderSimplePlus,
+  Trash,
+  X,
+} from '@phosphor-icons/react'
 import { Button, Menu } from '@/components/ui'
 import { priorityLabel, useT } from '@/i18n'
 import { PRIORITIES, type Priority, type Project } from '@/types'
@@ -60,7 +66,7 @@ export function TaskBatchBar({
           onClick={onCompleteSelected}
           className="gap-1.5 text-xs text-emerald-400 hover:text-emerald-300"
         >
-          <CheckCheck className="size-3.5" />
+          <Checks className="size-3.5" />
           {t('bulkComplete')}
         </Button>
 
@@ -78,7 +84,7 @@ export function TaskBatchBar({
           items={projectMenuItems}
           trigger={
             <Button size="sm" variant="outline" className="gap-1.5 text-xs">
-              <FolderInput className="size-3.5" />
+              <FolderSimplePlus className="size-3.5" />
               {t('bulkMoveProject')}
             </Button>
           }
@@ -90,7 +96,7 @@ export function TaskBatchBar({
           onClick={onDeleteSelected}
           className="gap-1.5 text-xs text-rose-400 hover:text-rose-300"
         >
-          <Trash2 className="size-3.5" />
+          <Trash className="size-3.5" />
           {t('bulkDelete')}
         </Button>
 

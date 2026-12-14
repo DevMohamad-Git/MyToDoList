@@ -1,5 +1,12 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
-import { Download, ExternalLink, Paperclip, Plus, Trash2, X } from 'lucide-react'
+import {
+  ArrowSquareOut,
+  DownloadSimple,
+  Paperclip,
+  Plus,
+  Trash,
+  X,
+} from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Badge,
@@ -653,7 +660,7 @@ export function TaskEditorModal({
                           })
                         }}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash className="size-3.5" />
                       </IconButton>
                     </div>
                   ))
@@ -757,14 +764,14 @@ export function TaskEditorModal({
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-input text-muted-foreground hover:bg-muted hover:text-accent transition-colors"
                     title={link.url}
                   >
-                    <ExternalLink className="size-3.5" />
+                    <ArrowSquareOut className="size-3.5" />
                   </a>
                 ) : null}
                 <IconButton
                   label={t('teRemoveLink')}
                   onClick={() => patch('links', draft.links.filter((l) => l.id !== link.id))}
                 >
-                  <Trash2 className="size-3.5" />
+                  <Trash className="size-3.5" />
                 </IconButton>
               </div>
             ))}
@@ -838,20 +845,20 @@ export function TaskEditorModal({
                       label={t('taskOpenAttachment')}
                       onClick={() => void openAttachment(att)}
                     >
-                      <ExternalLink className="size-3.5" />
+                      <ArrowSquareOut className="size-3.5" />
                     </IconButton>
                     <IconButton
                       label={t('taskDownloadAttachment')}
                       onClick={() => void downloadAttachment(att)}
                     >
-                      <Download className="size-3.5" />
+                      <DownloadSimple className="size-3.5" />
                     </IconButton>
                     <IconButton
                       label={t('cDelete')}
                       className="hover:text-rose-400"
                       onClick={() => void deleteAttachment(att)}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash className="size-3.5" />
                     </IconButton>
                   </div>
                 </div>
@@ -905,7 +912,7 @@ export function TaskEditorModal({
                         toast.success(t('toastTimeEntryRemoved'))
                       }}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash className="size-3.5" />
                     </IconButton>
                   </div>
                 ))

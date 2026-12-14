@@ -1,4 +1,4 @@
-import { Star, TrendingUp } from 'lucide-react'
+import { Star, TrendUp } from '@phosphor-icons/react'
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui'
 import { useCurrentDay } from '@/hooks/useCurrentDay'
 import type { DayPoint } from '@/services/analytics'
@@ -24,7 +24,7 @@ export function WeeklyTrendChart({ days, all7DayKeys, bestDay }: WeeklyTrendChar
     <Card>
       <CardHeader
         title={t('reviewsWeeklyTrendTitle')}
-        icon={<TrendingUp className="size-4 text-emerald-500" />}
+        icon={<TrendUp className="size-4 text-emerald-500" />}
         actions={
           bestDay && (
             <Badge className="text-amber-500 border-amber-500/30">

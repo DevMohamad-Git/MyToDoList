@@ -1,12 +1,12 @@
 import {
-  CalendarClock,
-  CheckCircle2,
+  ArrowCounterClockwise,
+  CalendarDots,
+  CheckCircle,
   Copy,
-  Pencil,
+  PencilSimple,
   Play,
-  RotateCcw,
-  Trash2,
-} from 'lucide-react'
+  Trash,
+} from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '@/i18n'
@@ -115,7 +115,7 @@ export function TaskContextMenu({
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-popover-foreground hover:bg-muted/70 transition-colors cursor-pointer"
           >
-            <Pencil className="size-3.5" />
+            <PencilSimple className="size-3.5" />
             <span>{t('taskEdit')}</span>
           </button>
         ) : null}
@@ -131,12 +131,12 @@ export function TaskContextMenu({
           >
             {isCompleted ? (
               <>
-                <RotateCcw className="size-3.5 text-amber-500" />
+                <ArrowCounterClockwise className="size-3.5 text-amber-500" />
                 <span>{t('taskReopen', { title: '' })}</span>
               </>
             ) : (
               <>
-                <CheckCircle2 className="size-3.5 text-emerald-500" />
+                <CheckCircle className="size-3.5 text-emerald-500" />
                 <span>{t('taskComplete', { title: '' })}</span>
               </>
             )}
@@ -152,7 +152,7 @@ export function TaskContextMenu({
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-popover-foreground hover:bg-muted/70 transition-colors cursor-pointer"
           >
-            <CalendarClock className="size-3.5" />
+            <CalendarDots className="size-3.5" />
             <span>{t('taskReschedule')}</span>
           </button>
         ) : null}
@@ -182,7 +182,7 @@ export function TaskContextMenu({
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
           >
-            <Trash2 className="size-3.5" />
+            <Trash className="size-3.5" />
             <span>{t('cDelete')}</span>
           </button>
         </div>

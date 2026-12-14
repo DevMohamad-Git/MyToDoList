@@ -1,10 +1,6 @@
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  CalendarClock,
-  FolderPlus,
-  GripVertical,
-} from 'lucide-react'
+import { CalendarDots, DotsSixVertical, FolderPlus } from '@phosphor-icons/react'
 import {
   Button,
   Card,
@@ -189,7 +185,7 @@ export const ProjectKanban = React.memo(function ProjectKanban({
                               {project.name || t('projectsUntitled')}
                             </Link>
                           </div>
-                          <GripVertical className="size-3.5 shrink-0 text-muted-foreground/30 group-hover:text-accent transition-colors" />
+                          <DotsSixVertical className="size-3.5 shrink-0 text-muted-foreground/30 group-hover:text-accent transition-colors" />
                         </div>
 
                         {goals.length > 0 && goals[0]?.title ? (
@@ -239,7 +235,7 @@ export const ProjectKanban = React.memo(function ProjectKanban({
 
                         {project.deadline ? (
                           <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <CalendarClock className="size-3 text-muted-foreground/70" />
+                            <CalendarDots className="size-3 text-muted-foreground/70" />
                             <span>{t('projectsDue', { date: formatDate(project.deadline) })}</span>
                           </div>
                         ) : null}

@@ -1550,6 +1550,9 @@ export const en = {
   aiBrowserKeysCleared: 'Old API keys were cleared from browser localStorage.',
   aiSearchKeyPlaceholder: 'Enter search API key…',
   aiNoKeyBadge: 'No key',
+  habitsScrollPrev: 'Scroll days backward',
+  habitsScrollNext: 'Scroll days forward',
+  habitsSummaryCol: 'Summary',
 } as const
 
 export type TranslationKey = keyof typeof en

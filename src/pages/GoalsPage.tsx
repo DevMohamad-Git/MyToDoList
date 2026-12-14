@@ -1,23 +1,23 @@
 import {
   ArrowDownLeft,
-  ArrowUpDown,
   ArrowUpRight,
-  Calendar,
-  CheckCircle2,
+  ArrowsDownUp,
+  CalendarBlank,
+  CheckCircle,
   Circle,
-  History,
+  ClockCounterClockwise,
+  DotsThree,
   ListChecks,
-  MoreHorizontal,
-  Pencil,
+  MagnifyingGlass,
+  PencilSimple,
   Plus,
   Repeat,
-  Search,
   Target,
-  Trash2,
-  TrendingUp,
+  Trash,
+  TrendUp,
   Wallet,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import {
   Badge,
@@ -208,7 +208,7 @@ export function GoalsPage() {
               off: portfolioSummary.offTrack,
             })}
             tone={portfolioSummary.offTrack > 0 ? 'warning' : 'default'}
-            icon={<TrendingUp className="size-4" />}
+            icon={<TrendUp className="size-4" />}
           />
           <StatTile
             label={t('goalsStatMilestones')}
@@ -221,7 +221,7 @@ export function GoalsPage() {
               done: portfolioSummary.completedMilestones,
               total: portfolioSummary.totalMilestones,
             })}
-            icon={<CheckCircle2 className="size-4" />}
+            icon={<CheckCircle className="size-4" />}
           />
           <StatTile
             label={t('goalsStatExecution')}
@@ -253,7 +253,7 @@ export function GoalsPage() {
           />
 
           <div className="relative min-w-44 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlass className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -445,7 +445,7 @@ const GoalCard = memo(function GoalCard({
                   )}
                 >
                   {goal.targetType === 'financial' && <Wallet className="me-1 inline size-3" />}
-                  {goal.targetType === 'metric' && <TrendingUp className="me-1 inline size-3" />}
+                  {goal.targetType === 'metric' && <TrendUp className="me-1 inline size-3" />}
                   {goal.targetType === 'habit' && <Repeat className="me-1 inline size-3" />}
                   {goal.targetType === 'financial'
                     ? t('goalsTypeFinancial')
@@ -504,7 +504,7 @@ const GoalCard = memo(function GoalCard({
                   className="h-7 flex-1 gap-1 text-[11px]"
                   onClick={onOpenTransaction}
                 >
-                  <ArrowUpDown className="size-3 text-emerald-500" />
+                  <ArrowsDownUp className="size-3 text-emerald-500" />
                   <span>واریز / برداشت</span>
                 </Button>
                 {(goal.financialTransactions?.length ?? 0) > 0 && (
@@ -514,7 +514,7 @@ const GoalCard = memo(function GoalCard({
                     className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                     onClick={onOpenHistory}
                   >
-                    <History className="size-3" />
+                    <ClockCounterClockwise className="size-3" />
                     <span>{goal.financialTransactions?.length} تراکنش</span>
                   </Button>
                 )}
@@ -614,7 +614,7 @@ const GoalCard = memo(function GoalCard({
                     className="shrink-0 text-muted-foreground transition-colors hover:text-accent"
                   >
                     {milestone.completed ? (
-                      <CheckCircle2 className="size-3.5 text-emerald-400" />
+                      <CheckCircle className="size-3.5 text-emerald-400" />
                     ) : (
                       <Circle className="size-3.5" />
                     )}
@@ -688,13 +688,13 @@ function GoalMenu({
       <Menu
         trigger={
           <IconButton label={t('goalsActions')} className="text-muted-foreground">
-            <MoreHorizontal className="size-4" />
+            <DotsThree className="size-4" />
           </IconButton>
         }
         items={[
           {
             label: t('goalsEditGoal'),
-            icon: <Pencil className="size-3.5" />,
+            icon: <PencilSimple className="size-3.5" />,
             onSelect: onEdit,
           },
           {
@@ -764,7 +764,7 @@ function NewMilestoneRow({ goalId }: { goalId: string }) {
           )}
           onClick={() => setShowDatePicker((prev) => !prev)}
         >
-          <Calendar className="size-3.5" />
+          <CalendarBlank className="size-3.5" />
         </IconButton>
         <Button variant="secondary" size="sm" onClick={() => void add()} disabled={!title.trim()}>
           {t('goalsAddMilestone')}
@@ -955,7 +955,7 @@ export function CreateGoalModal({
                   : 'border-border text-muted-foreground hover:bg-muted/30',
               )}
             >
-              <TrendingUp className="size-3.5" />
+              <TrendUp className="size-3.5" />
               <span>{t('goalsTypeMetric')}</span>
             </button>
             <button
@@ -1283,7 +1283,7 @@ function EditGoalModal({
                   : 'border-border text-muted-foreground hover:bg-muted/30',
               )}
             >
-              <TrendingUp className="size-3.5" />
+              <TrendUp className="size-3.5" />
               <span>{t('goalsTypeMetric')}</span>
             </button>
             <button
@@ -1591,10 +1591,10 @@ function GoalTasksModal({
         {/* Link Existing dropdown */}
         {unlinkedCandidates.length > 0 && (
           <div className="flex items-center gap-2">
-            <select
+            <Select
               value={selectedExistingId}
               onChange={(e) => setSelectedExistingId(e.target.value)}
-              className="h-8 flex-1 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:border-accent focus:outline-none"
+              className="h-8 flex-1 text-xs"
             >
               <option value="">{t('goalsTasksModalLinkExisting')}</option>
               {unlinkedCandidates.slice(0, 50).map((tk) => (
@@ -1602,7 +1602,7 @@ function GoalTasksModal({
                   {tk.title}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button
               size="sm"
               variant="secondary"
@@ -1629,7 +1629,7 @@ function GoalTasksModal({
                   className="shrink-0 text-muted-foreground transition-colors hover:text-accent"
                 >
                   {task.status === 'completed' ? (
-                    <CheckCircle2 className="size-4 text-emerald-400" />
+                    <CheckCircle className="size-4 text-emerald-400" />
                   ) : (
                     <Circle className="size-4" />
                   )}
@@ -2068,7 +2068,7 @@ export function GoalHistoryModal({
                       disabled={busy}
                       onClick={() => startEditing(tx)}
                     >
-                      <Pencil className="size-3 text-muted-foreground hover:text-accent" />
+                      <PencilSimple className="size-3 text-muted-foreground hover:text-accent" />
                     </IconButton>
                     <IconButton
                       label={t('goalsTransactionDelete')}
@@ -2083,7 +2083,7 @@ export function GoalHistoryModal({
                         }
                       }}
                     >
-                      <Trash2 className="size-3 text-muted-foreground hover:text-rose-400" />
+                      <Trash className="size-3 text-muted-foreground hover:text-rose-400" />
                     </IconButton>
                   </div>
                 </div>

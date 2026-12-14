@@ -1,13 +1,13 @@
 import {
-  Calendar,
-  ChevronDown,
-  ChevronUp,
-  LayoutGrid,
+  CalendarBlank,
+  CaretDown,
+  CaretUp,
   List,
-  Search,
-  Trash2,
+  MagnifyingGlass,
+  SquaresFour,
+  Trash,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import {
   Badge,
@@ -164,7 +164,7 @@ export function ReviewHistory({
         <CardHeader
           title={
             <div className="flex items-center gap-2">
-              <Calendar className="size-4 text-accent" />
+              <CalendarBlank className="size-4 text-accent" />
               <span>{t('reviewsHistoryTitle')}</span>
               <Badge className="ms-1 font-mono text-[11px] py-0 px-2">
                 {allRows.length} مرور
@@ -213,9 +213,9 @@ export function ReviewHistory({
                 className="size-8"
               >
                 {isCollapsed ? (
-                  <ChevronDown className="size-4" />
+                  <CaretDown className="size-4" />
                 ) : (
-                  <ChevronUp className="size-4" />
+                  <CaretUp className="size-4" />
                 )}
               </Button>
             </div>
@@ -227,7 +227,7 @@ export function ReviewHistory({
             {/* Control Bar: Search & Density Switch */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 border-b border-border bg-muted/20">
               <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="size-3.5 absolute start-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <MagnifyingGlass className="size-3.5 absolute start-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="text"
                   value={search}
@@ -276,7 +276,7 @@ export function ReviewHistory({
                   )}
                   title="نمای با جزئیات کامل"
                 >
-                  <LayoutGrid className="size-3.5" />
+                  <SquaresFour className="size-3.5" />
                   <span>تفصیلی</span>
                 </button>
               </div>
@@ -353,7 +353,7 @@ export function ReviewHistory({
                                   }}
                                   title={t('cDelete')}
                                 >
-                                  <Trash2 className="size-3" />
+                                  <Trash className="size-3" />
                                 </Button>
                               </div>
                             </div>
@@ -409,7 +409,7 @@ export function ReviewHistory({
                                 }}
                                 title={t('cDelete')}
                               >
-                                <Trash2 className="size-3.5" />
+                                <Trash className="size-3.5" />
                               </Button>
                             </div>
                           </div>
@@ -430,7 +430,7 @@ export function ReviewHistory({
                   onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
                   className="text-xs"
                 >
-                  <ChevronDown className="size-3.5 me-1" />
+                  <CaretDown className="size-3.5 me-1" />
                   نمایش بیشتر ({filteredRows.length - visibleCount} مرور دیگر)
                 </Button>
               </div>

@@ -1,5 +1,10 @@
 import { useState } from 'react'
-import { Check, HelpCircle, PenLine, Sparkles } from 'lucide-react'
+import {
+  Check,
+  PencilSimpleLine,
+  Question,
+  Sparkle,
+} from '@phosphor-icons/react'
 import { Button, Card, CardBody, Input } from '@/components/ui'
 import type { AssistantQuestion } from '@/types/assistant'
 import { cn } from '@/utils/cn'
@@ -49,7 +54,7 @@ export function QuestionCard({
     <Card className="my-2 border-accent/25 bg-card/90 shadow-sm">
       <CardBody className="p-3.5 sm:p-4">
         <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-accent">
-          <HelpCircle className="size-4" />
+          <Question className="size-4" />
           <span>برای برنامه‌ریزی دقیق‌تر، لطفاً به سؤالات زیر پاسخ دهید:</span>
         </div>
 
@@ -102,7 +107,7 @@ export function QuestionCard({
                         isCustomOpen ? 'border-accent text-accent' : '',
                       )}
                     >
-                      <PenLine className="size-3" />
+                      <PencilSimpleLine className="size-3" />
                       <span>پاسخ دلخواه</span>
                     </button>
                   ) : null}
@@ -118,7 +123,7 @@ export function QuestionCard({
                         currentAnswer === 'تصمیم با خود دستیار' ? 'border-accent bg-accent/10 text-accent' : '',
                       )}
                     >
-                      <Sparkles className="size-3" />
+                      <Sparkle className="size-3" />
                       <span>خودت تصمیم بگیر</span>
                     </button>
                   ) : null}
@@ -165,7 +170,7 @@ export function QuestionCard({
               disabled={!allAnswered || disabled}
               onClick={handleSubmit}
             >
-              <Sparkles className="size-3.5" />
+              <Sparkle className="size-3.5" />
               <span>ثبت پاسخ‌ها و ادامه ساخت</span>
             </Button>
           </div>

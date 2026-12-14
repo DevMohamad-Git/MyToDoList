@@ -1,12 +1,12 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import {
-  CalendarClock,
+  CalendarDots,
   Copy,
-  Download,
-  MoreHorizontal,
+  DotsThree,
+  DownloadSimple,
   Target,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import {
   Badge,
   Button,
@@ -95,7 +95,7 @@ export const ProjectCard = React.memo(function ProjectCard({
               size="icon-sm"
               aria-label={t('projectsActionsAria', { name: projectName })}
             >
-              <MoreHorizontal className="size-4" />
+              <DotsThree className="size-4" />
             </Button>
           }
           items={[
@@ -110,7 +110,7 @@ export const ProjectCard = React.memo(function ProjectCard({
             },
             {
               label: t('projectsDownloadReport'),
-              icon: <Download className="size-3.5" />,
+              icon: <DownloadSimple className="size-3.5" />,
               onSelect: () => downloadProjectSummary(project, stats),
             },
             {
@@ -164,7 +164,7 @@ export const ProjectCard = React.memo(function ProjectCard({
 
         {project.deadline ? (
           <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <CalendarClock className="size-3.5 text-muted-foreground/70" />
+            <CalendarDots className="size-3.5 text-muted-foreground/70" />
             {t('projectsDue', { date: formatDate(project.deadline) })}
           </div>
         ) : null}

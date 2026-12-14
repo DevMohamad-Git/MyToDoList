@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  AlertTriangle,
+  ArrowSquareOut,
   ArrowUp,
+  ChatCircle,
+  ClockCounterClockwise,
+  GearSix,
   Globe,
-  History,
-  MessageSquare,
   Plus,
-  Settings,
-  Sparkles,
+  Sparkle,
   StopCircle,
-  Trash2,
-  ExternalLink,
-} from 'lucide-react'
+  Trash,
+  Warning,
+} from '@phosphor-icons/react'
 import {
   Button,
+  Select,
   toast,
 } from '@/components/ui'
 import { QuestionCard } from '@/components/assistant/QuestionCard'
@@ -136,7 +137,7 @@ export function AssistantPage() {
       <div className="flex shrink-0 items-center justify-between border-b border-border bg-card px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <div className="flex size-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-            <Sparkles className="size-4" />
+            <Sparkle className="size-4" />
           </div>
           <div>
             <h1 className="text-sm font-semibold text-foreground">دستیار هوشمند FlowOS</h1>
@@ -146,12 +147,12 @@ export function AssistantPage() {
 
         <div className="flex items-center gap-2">
           {/* Active provider & model selector */}
-          <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">سرویس:</span>
-            <select
+            <Select
               value={settings.activeProviderId}
               onChange={(e) => setActiveProvider(e.target.value as AIProviderId)}
-              className="bg-transparent font-medium text-foreground focus:outline-hidden"
+              className="h-8 w-auto min-w-28 text-xs font-medium"
             >
               {Object.values(settings.providers).map((prov) => {
                 const provHasKey = Boolean(
@@ -163,15 +164,13 @@ export function AssistantPage() {
                   </option>
                 )
               })}
-            </select>
-
-            <span className="text-border">|</span>
+            </Select>
 
             <span className="text-muted-foreground">مدل:</span>
-            <select
+            <Select
               value={activeProvider?.selectedModel}
               onChange={(e) => setProviderModel(settings.activeProviderId, e.target.value, false)}
-              className="bg-transparent font-medium text-foreground focus:outline-hidden max-w-[170px] truncate"
+              className="h-8 w-auto max-w-[190px] text-xs font-medium"
               title={activeProvider?.selectedModel}
             >
               {activeProvider?.availableModels.map((m) => {
@@ -182,7 +181,7 @@ export function AssistantPage() {
                   </option>
                 )
               })}
-            </select>
+            </Select>
           </div>
 
           {/* History drawer toggle */}
@@ -193,7 +192,7 @@ export function AssistantPage() {
             onClick={() => setHistoryOpen(!historyOpen)}
             title="تاریخچه گفتگوها"
           >
-            <History className="size-3.5" />
+            <ClockCounterClockwise className="size-3.5" />
             <span className="hidden md:inline">تاریخچه</span>
           </Button>
 
@@ -206,7 +205,7 @@ export function AssistantPage() {
           {/* Link to settings */}
           <Link to="/settings">
             <Button variant="ghost" size="icon-sm" title="تنظیمات دستیار">
-              <Settings className="size-4" />
+              <GearSix className="size-4" />
             </Button>
           </Link>
         </div>
@@ -221,7 +220,7 @@ export function AssistantPage() {
             <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-500">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="size-4 shrink-0" />
+                  <Warning className="size-4 shrink-0" />
                   <span>
                     کلید API برای ارائه‌دهنده <strong>{activeProvider?.name}</strong> وارد نشده است. برای پاسخ‌دهی دستیار، کلید را در تنظیمات وارد کنید.
                   </span>
@@ -240,7 +239,7 @@ export function AssistantPage() {
             <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-500">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="size-4 shrink-0" />
+                  <Warning className="size-4 shrink-0" />
                   <span>
                     مدل انتخابی <strong>{activeProvider.selectedModel}</strong> در OpenRouter پولی است و به اعتبار دلاری نیاز دارد. اگر خطای ۴۰۲ دریافت می‌کنید، روی دکمه زیر بزنید تا مدل رایگان تنظیم شود.
                   </span>
@@ -261,7 +260,7 @@ export function AssistantPage() {
           {(!activeConv || activeConv.messages.length === 0) && (
             <div className="my-auto flex flex-col items-center justify-center text-center">
               <div className="flex size-14 items-center justify-center rounded-2xl bg-accent/15 text-accent shadow-xs">
-                <Sparkles className="size-7" />
+                <Sparkle className="size-7" />
               </div>
               <h2 className="mt-3 text-base font-bold text-foreground">چطور می‌تونم کمکت کنم؟</h2>
               <p className="mt-1 max-w-md text-xs text-muted-foreground leading-relaxed">
@@ -281,7 +280,7 @@ export function AssistantPage() {
                     className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3 transition-all hover:border-accent/40 hover:bg-muted/40 hover:shadow-xs"
                   >
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                      <Sparkles className="size-3 text-accent" />
+                      <Sparkle className="size-3 text-accent" />
                       <span>{starter.title}</span>
                     </div>
                     <div className="text-[11px] text-muted-foreground leading-snug">{starter.desc}</div>
@@ -304,7 +303,7 @@ export function AssistantPage() {
                   >
                     {!isUser ? (
                       <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
-                        <Sparkles className="size-3.5" />
+                        <Sparkle className="size-3.5" />
                       </div>
                     ) : null}
 
@@ -335,7 +334,7 @@ export function AssistantPage() {
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 rounded bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground"
                               >
-                                <ExternalLink className="size-2.5" />
+                                <ArrowSquareOut className="size-2.5" />
                                 <span className="max-w-[150px] truncate">{src.title}</span>
                               </a>
                             ))}
@@ -417,7 +416,7 @@ export function AssistantPage() {
               {isGenerating ? (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground animate-pulse">
                   <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
-                    <Sparkles className="size-3.5 animate-spin" />
+                    <Sparkle className="size-3.5 animate-spin" />
                   </div>
                   <span>دستیار در حال تفکر و تنظیم پاسخ است…</span>
                   <Button
@@ -436,7 +435,7 @@ export function AssistantPage() {
               {activeError ? (
                 <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="size-4 shrink-0" />
+                    <Warning className="size-4 shrink-0" />
                     <span>{activeError}</span>
                   </div>
                   <Button size="sm" variant="secondary" className="h-6 text-[10px]" onClick={handleSend}>
@@ -486,7 +485,7 @@ export function AssistantPage() {
                       )}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <MessageSquare className="size-3.5 shrink-0" />
+                        <ChatCircle className="size-3.5 shrink-0" />
                         <span className="truncate">{conv.title || 'گفتگوی بدون عنوان'}</span>
                       </div>
                       <button
@@ -498,7 +497,7 @@ export function AssistantPage() {
                         className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-rose-400"
                         title="حذف گفتگو"
                       >
-                        <Trash2 className="size-3" />
+                        <Trash className="size-3" />
                       </button>
                     </div>
                   )

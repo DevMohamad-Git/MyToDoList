@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react'
 import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
+  ArrowSquareOut,
+  ArrowsClockwise,
+  CaretDown,
+  CaretUp,
   Copy,
-  ExternalLink,
   Eye,
-  EyeOff,
+  EyeSlash,
   Globe,
-  HardDriveUpload,
-  KeyRound,
-  RefreshCw,
+  Key,
+  Lightning,
   ShieldCheck,
-  Sparkles,
-  Trash2,
-  Zap,
-} from 'lucide-react'
+  Sparkle,
+  Trash,
+  UploadSimple,
+  Warning,
+} from '@phosphor-icons/react'
 import {
   Badge,
   Button,
@@ -25,6 +25,7 @@ import {
   ConfirmDialog,
   Field,
   Input,
+  Select,
   Textarea,
   Toggle,
   toast,
@@ -235,7 +236,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
       <CardHeader
         title="دستیار هوشمند و هوش مصنوعی"
         description="مدیریت ارائه‌دهنده‌های هوش مصنوعی، مدل‌ها، کلیدهای دسترسی و جستجوی وب"
-        icon={<Sparkles className="size-4 text-accent" />}
+        icon={<Sparkle className="size-4 text-accent" />}
       />
 
       <CardBody className="flex flex-col gap-5 p-4 sm:p-5">
@@ -251,7 +252,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
         {legacyLocalKeys.hasAny ? (
           <div className="flex flex-col gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs">
             <div className="flex items-start gap-2.5 text-amber-500">
-              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <Warning className="size-4 shrink-0 mt-0.5" />
               <div className="space-y-1 leading-relaxed">
                 <div className="font-semibold">{t('aiLegacyKeysTitle')}</div>
                 <div className="text-muted-foreground">
@@ -272,7 +273,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                   onClick={() => void handleMigrateLegacy()}
                   className="gap-1.5 text-xs"
                 >
-                  <HardDriveUpload className="size-3.5" />
+                  <UploadSimple className="size-3.5" />
                   <span>{t('aiMigrateLegacyKeysBtn')}</span>
                 </Button>
               ) : null}
@@ -284,7 +285,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                 onClick={() => setConfirmClearLegacyOpen(true)}
                 className="gap-1.5 text-xs text-rose-400 hover:text-rose-300"
               >
-                <Trash2 className="size-3.5" />
+                <Trash className="size-3.5" />
                 <span>{t('aiClearBrowserKeysBtn')}</span>
               </Button>
             </div>
@@ -371,7 +372,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                       <span className="text-[11px] font-mono hidden md:inline truncate max-w-[180px]">
                         {prov.selectedModel}
                       </span>
-                      {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                      {isExpanded ? <CaretUp className="size-4" /> : <CaretDown className="size-4" />}
                     </div>
                   </div>
 
@@ -388,7 +389,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                       {/* Server Key Status Row */}
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/50 px-2.5 py-2 text-[11px]">
                         <div className="flex items-center gap-1.5 text-muted-foreground">
-                          <KeyRound className="size-3.5 text-accent" />
+                          <Key className="size-3.5 text-accent" />
                           <span>{t('aiKeyServerStatusLabel')}</span>
                           <span
                             className={cn(
@@ -409,7 +410,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                             }
                             className="h-6 gap-1 px-2 text-[11px] text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                           >
-                            <Trash2 className="size-3" />
+                            <Trash className="size-3" />
                             <span>{t('aiDeleteKeyBtn')}</span>
                           </Button>
                         ) : null}
@@ -439,7 +440,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                             onClick={() => toggleShowKey(provId)}
                             title={isKeyVisible ? 'پنهان‌سازی' : 'نمایش کلید'}
                           >
-                            {isKeyVisible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                            {isKeyVisible ? <EyeSlash className="size-3.5" /> : <Eye className="size-3.5" />}
                           </Button>
                           <Button
                             variant="secondary"
@@ -470,7 +471,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
                             >
-                              <ExternalLink className="size-2.5" />
+                              <ArrowSquareOut className="size-2.5" />
                               <span>کلید را از کجا بگیرم؟ ({prov.name})</span>
                             </a>
                           </div>
@@ -532,10 +533,10 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                           </div>
                         ) : (
                           <div className="flex items-center gap-1.5">
-                            <select
+                            <Select
                               value={prov.selectedModel}
                               onChange={(e) => setProviderModel(provId, e.target.value, false)}
-                              className="h-8 flex-1 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-accent"
+                              className="h-8 flex-1 text-xs"
                             >
                               {prov.availableModels.map((m) => {
                                 const isFree = m.endsWith(':free')
@@ -545,7 +546,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                                   </option>
                                 )
                               })}
-                            </select>
+                            </Select>
 
                             <Button
                               variant="secondary"
@@ -555,7 +556,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                               onClick={() => void handleFetchModels(provId)}
                               title="دریافت مدل‌های زنده از Endpoint سرور"
                             >
-                              <RefreshCw
+                              <ArrowsClockwise
                                 className={cn('size-3', fetchingModelsId === provId && 'animate-spin')}
                               />
                               <span className="hidden sm:inline">به‌روزرسانی مدل‌ها</span>
@@ -587,7 +588,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                           disabled={testingId === provId || (!hasKey && !draftKey.trim())}
                           onClick={() => void handleTestConnection(provId)}
                         >
-                          <Zap className={cn('size-3 text-amber-500', testingId === provId && 'animate-pulse')} />
+                          <Lightning className={cn('size-3 text-amber-500', testingId === provId && 'animate-pulse')} />
                           <span>تست اتصال</span>
                         </Button>
 
@@ -631,17 +632,17 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="موتور جستجو:" htmlFor="search-prov">
-              <select
+              <Select
                 id="search-prov"
                 value={settings.search.provider}
                 onChange={(e) => setSearchSettings({ provider: e.target.value as SearchProviderId })}
-                className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+                className="h-8 w-full text-xs"
               >
                 <option value="tavily">Tavily (پیشنهادی - ۱۰۰۰ سرچ ماهانه رایگان)</option>
                 <option value="serper">Serper (۲۵۰۰ سرچ رایگان گوگل)</option>
                 <option value="exa">Exa Search</option>
                 <option value="jina">Jina Search</option>
-              </select>
+              </Select>
             </Field>
 
             <Field label="کلید API جستجو:" htmlFor="search-key">
@@ -664,7 +665,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                   type="button"
                   onClick={() => toggleShowKey('search')}
                 >
-                  {showKeys['search'] ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  {showKeys['search'] ? <EyeSlash className="size-3.5" /> : <Eye className="size-3.5" />}
                 </Button>
                 <Button
                   variant="primary"
@@ -691,7 +692,7 @@ export function AssistantSettingsCard({ workspaceId }: AssistantSettingsCardProp
                     title={t('aiDeleteKeyBtn')}
                     className="text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash className="size-3.5" />
                   </Button>
                 ) : null}
               </div>

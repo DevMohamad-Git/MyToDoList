@@ -1,16 +1,18 @@
 import {
-  BarChart2,
-  Calendar,
+  CalendarBlank,
+  CaretLeft,
+  CaretRight,
+  ChartBar,
   Check,
   FileText,
   Flame,
+  MagnifyingGlass,
   Plus,
   Repeat,
-  Search,
-  Sparkles,
+  Sparkle,
   Trophy,
-} from 'lucide-react'
-import { useMemo, useState } from 'react'
+} from '@phosphor-icons/react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Badge,
@@ -32,7 +34,7 @@ import {
   Textarea,
   toast,
 } from '@/components/ui'
-import { useI18n } from '@/i18n'
+import { useI18n, useT } from '@/i18n'
 import { ENTITY_COLORS } from '@/config/constants'
 import { habitStatsMap } from '@/services/analytics'
 import { isHabitDue } from '@/services/streaks'
@@ -329,7 +331,7 @@ export function HabitsPage() {
           <div className="flex items-center gap-2">
             <Link to="/assistant?prompt=%D9%85%DB%8C%E2%80%8C%D8%AE%D9%88%D8%A7%D9%85%20%DB%8C%DA%A9%20%D8%B9%D8%A7%D8%AF%D8%AA%20%D8%AC%D8%AF%DB%8C%D8%AF%20%D8%A8%D8%B3%D8%A7%D8%B2%D9%85">
               <Button variant="secondary" className="gap-1.5 text-accent">
-                <Sparkles className="size-4" />
+                <Sparkle className="size-4" />
                 <span>{isFa ? 'با دستیار' : 'With Assistant'}</span>
               </Button>
             </Link>
@@ -350,7 +352,7 @@ export function HabitsPage() {
                 {todayProgressPercent === 100 ? (
                   <Trophy className="size-6 text-amber-400" />
                 ) : (
-                  <Sparkles className="size-6" />
+                  <Sparkle className="size-6" />
                 )}
               </div>
               <div>
@@ -438,23 +440,24 @@ export function HabitsPage() {
               </div>
 
               {/* Sort Selector */}
-              <select
+              <OptionSelect
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground outline-none cursor-pointer hover:border-accent hover:text-foreground"
-              >
-                <option value="order">{isFa ? 'ترتیب: پیش‌فرض' : 'Sort: Default'}</option>
-                <option value="streak">{isFa ? 'ترتیب: بیشترین استریک' : 'Sort: Highest Streak'}</option>
-                <option value="consistency">{isFa ? 'ترتیب: بالاترین پایداری' : 'Sort: Consistency'}</option>
-                <option value="title">{isFa ? 'ترتیب: الفبا' : 'Sort: Name'}</option>
-              </select>
+                onChange={setSortBy}
+                className="h-8 w-auto min-w-44 text-xs"
+                options={[
+                  { value: 'order', label: isFa ? 'ترتیب: پیش‌فرض' : 'Sort: Default' },
+                  { value: 'streak', label: isFa ? 'ترتیب: بیشترین استریک' : 'Sort: Highest Streak' },
+                  { value: 'consistency', label: isFa ? 'ترتیب: بالاترین پایداری' : 'Sort: Consistency' },
+                  { value: 'title', label: isFa ? 'ترتیب: الفبا' : 'Sort: Name' },
+                ]}
+              />
             </>
           ) : null}
         </div>
 
         {/* Search Input: Fills all the remaining space */}
         <div className="relative flex-1 min-w-44">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+          <MagnifyingGlass className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
           <input
             type="text"
             value={search}
@@ -653,14 +656,25 @@ export function HabitsPage() {
                 />
 
                 <CardBody>
-                  {/* Modern Day-by-Day Calendar Grid */}
-                  <div className="overflow-x-auto pb-1.5">
-                    <div
-                      className="inline-grid gap-[14px] justify-items-center min-w-fit"
-                      style={{
-                        gridTemplateColumns: `repeat(${gridDays.length}, minmax(56px, 64px))`,
-                      }}
-                    >
+                  {/* Modern Day-by-Day Calendar Grid with sticky anchor column & scroll controls */}
+                  <HabitDaysStrip
+                    isFa={isFa}
+                    summaryLabel={
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="text-[11px] font-semibold text-muted-foreground">
+                          {isFa ? 'خلاصه' : 'Summary'}
+                        </span>
+                        <span className="text-sm font-bold tabular-nums text-foreground" dir="ltr">
+                          {stats?.consistency ?? 0}%
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {todayCount}/{target}
+                          {unitLabel}
+                        </span>
+                      </div>
+                    }
+                    showScrollControls={gridDays.length > 7}
+                  >
                     {gridDays.map((day) => {
                       const count = countFor(habit.id, day)
                       const due = isHabitDue(habit, fromDayKey(day))
@@ -670,14 +684,14 @@ export function HabitsPage() {
                       const done = count >= target
 
                       return (
-                        <div key={day} className="flex flex-col items-center gap-1.5 min-w-0">
+                        <div key={day} className="flex w-13 shrink-0 flex-col items-center gap-1.5">
                           {/* Column Header: Full Weekday Name (e.g. چهارشنبه) + 'امروز' badge if today */}
-                          <div className="flex flex-col items-center text-center select-none w-full min-h-10 justify-end pb-0.5">
+                          <div className="flex min-h-10 w-full flex-col items-center justify-end pb-0.5 text-center select-none">
                             <span
                               className={cn(
-                                'text-xs font-semibold tracking-tight transition-colors truncate max-w-full',
+                                'max-w-full truncate text-xs font-semibold tracking-tight transition-colors',
                                 meta.isToday
-                                  ? 'text-accent font-bold scale-105'
+                                  ? 'scale-105 font-bold text-accent'
                                   : 'text-muted-foreground/90',
                               )}
                               title={meta.fullWeekday}
@@ -685,11 +699,11 @@ export function HabitsPage() {
                               {meta.headerLabel}
                             </span>
                             {meta.isToday ? (
-                              <span className="mt-0.5 inline-block rounded-full bg-accent/15 px-1.5 py-0.2 text-[9px] font-bold text-accent leading-tight">
+                              <span className="mt-0.5 inline-block rounded-full bg-accent/15 px-1.5 py-0.2 text-[9px] leading-tight font-bold text-accent">
                                 {isFa ? 'امروز' : 'Today'}
                               </span>
                             ) : (
-                              <span className="mt-0.5 inline-block text-[9px] text-transparent leading-tight select-none">
+                              <span className="mt-0.5 inline-block text-[9px] leading-tight text-transparent select-none">
                                 ·
                               </span>
                             )}
@@ -714,37 +728,34 @@ export function HabitsPage() {
                               openNote(habit, day)
                             }}
                             className={cn(
-                              'group relative flex size-10 sm:size-11 flex-col items-center justify-center rounded-xl border font-semibold transition-all duration-150 cursor-pointer shrink-0 shadow-2xs',
-                              // Completed
+                              'group relative flex size-10 shrink-0 cursor-pointer flex-col items-center justify-center rounded-2xl border font-semibold shadow-2xs transition-all duration-150 sm:size-11',
                               done
                                 ? 'text-white shadow-xs hover:scale-105 hover:brightness-105'
                                 : count > 0
                                   ? 'text-foreground hover:scale-105'
                                   : meta.isToday
-                                    ? 'border-accent/60 bg-accent/5 ring-2 ring-accent/25 hover:bg-accent/15 hover:border-accent text-accent'
-                                    : 'border-border/80 bg-card/60 hover:border-border hover:bg-muted/40 text-muted-foreground',
-                              // Not due
-                              !due && !done && 'opacity-35 border-dashed',
+                                    ? 'border-accent/60 bg-accent/5 text-accent ring-2 ring-accent/25 hover:border-accent hover:bg-accent/15'
+                                    : 'border-border/80 bg-card/60 text-muted-foreground hover:border-border hover:bg-muted/40',
+                              !due && !done && 'border-dashed opacity-35',
                             )}
                             style={{
                               backgroundColor: done ? habit.color : count > 0 ? `${habit.color}2b` : undefined,
                               borderColor: done ? habit.color : count > 0 ? habit.color : undefined,
                             }}
                           >
-                            {/* Inside cell: Date is ALWAYS visible! */}
                             {done ? (
                               <div className="flex flex-col items-center justify-center -space-y-0.5">
-                                <Check className="size-3.5 text-white stroke-[3] drop-shadow-xs" />
-                                <span className="text-[11px] font-bold text-white tabular-nums drop-shadow-xs leading-none">
+                                <Check weight="bold" className="size-3.5 text-white drop-shadow-xs" />
+                                <span className="text-[11px] leading-none font-bold text-white tabular-nums drop-shadow-xs">
                                   {meta.dayNum}
                                 </span>
                               </div>
                             ) : count > 0 ? (
                               <div className="flex flex-col items-center justify-center -space-y-0.5">
-                                <span className="text-[10px] font-bold text-accent tabular-nums leading-none">
+                                <span className="text-[10px] leading-none font-bold text-accent tabular-nums">
                                   {isFa ? toPersianDigits(String(count)) : count}
                                 </span>
-                                <span className="text-[10px] font-semibold text-muted-foreground tabular-nums leading-none">
+                                <span className="text-[10px] leading-none font-semibold text-muted-foreground tabular-nums">
                                   {meta.dayNum}
                                 </span>
                               </div>
@@ -753,7 +764,7 @@ export function HabitsPage() {
                                 className={cn(
                                   'text-xs font-semibold tabular-nums transition-colors',
                                   meta.isToday
-                                    ? 'text-accent font-bold'
+                                    ? 'font-bold text-accent'
                                     : 'text-foreground/80 group-hover:text-foreground',
                                 )}
                               >
@@ -761,10 +772,9 @@ export function HabitsPage() {
                               </span>
                             )}
 
-                            {/* Amber Dot for Attached Notes */}
                             {hasNote ? (
                               <span
-                                className="absolute top-1 end-1 size-1.5 rounded-full bg-amber-400 ring-1 ring-background shadow-xs"
+                                className="absolute top-1 end-1 size-1.5 rounded-full bg-amber-400 shadow-xs ring-1 ring-background"
                                 title={isFa ? 'دارای یادداشت' : 'Has note'}
                               />
                             ) : null}
@@ -772,14 +782,13 @@ export function HabitsPage() {
                         </div>
                       )
                     })}
-                  </div>
-                </div>
+                  </HabitDaysStrip>
 
                 {/* Card Sub-footer with horizon controls & tips */}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5 text-[11px] text-muted-foreground">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-foreground/80 flex items-center gap-1">
-                        <Calendar className="size-3.5 text-accent" />
+                        <CalendarBlank className="size-3.5 text-accent" />
                         <span>
                           {timeHorizon === 'endOfMonth'
                             ? isFa
@@ -832,7 +841,7 @@ export function HabitsPage() {
                         onClick={() => setDetailHabit(habit)}
                         className="text-accent hover:underline flex items-center gap-1 cursor-pointer font-medium"
                       >
-                        <BarChart2 className="size-3.5" />
+                        <ChartBar className="size-3.5" />
                         <span>{isFa ? 'آمار عمیق و تقویم ۳۵ روزه' : 'Deep Stats & 35d Heatmap'}</span>
                       </button>
                       <span className="opacity-30">·</span>
@@ -1167,5 +1176,85 @@ export function HabitModal({
         </Field>
       </div>
     </Modal>
+  )
+}
+
+/**
+ * Horizontal day strip with a sticky summary/anchor start column (`sticky start-0`)
+ * and smooth left/right scroll buttons for comfortable monthly tracking.
+ */
+function HabitDaysStrip({
+  children,
+  summaryLabel,
+  showScrollControls,
+  isFa,
+}: {
+  children: ReactNode
+  summaryLabel: ReactNode
+  showScrollControls: boolean
+  isFa: boolean
+}) {
+  const t = useT()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [hasOverflow, setHasOverflow] = useState(false)
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const check = () => setHasOverflow(el.scrollWidth > el.clientWidth + 4)
+    check()
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [children])
+
+  const scrollByStep = (direction: 'prev' | 'next') => {
+    const el = scrollRef.current
+    if (!el) return
+    const sign = direction === 'next' ? (isFa ? -1 : 1) : isFa ? 1 : -1
+    el.scrollBy({ left: sign * 240, behavior: 'smooth' })
+  }
+
+  return (
+    <div className="space-y-2">
+      {showScrollControls || hasOverflow ? (
+        <div className="flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => scrollByStep('prev')}
+            aria-label={t('habitsScrollPrev')}
+            title={t('habitsScrollPrev')}
+            className="liquid-glass-pill inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {isFa ? (
+              <CaretRight weight="regular" className="size-3.5" />
+            ) : (
+              <CaretLeft weight="regular" className="size-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollByStep('next')}
+            aria-label={t('habitsScrollNext')}
+            title={t('habitsScrollNext')}
+            className="liquid-glass-pill inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {isFa ? (
+              <CaretLeft weight="regular" className="size-3.5" />
+            ) : (
+              <CaretRight weight="regular" className="size-3.5" />
+            )}
+          </button>
+        </div>
+      ) : null}
+
+      <div ref={scrollRef} className="overflow-x-auto pb-2 scroll-smooth">
+        <div className="inline-flex min-w-full items-end gap-3">
+          <div className="sticky start-0 z-10 flex w-24 shrink-0 flex-col justify-end self-stretch rounded-2xl border-e border-border/70 bg-card/95 py-1.5 pe-3 backdrop-blur-xs">
+            {summaryLabel}
+          </div>
+          <div className="flex items-end gap-3">{children}</div>
+        </div>
+      </div>
+    </div>
   )
 }

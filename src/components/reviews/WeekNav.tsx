@@ -1,4 +1,10 @@
-import { ArrowLeft, ArrowRight, Check, Copy, HelpCircle } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Question,
+} from '@phosphor-icons/react'
 import { Badge, Button, Card, ScoreLabel } from '@/components/ui'
 import type { RangeStats } from '@/services/analytics'
 import { useT } from '@/i18n'
@@ -96,7 +102,7 @@ export function WeekNav({
               <span className="text-[11px] text-muted-foreground group-hover:text-accent border-s border-border ps-2 hidden sm:inline">
                 تحلیل رتبه
               </span>
-              <HelpCircle className="size-3.5 text-muted-foreground group-hover:text-accent transition-colors" />
+              <Question className="size-3.5 text-muted-foreground group-hover:text-accent transition-colors" />
             </button>
           ) : null}
           <Button variant="ghost" size="sm" onClick={onExportMarkdown}>

@@ -1,15 +1,15 @@
 import {
-  AlarmClock,
-  ExternalLink,
+  Alarm,
+  ArrowSquareOut,
   FileText,
-  Link2,
+  LinkSimple,
   Paperclip,
-  Pencil,
+  PencilSimple,
   Play,
   Repeat,
   Timer,
-  Trash2,
-} from 'lucide-react'
+  Trash,
+} from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { TaskContextMenu } from '@/components/tasks/TaskContextMenu'
 import {
@@ -195,7 +195,7 @@ export function TaskRow({
             )}
             title={new Date(task.dueDate).toLocaleString()}
           >
-            <AlarmClock className="size-3" />
+            <Alarm className="size-3" />
             {formatRelativeDay(task.dueDate)}
           </Badge>
         ) : null}
@@ -229,14 +229,14 @@ export function TaskRow({
 
         {task.dependencies.length > 0 ? (
           <Badge title={t('taskDependencyTitle', { n: task.dependencies.length })}>
-            <Link2 className="size-3" />
+            <LinkSimple className="size-3" />
             {task.dependencies.length}
           </Badge>
         ) : null}
 
         {task.links && task.links.length > 0 ? (
           <Badge title={`${task.links.length} ${t('teLinks')}`}>
-            <ExternalLink className="size-3" />
+            <ArrowSquareOut className="size-3" />
             {task.links.length}
           </Badge>
         ) : null}
@@ -283,7 +283,7 @@ export function TaskRow({
               title={t('taskEdit')}
               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
             >
-              <Pencil className="size-3.5" />
+              <PencilSimple className="size-3.5" />
             </button>
           ) : null}
 
@@ -297,7 +297,7 @@ export function TaskRow({
               title={t('cDelete')}
               className="rounded-md p-1.5 text-muted-foreground hover:bg-rose-500/15 hover:text-rose-500 transition-colors cursor-pointer"
             >
-              <Trash2 className="size-3.5" />
+              <Trash className="size-3.5" />
             </button>
           ) : null}
         </div>

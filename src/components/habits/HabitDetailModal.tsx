@@ -1,12 +1,12 @@
 import {
-  Award,
-  Calendar,
-  CheckCircle2,
+  CalendarBlank,
+  CheckCircle,
   FileText,
   Flame,
+  Medal,
   Percent,
-  Sparkles,
-} from 'lucide-react'
+  Sparkle,
+} from '@phosphor-icons/react'
 import { useMemo } from 'react'
 import { Badge, Button, Modal } from '@/components/ui'
 import { useI18n } from '@/i18n'
@@ -174,7 +174,7 @@ export function HabitDetailModal({
 
           <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
             <div className="flex items-center gap-1.5 text-xs text-indigo-500">
-              <Award className="size-4" />
+              <Medal className="size-4" />
               <span>{isFa ? 'بهترین رکورد' : 'Best Streak'}</span>
             </div>
             <div className="mt-1.5 text-2xl font-bold tabular-nums text-foreground">
@@ -197,7 +197,7 @@ export function HabitDetailModal({
 
           <div className="rounded-xl border border-sky-500/20 bg-sky-500/5 p-3">
             <div className="flex items-center gap-1.5 text-xs text-sky-500">
-              <CheckCircle2 className="size-4" />
+              <CheckCircle className="size-4" />
               <span>{isFa ? 'مجموع ثبت‌ها' : 'Total Logs'}</span>
             </div>
             <div className="mt-1.5 text-2xl font-bold tabular-nums text-foreground">
@@ -213,7 +213,7 @@ export function HabitDetailModal({
         <div className="rounded-xl border border-border/70 bg-card/60 p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <Calendar className="size-4 text-muted-foreground" />
+              <CalendarBlank className="size-4 text-muted-foreground" />
               <span>{isFa ? 'تاریخچه ۳۵ روز گذشته' : 'Last 35 Days Heatmap'}</span>
             </div>
             <span className="text-[11px] text-muted-foreground">
@@ -268,7 +268,7 @@ export function HabitDetailModal({
         <div className="rounded-xl border border-border/70 bg-card/60 p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <Sparkles className="size-4 text-amber-400" />
+              <Sparkle className="size-4 text-amber-400" />
               <span>{isFa ? 'بهترین روزهای هفته' : 'Day of Week Breakdown'}</span>
             </div>
             {dayStats.bestDay.count > 0 ? (

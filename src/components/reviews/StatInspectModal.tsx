@@ -1,12 +1,12 @@
 import {
-  Calendar,
-  CheckCircle2,
+  CalendarBlank,
+  CheckCircle,
   Hourglass,
-  ListTodo,
-  ShieldAlert,
+  ListBullets,
   ShieldCheck,
+  ShieldWarning,
   Timer,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { useState } from 'react'
 import {
   Badge,
@@ -80,7 +80,7 @@ export function StatInspectModal({
       onClose={onClose}
       title={
         <div className="flex items-center gap-2">
-          <ListTodo className="size-5 text-accent shrink-0" />
+          <ListBullets className="size-5 text-accent shrink-0" />
           <span>بررسی جزئیات کارهای {formatDayLabel(day)}</span>
         </div>
       }
@@ -104,7 +104,7 @@ export function StatInspectModal({
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            <Calendar className="size-3.5" />
+            <CalendarBlank className="size-3.5" />
             <span>کارهای موعددار ({workload.length})</span>
           </button>
 
@@ -118,7 +118,7 @@ export function StatInspectModal({
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            <CheckCircle2 className="size-3.5 text-emerald-500" />
+            <CheckCircle className="size-3.5 text-emerald-500" />
             <span>انجام‌شده ({completed.length})</span>
           </button>
 
@@ -186,7 +186,7 @@ export function StatInspectModal({
                           )}
                           title={isDone ? 'علامت به عنوان باز' : 'علامت به عنوان انجام‌شده'}
                         >
-                          {isDone ? <CheckCircle2 className="size-3.5" /> : null}
+                          {isDone ? <CheckCircle className="size-3.5" /> : null}
                         </button>
 
                         <div className="min-w-0">
@@ -252,7 +252,7 @@ export function StatInspectModal({
                       className="flex items-center justify-between gap-3 p-3 hover:bg-muted/30 transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                        <CheckCircle className="size-4 text-emerald-500 shrink-0" />
                         <div className="min-w-0">
                           <span className="text-sm font-medium line-through text-muted-foreground block truncate">
                             {task.title}
@@ -308,7 +308,7 @@ export function StatInspectModal({
                   {metDeadlineTasks.map((task) => (
                     <div key={task.id} className="flex items-center justify-between p-2.5 gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
+                        <CheckCircle className="size-3.5 text-emerald-500 shrink-0" />
                         <span className="text-sm font-medium truncate line-through text-muted-foreground">
                           {task.title}
                         </span>
@@ -325,7 +325,7 @@ export function StatInspectModal({
             {/* Missed / Overdue Deadlines */}
             <div>
               <div className="flex items-center gap-1.5 mb-2 text-xs font-bold text-rose-500 uppercase tracking-wider">
-                <ShieldAlert className="size-4" />
+                <ShieldWarning className="size-4" />
                 <span>مهلت‌های گذشته یا به تعویق افتاده ({missedDeadlineTasks.length})</span>
               </div>
               {missedDeadlineTasks.length === 0 ? (

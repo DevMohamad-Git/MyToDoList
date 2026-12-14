@@ -1,24 +1,24 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  CalendarDays,
+  ArrowUUpLeft,
+  Bell,
+  BellRinging,
+  BellSlash,
+  CalendarDots,
   CalendarPlus,
   Check,
   Coffee,
-  GripVertical,
+  DotsSixVertical,
   ListChecks,
+  MagicWand,
+  MagnifyingGlass,
   Plus,
-  Search,
-  Sparkles,
-  Undo2,
-  Wand2,
+  Sparkle,
+  Warning,
   X,
-  Bell,
-  BellOff,
-  BellRing,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   createWorkerTicker,
@@ -780,13 +780,13 @@ export function PlannerPage() {
               onClick={() => void handleToggleNotifications()}
               title={notificationsEnabled ? t('plannerNotificationsEnabled') : t('plannerNotificationsDisabled')}
             >
-              {notificationsEnabled ? <Bell className="size-3.5 text-accent" /> : <BellOff className="size-3.5" />}
+              {notificationsEnabled ? <Bell className="size-3.5 text-accent" /> : <BellSlash className="size-3.5" />}
               <span className="hidden sm:inline">{t('plannerNotificationsToggle')}</span>
             </Button>
 
             {viewMode === 'day' ? (
               <Button variant="primary" onClick={runAutoPlan}>
-                <Wand2 className="size-4" />
+                <MagicWand className="size-4" />
                 {t('plannerAutoPlan')}
               </Button>
             ) : null}
@@ -872,7 +872,7 @@ export function PlannerPage() {
               ) : null}
               {plan.conflictCount > 0 ? (
                 <Badge className="border-amber-500/25 bg-amber-500/10 text-amber-400">
-                  <AlertTriangle className="size-3" />
+                  <Warning className="size-3" />
                   {plan.conflictCount === 1
                     ? t('plannerConflictCount1')
                     : t('plannerConflictCountN', { n: plan.conflictCount })}
@@ -889,7 +889,7 @@ export function PlannerPage() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-500">
-                <BellOff className="size-4.5" />
+                <BellSlash className="size-4.5" />
               </div>
               <div>
                 <h4 className="text-xs font-bold text-foreground">
@@ -921,7 +921,7 @@ export function PlannerPage() {
           {activeTransition ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2.5 text-xs">
               <div className="flex items-center gap-2 min-w-0">
-                <BellRing className="size-4 shrink-0 text-amber-500 animate-bounce" />
+                <BellRinging className="size-4 shrink-0 text-amber-500 animate-bounce" />
                 <span className="font-semibold text-foreground">
                   {t('plannerTransitionTitle', { title: activeTransition.currentTask.title })}
                 </span>
@@ -961,7 +961,7 @@ export function PlannerPage() {
                         }
                       }}
                     >
-                      <Undo2 className="size-3" />
+                      <ArrowUUpLeft className="size-3" />
                       <span>{t('plannerReturnPrevToBacklog')}</span>
                     </Button>
                   </>
@@ -988,7 +988,7 @@ export function PlannerPage() {
                     : t('plannerBehindScheduleTitleN', { n: behind.missedBlocks.length })
                 }
                 description={t('plannerBehindScheduleDesc', { dur: formatDuration(behind.behindMinutes) })}
-                icon={<AlertTriangle className="size-4 text-amber-400" />}
+                icon={<Warning className="size-4 text-amber-400" />}
               />
               <CardBody className="grid gap-2 sm:grid-cols-3">
                 {reschedulePlans.map((rp) => (
@@ -1044,7 +1044,7 @@ export function PlannerPage() {
               end: formatMinutesOfDay(plan.workEnd),
               blocks: plan.blocks.length,
             })}
-            icon={<CalendarDays className="size-4" />}
+            icon={<CalendarDots className="size-4" />}
           />
           <div
             ref={timelineRef}
@@ -1141,7 +1141,7 @@ export function PlannerPage() {
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1 min-w-0">
-                        <GripVertical className="size-3 shrink-0 text-muted-foreground/40 group-hover/block:text-accent transition-colors" />
+                        <DotsSixVertical className="size-3 shrink-0 text-muted-foreground/40 group-hover/block:text-accent transition-colors" />
                         <span className={cn('truncate font-medium group-hover/block:text-accent transition-colors', closed && 'line-through')}>
                           {block.task.title}
                         </span>
@@ -1167,7 +1167,7 @@ export function PlannerPage() {
                             className="opacity-0 group-hover/block:opacity-100 rounded p-0.5 text-muted-foreground hover:bg-accent/20 hover:text-accent transition-all cursor-pointer"
                             aria-label={t('plannerReturnToBacklog')}
                           >
-                            <Undo2 className="size-3" />
+                            <ArrowUUpLeft className="size-3" />
                           </button>
                         ) : null}
                       </div>
@@ -1195,7 +1195,7 @@ export function PlannerPage() {
               >
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-accent">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <Sparkles className="size-3.5 shrink-0 animate-pulse text-accent" />
+                    <Sparkle className="size-3.5 shrink-0 animate-pulse text-accent" />
                     <span className="truncate">{draggingBacklogTask.title}</span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0 rounded bg-accent/25 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
@@ -1254,7 +1254,7 @@ export function PlannerPage() {
         >
           {isDraggingOverBacklog ? (
             <div className="flex items-center justify-center gap-2 border-b border-accent/40 bg-accent/15 px-3 py-2 text-xs font-semibold text-accent animate-pulse">
-              <Undo2 className="size-3.5" />
+              <ArrowUUpLeft className="size-3.5" />
               <span>{t('plannerDropBacklogHint')}</span>
             </div>
           ) : null}
@@ -1267,7 +1267,7 @@ export function PlannerPage() {
           {/* Backlog Search & Filter Bar */}
           <div className="px-4 pb-3 space-y-2 border-b border-border/50">
             <div className="relative">
-              <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+              <MagnifyingGlass className="absolute start-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
               <input
                 type="text"
                 value={backlogSearch}
@@ -1381,7 +1381,7 @@ export function PlannerPage() {
               {t('cCancel')}
             </Button>
             <Button variant="primary" onClick={() => void applyProposal()} disabled={applying}>
-              <Sparkles className="size-4" />
+              <Sparkle className="size-4" />
               {applying ? t('plannerApplying') : t('plannerApplyChanges', { n: proposal?.items.length ?? 0 })}
             </Button>
           </>

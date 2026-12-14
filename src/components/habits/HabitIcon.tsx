@@ -1,61 +1,61 @@
 import {
-  Activity,
-  Apple,
+  Barbell,
   BookOpen,
+  BowlFood,
   Brain,
   Check,
   Coffee,
-  Droplets,
-  Dumbbell,
+  Drop,
   Flame,
   Footprints,
   Heart,
   Laptop,
+  Lightning,
   Moon,
-  Music,
+  MusicNote,
+  Pulse,
   Repeat,
-  Smile,
-  Sparkles,
+  Smiley,
+  Sparkle,
   Sun,
   Target,
   Timer,
-  Zap,
-  type LucideIcon,
-} from 'lucide-react'
+  type Icon,
+} from '@phosphor-icons/react'
 import { cn } from '@/utils/cn'
 
 export interface HabitIconDef {
   id: string
   faLabel: string
   enLabel: string
-  Icon: LucideIcon
+  Icon: Icon
 }
 
 export const HABIT_ICONS: HabitIconDef[] = [
   { id: 'flame', faLabel: 'انرژی / عمومی', enLabel: 'Energy / General', Icon: Flame },
   { id: 'book', faLabel: 'مطالعه و کتاب', enLabel: 'Reading & Books', Icon: BookOpen },
-  { id: 'droplets', faLabel: 'نوشیدن آب', enLabel: 'Water & Hydration', Icon: Droplets },
-  { id: 'dumbbell', faLabel: 'ورزش و بدنسازی', enLabel: 'Workout & Fitness', Icon: Dumbbell },
+  { id: 'droplets', faLabel: 'نوشیدن آب', enLabel: 'Water & Hydration', Icon: Drop },
+  { id: 'dumbbell', faLabel: 'ورزش و بدنسازی', enLabel: 'Workout & Fitness', Icon: Barbell },
   { id: 'heart', faLabel: 'سلامت و خودآگاهی', enLabel: 'Health & Wellness', Icon: Heart },
   { id: 'brain', faLabel: 'تمرکز و ذهن', enLabel: 'Focus & Mind', Icon: Brain },
   { id: 'sun', faLabel: 'روتین صبحگاهی', enLabel: 'Morning Routine', Icon: Sun },
   { id: 'moon', faLabel: 'روتین شب و خواب', enLabel: 'Night & Sleep', Icon: Moon },
   { id: 'laptop', faLabel: 'کار عمیق و کد', enLabel: 'Work & Code', Icon: Laptop },
-  { id: 'apple', faLabel: 'تغذیه سالم', enLabel: 'Nutrition & Diet', Icon: Apple },
+  { id: 'apple', faLabel: 'تغذیه سالم', enLabel: 'Nutrition & Diet', Icon: BowlFood },
   { id: 'footprints', faLabel: 'پیاده‌روی و قدم', enLabel: 'Walking & Steps', Icon: Footprints },
   { id: 'coffee', faLabel: 'کنترل کافئین', enLabel: 'Coffee & Drinks', Icon: Coffee },
   { id: 'target', faLabel: 'هدفگذاری', enLabel: 'Target & Goal', Icon: Target },
-  { id: 'sparkles', faLabel: 'انگیزه و شادابی', enLabel: 'Sparkles & Magic', Icon: Sparkles },
+  { id: 'sparkles', faLabel: 'انگیزه و شادابی', enLabel: 'Sparkles & Magic', Icon: Sparkle },
   { id: 'timer', faLabel: 'مدیریت زمان', enLabel: 'Timer & Time', Icon: Timer },
-  { id: 'zap', faLabel: 'بهره‌وری سریع', enLabel: 'Productivity', Icon: Zap },
-  { id: 'music', faLabel: 'موسیقی و هنر', enLabel: 'Music & Art', Icon: Music },
-  { id: 'smile', faLabel: 'حس خوب و شکرگزاری', enLabel: 'Mood & Gratitude', Icon: Smile },
-  { id: 'activity', faLabel: 'تحرک و پویا بودن', enLabel: 'Activity', Icon: Activity },
+  { id: 'zap', faLabel: 'بهره‌وری سریع', enLabel: 'Productivity', Icon: Lightning },
+  { id: 'music', faLabel: 'موسیقی و هنر', enLabel: 'Music & Art', Icon: MusicNote },
+  { id: 'smile', faLabel: 'حس خوب و شکرگزاری', enLabel: 'Mood & Gratitude', Icon: Smiley },
+  { id: 'activity', faLabel: 'تحرک و پویا بودن', enLabel: 'Activity', Icon: Pulse },
   { id: 'check', faLabel: 'تیک و انجام', enLabel: 'Check & Done', Icon: Check },
   { id: 'repeat', faLabel: 'استمرار و تکرار', enLabel: 'Repeat & Habit', Icon: Repeat },
 ]
 
-const ICON_MAP = new Map<string, LucideIcon>(HABIT_ICONS.map((i) => [i.id, i.Icon]))
+const ICON_MAP = new Map<string, Icon>(HABIT_ICONS.map((i) => [i.id, i.Icon]))
 
 export function HabitIcon({
   icon,
@@ -64,9 +64,9 @@ export function HabitIcon({
 }: {
   icon?: string
   className?: string
-  fallback?: LucideIcon
+  fallback?: Icon
 }) {
-  if (!icon) return <Fallback className={className} />
+  if (!icon) return <Fallback weight="duotone" className={className} />
 
   // If icon is an emoji (contains non-ascii or emoji characters)
   if (/\p{Emoji}/u.test(icon) && !ICON_MAP.has(icon)) {
@@ -78,7 +78,7 @@ export function HabitIcon({
   }
 
   const Matched = ICON_MAP.get(icon.toLowerCase()) ?? Fallback
-  return <Matched className={className} />
+  return <Matched weight="duotone" className={className} />
 }
 
 export function HabitIconPicker({
@@ -103,13 +103,13 @@ export function HabitIconPicker({
               title={label}
               onClick={() => onChange(id)}
               className={cn(
-                'flex aspect-square items-center justify-center rounded-lg border text-sm transition-all',
+                'flex aspect-square cursor-pointer items-center justify-center rounded-2xl border text-sm transition-all',
                 selected
                   ? 'border-accent bg-accent/15 text-accent shadow-sm ring-1 ring-accent'
                   : 'border-border/60 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground',
               )}
             >
-              <Icon className="size-4" />
+              <Icon weight={selected ? 'duotone' : 'regular'} className="size-4" />
             </button>
           )
         })}

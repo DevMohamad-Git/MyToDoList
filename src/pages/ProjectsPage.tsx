@@ -1,19 +1,19 @@
 import { useState, useMemo, useCallback, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle,
-  ArrowUpDown,
-  CheckCircle2,
+  ArrowSquareOut,
+  ArrowsDownUp,
+  CheckCircle,
   Clock,
-  ExternalLink,
-  FolderKanban,
+  Folders,
   Kanban,
-  LayoutGrid,
+  MagnifyingGlass,
   Plus,
-  Search,
-  Sparkles,
+  Sparkle,
+  SquaresFour,
+  Warning,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import {
   Button,
   EmptyState,
@@ -24,6 +24,7 @@ import {
   Modal,
   PageHeader,
   SegmentedControl,
+  Select,
   StatTile,
   Textarea,
   toast,
@@ -198,7 +199,7 @@ function ProjectsPageContent() {
           <div className="flex items-center gap-2">
             <Link to={`/assistant?prompt=${encodeURIComponent('یک پروژه جدید با کارهاش برام بساز')}`}>
               <Button variant="secondary" className="gap-1.5 text-accent">
-                <Sparkles className="size-4" />
+                <Sparkle className="size-4" />
                 <span>{t('withAssistant')}</span>
               </Button>
             </Link>
@@ -222,7 +223,7 @@ function ProjectsPageContent() {
           <StatTile
             label={t('projectsStatActive')}
             value={<span dir="ltr">{summary.active}</span>}
-            icon={<FolderKanban className="size-4 text-muted-foreground" />}
+            icon={<Folders className="size-4 text-muted-foreground" />}
             hint={t('projectsStatActiveHint', { completed: summary.completed, total: summary.total })}
             onClick={healthFilter ? () => setHealthFilter(null) : undefined}
             title={healthFilter ? t('projectsClearHealthFilter') : undefined}
@@ -230,7 +231,7 @@ function ProjectsPageContent() {
           <StatTile
             label={t('projectsStatOnTrack')}
             value={<span dir="ltr">{summary.onTrack}</span>}
-            icon={<CheckCircle2 className="size-4 text-emerald-500" />}
+            icon={<CheckCircle className="size-4 text-emerald-500" />}
             tone={summary.onTrack > 0 ? 'accent' : 'default'}
             hint={t('projectsStatOnTrackHint')}
             onClick={() => setHealthFilter((prev) => (prev === 'on_track' ? null : 'on_track'))}
@@ -240,7 +241,7 @@ function ProjectsPageContent() {
           <StatTile
             label={t('projectsStatAttention')}
             value={<span dir="ltr">{(summary.atRisk || 0) + (summary.offTrack || 0)}</span>}
-            icon={<AlertTriangle className="size-4 text-rose-500" />}
+            icon={<Warning className="size-4 text-rose-500" />}
             tone={(summary.atRisk || 0) + (summary.offTrack || 0) > 0 ? 'danger' : 'default'}
             hint={t('projectsStatAttentionHint', { off: summary.offTrack || 0, risk: summary.atRisk || 0 })}
             onClick={() => setHealthFilter((prev) => (prev === 'needs_attention' ? null : 'needs_attention'))}
@@ -254,7 +255,7 @@ function ProjectsPageContent() {
             hint={
               <span className="flex items-center justify-between gap-1">
                 <span>{t('projectsStatAvgProgress', { p: summary.avgProgress })}</span>
-                <ExternalLink className="size-3 shrink-0 opacity-60" />
+                <ArrowSquareOut className="size-3 shrink-0 opacity-60" />
               </span>
             }
             onClick={() => navigate('/analytics')}
@@ -291,7 +292,7 @@ function ProjectsPageContent() {
               }`}
               title={t('projectsViewGridTooltip')}
             >
-              <LayoutGrid className="size-3.5" />
+              <SquaresFour className="size-3.5" />
               <span>{t('projectsViewGrid')}</span>
             </button>
             <button
@@ -331,7 +332,7 @@ function ProjectsPageContent() {
 
           {/* Expanded Search Box */}
           <div className="relative flex-1 min-w-[180px]">
-            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlass className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -351,11 +352,11 @@ function ProjectsPageContent() {
 
           {/* Sort Dropdown */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <ArrowUpDown className="size-3.5 text-muted-foreground" />
-            <select
+            <ArrowsDownUp className="size-3.5 text-muted-foreground" />
+            <Select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortBy)}
-              className="h-9 rounded-lg border border-input bg-background px-2 text-xs focus:border-accent focus:outline-none cursor-pointer"
+              className="h-9 w-auto min-w-36 text-xs"
             >
               <option value="order">{t('projectsSortOrder')}</option>
               <option value="deadline_asc">{t('projectsSortDeadline')}</option>
@@ -363,7 +364,7 @@ function ProjectsPageContent() {
               <option value="progress_asc">{t('projectsSortProgressAsc')}</option>
               <option value="priority_desc">{t('projectsSortPriority')}</option>
               <option value="name_asc">{t('projectsSortName')}</option>
-            </select>
+            </Select>
           </div>
         </div>
       </div>
@@ -373,7 +374,7 @@ function ProjectsPageContent() {
         <LoadingState label={t('projectsLoading')} />
       ) : filteredAndSortedProjects.length === 0 && viewMode === 'grid' ? (
         <EmptyState
-          icon={<FolderKanban className="size-8" />}
+          icon={<Folders className="size-8" />}
           title={
             searchQuery
               ? t('projectsEmptySearch')
@@ -553,32 +554,30 @@ export function CreateProjectModal({
         </Field>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={t('projectsFieldStatus')} htmlFor="np-status">
-            <select
+            <Select
               id="np-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-              className="h-9 w-full cursor-pointer rounded-lg border border-input bg-background px-3 text-sm focus:border-accent focus:outline-none"
             >
               {PROJECT_STATUSES.filter((s) => s !== 'archived').map((s) => (
                 <option key={s} value={s}>
                   {projectStatusLabel(s)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label={t('projectsFieldPriority')} htmlFor="np-priority">
-            <select
+            <Select
               id="np-priority"
               value={priority}
               onChange={(e) => setPriority(e.target.value as Priority)}
-              className="h-9 w-full cursor-pointer rounded-lg border border-input bg-background px-3 text-sm focus:border-accent focus:outline-none"
             >
               {PRIORITIES.map((p) => (
                 <option key={p} value={p}>
                   {priorityLabel(p)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label={t('projectsFieldDeadline')}>
             <JalaliDatePicker value={deadline} onChange={(v) => setDeadline(v)} />

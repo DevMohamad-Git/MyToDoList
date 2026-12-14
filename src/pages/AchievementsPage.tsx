@@ -1,25 +1,24 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
-  Award,
+  ArrowCounterClockwise,
   Brain,
   CalendarCheck,
-  CheckCircle2,
+  CheckCircle,
   Crown,
   Flame,
   FolderPlus,
-  Inbox,
+  Lightning,
+  MagnifyingGlass,
   Medal,
-  NotebookPen,
-  PackageCheck,
+  NotePencil,
+  Package,
   Repeat,
-  RotateCcw,
-  Search,
-  Sparkles,
+  Sparkle,
   Target,
   Timer,
+  Tray,
   Trophy,
-  Zap,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Badge,
@@ -294,7 +293,7 @@ export function AchievementsPage() {
         <StatTile
           label={t('achievementsTierGold')}
           value={byTier('gold')}
-          icon={<Award className="size-4 text-yellow-500" />}
+          icon={<Medal className="size-4 text-yellow-500" />}
         />
         <StatTile
           label={t('achievementsTierPlatinum')}
@@ -309,7 +308,7 @@ export function AchievementsPage() {
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                <Sparkles className="size-4 text-amber-500" />
+                <Sparkle className="size-4 text-amber-500" />
                 {t('achievementsAlmostThereTitle')}
               </h3>
               <p className="text-xs text-muted-foreground">
@@ -394,7 +393,7 @@ export function AchievementsPage() {
 
         <div className="flex items-center gap-2">
           <div className="relative min-w-44 flex-1 sm:w-60 sm:flex-initial">
-            <Search className="absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlass className="absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
               value={search}
@@ -435,7 +434,7 @@ export function AchievementsPage() {
                 }}
                 className="mt-2 inline-flex items-center gap-1 text-xs text-accent hover:underline"
               >
-                <RotateCcw className="size-3" />
+                <ArrowCounterClockwise className="size-3" />
                 {t('cAll')}
               </button>
             ) : undefined
@@ -583,19 +582,19 @@ function getAchievementIcon(key: string, tier: AchievementTier) {
       return tier === 'platinum' ? (
         <Crown className="size-5" />
       ) : (
-        <CheckCircle2 className="size-5" />
+        <CheckCircle className="size-5" />
       )
     case 'first_project':
       return <FolderPlus className="size-5" />
     case 'project_completed':
-      return <PackageCheck className="size-5" />
+      return <Package className="size-5" />
     case 'first_focus':
     case 'pomodoro_25':
       return <Timer className="size-5" />
     case 'focus_10h':
       return <Brain className="size-5" />
     case 'focus_50h':
-      return <Zap className="size-5" />
+      return <Lightning className="size-5" />
     case 'streak_7':
     case 'streak_14':
     case 'streak_30':
@@ -603,16 +602,16 @@ function getAchievementIcon(key: string, tier: AchievementTier) {
     case 'deadline_master':
       return <CalendarCheck className="size-5" />
     case 'perfect_day':
-      return <Sparkles className="size-5" />
+      return <Sparkle className="size-5" />
     case 'reviewer_7':
-      return <NotebookPen className="size-5" />
+      return <NotePencil className="size-5" />
     case 'habit_streak_21':
       return <Repeat className="size-5" />
     case 'goal_achieved':
       return <Target className="size-5" />
     case 'inbox_zero':
-      return <Inbox className="size-5" />
+      return <Tray className="size-5" />
     default:
-      return <Award className="size-5" />
+      return <Medal className="size-5" />
   }
 }

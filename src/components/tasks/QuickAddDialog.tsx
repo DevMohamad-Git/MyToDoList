@@ -1,5 +1,10 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
-import { Paperclip, Plus, Sparkles, X } from 'lucide-react'
+import {
+  Paperclip,
+  Plus,
+  Sparkle,
+  X,
+} from '@phosphor-icons/react'
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -231,7 +236,7 @@ export function QuickAddDialog({
               navigate(`/assistant?prompt=${encodeURIComponent(raw ? `یک کار جدید برام بساز: ${raw}` : 'یک کار جدید برام بساز')}`)
             }}
           >
-            <Sparkles className="size-3.5" />
+            <Sparkle className="size-3.5" />
             <span>{t('withAssistant')}</span>
           </Button>
           <Button variant="ghost" onClick={onClose} disabled={busy}>

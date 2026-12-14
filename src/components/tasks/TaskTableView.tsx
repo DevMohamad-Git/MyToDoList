@@ -1,6 +1,6 @@
-import { ChevronDown, Pencil, Trash2 } from 'lucide-react'
+import { CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, IconButton, PriorityDot, TagBadge } from '@/components/ui'
+import { Badge, IconButton, PriorityDot, Select, TagBadge } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_CLASS, TASK_STATUS_CLASS } from '@/config/constants'
 import { priorityLabel, taskStatusLabel, useI18n, useT } from '@/i18n'
 import { isTaskOverdue } from '@/services/progress'
@@ -272,7 +272,7 @@ export function TaskTableView({
                 {group.count}
               </span>
             </div>
-            <ChevronDown
+            <CaretDown
               className={cn(
                 'size-3.5 text-muted-foreground transition-transform',
                 isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
@@ -374,52 +374,44 @@ export function TaskTableView({
 
         {/* Inline Status Selector */}
         <td className="border-e border-border/50 px-2 py-1.5">
-          <select
+          <Select
             aria-label={t('tasksTableStatusAria', { title: task.title })}
             value={task.status}
             onChange={(e) => onStatusChange(task, e.target.value as TaskStatus)}
-            className={cn(
-              'h-7 w-full cursor-pointer rounded-md border px-2 text-[11px] font-medium focus:border-accent focus:outline-none',
+            className="h-7 w-full"
+            controlClassName={cn(
+              'rounded-full px-2.5 text-[11px] font-medium',
               TASK_STATUS_CLASS[task.status],
             )}
           >
             {TASK_STATUSES.map((s) => (
-              <option
-                key={s}
-                value={s}
-                className="bg-popover text-popover-foreground"
-              >
+              <option key={s} value={s}>
                 {taskStatusLabel(s)}
               </option>
             ))}
-          </select>
+          </Select>
         </td>
 
         {/* Inline Priority Selector */}
         <td className="border-e border-border/50 px-2 py-1.5">
           <div className="flex items-center gap-1.5">
             <PriorityDot priority={task.priority} />
-            <select
+            <Select
               aria-label={t('tasksTablePriorityAria', { title: task.title })}
               value={task.priority}
-              onChange={(e) =>
-                onPriorityChange(task, e.target.value as Priority)
-              }
-              className={cn(
-                'h-7 w-full cursor-pointer rounded-md border px-2 text-[11px] font-medium focus:border-accent focus:outline-none',
+              onChange={(e) => onPriorityChange(task, e.target.value as Priority)}
+              className="h-7 w-full"
+              controlClassName={cn(
+                'rounded-full px-2.5 text-[11px] font-medium',
                 PRIORITY_CLASS[task.priority],
               )}
             >
               {PRIORITIES.map((p) => (
-                <option
-                  key={p}
-                  value={p}
-                  className="bg-popover text-popover-foreground"
-                >
+                <option key={p} value={p}>
                   {priorityLabel(p)}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </td>
 
@@ -492,13 +484,13 @@ export function TaskTableView({
               label={t('taskEdit')}
               onClick={() => onOpen(task)}
             >
-              <Pencil className="size-3.5" />
+              <PencilSimple className="size-3.5" />
             </IconButton>
             <IconButton
               label={t('cDelete')}
               onClick={() => onDelete(task)}
             >
-              <Trash2 className="size-3.5 text-rose-400" />
+              <Trash className="size-3.5 text-rose-400" />
             </IconButton>
           </div>
         </td>

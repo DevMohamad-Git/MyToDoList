@@ -1,27 +1,27 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
+  ArrowCounterClockwise,
+  ArrowSquareOut,
+  ArrowsInSimple,
+  ArrowsOutSimple,
   Bell,
   Brain,
   Check,
-  CheckCircle2,
+  CheckCircle,
   Coffee,
-  ExternalLink,
   Flame,
-  Inbox,
   Lightbulb,
-  Maximize2,
-  Minimize2,
   Pause,
-  PictureInPicture2,
+  PictureInPicture,
   Play,
   Plus,
-  RotateCcw,
-  Sparkles,
-  Square,
-  Timer as TimerIcon,
-  Volume2,
-  VolumeX,
-} from 'lucide-react'
+  Sparkle,
+  SpeakerHigh,
+  SpeakerSlash,
+  Stop,
+  Timer,
+  Tray,
+} from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -350,7 +350,7 @@ export function FocusPage() {
                 onClick={() => void handleTogglePip()}
                 title={t('focusPipTitle')}
               >
-                <PictureInPicture2 className="size-4" />
+                <PictureInPicture className="size-4" />
                 <span className="hidden sm:inline">{t('focusFloatingPip')}</span>
               </Button>
             ) : null}
@@ -361,7 +361,7 @@ export function FocusPage() {
               onClick={() => setZenMode(true)}
               title={t('focusZenModeTitle')}
             >
-              <Maximize2 className="size-4 text-accent" />
+              <ArrowsOutSimple className="size-4 text-accent" />
               <span>{t('focusZenMode')}</span>
               <kbd className="hidden rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono sm:inline">F</kbd>
             </Button>
@@ -557,7 +557,7 @@ export function FocusPage() {
                 title={t('focusCompleteTask')}
                 className="text-emerald-500 hover:text-emerald-400"
               >
-                <CheckCircle2 className="size-4" />
+                <CheckCircle className="size-4" />
                 {t('focusCompleteTask')}
               </Button>
             ) : null}
@@ -568,7 +568,7 @@ export function FocusPage() {
               onClick={() => void stop(workspaceId, settings)}
               disabled={elapsedSeconds === 0}
             >
-              <Square className="size-4" />
+              <Stop className="size-4" />
               {t('focusSaveAndStop')}
             </Button>
 
@@ -579,7 +579,7 @@ export function FocusPage() {
               onClick={reset}
               disabled={elapsedSeconds === 0 && !running}
             >
-              <RotateCcw className="size-4" />
+              <ArrowCounterClockwise className="size-4" />
             </Button>
           </div>
 
@@ -605,7 +605,7 @@ export function FocusPage() {
           <div className="mt-6 w-full max-w-lg rounded-xl border border-border/80 bg-muted/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Volume2 className="size-4 text-accent" />
+                <SpeakerHigh className="size-4 text-accent" />
                 <span className="text-xs font-semibold">{t('focusAmbientTitle')}</span>
               </div>
               <div className="flex items-center gap-2">
@@ -628,7 +628,7 @@ export function FocusPage() {
             <div className="mt-3 flex flex-wrap gap-1.5">
               {(
                 [
-                  { type: 'none', label: t('focusAmbientOff'), icon: VolumeX },
+                  { type: 'none', label: t('focusAmbientOff'), icon: SpeakerSlash },
                   { type: 'white', label: t('focusAmbientWhite') },
                   { type: 'pink', label: t('focusAmbientRain') },
                   { type: 'brown', label: t('focusAmbientBrown') },
@@ -691,9 +691,9 @@ export function FocusPage() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
               >
-                <Inbox className="size-3.5" />
+                <Tray className="size-3.5" />
                 <span>{t('focusBrainDumpViewInbox')}</span>
-                <ExternalLink className="size-3" />
+                <ArrowSquareOut className="size-3" />
               </Link>
             </div>
 
@@ -726,7 +726,7 @@ export function FocusPage() {
             <CardHeader
               title={t('focusSessionTaskTitle')}
               description={t('focusSessionTaskDesc')}
-              icon={<TimerIcon className="size-4" />}
+              icon={<Timer className="size-4" />}
             />
             <CardBody className="flex flex-col gap-3">
               <Field label={t('focusWorkingOn')} htmlFor="focus-task">
@@ -863,7 +863,7 @@ export function FocusPage() {
                         session.completed ? 'bg-emerald-500/15 text-emerald-400' : 'bg-muted text-muted-foreground',
                       )}
                     >
-                      {session.completed ? <Check className="size-3.5" /> : <Square className="size-3" />}
+                      {session.completed ? <Check className="size-3.5" /> : <Stop className="size-3" />}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm">
@@ -898,7 +898,7 @@ export function FocusPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Badge className="border-accent/40 bg-accent/15 px-3 py-1 text-xs text-accent">
-                <Sparkles className="size-3 me-1.5" /> {t('focusZenMode')}
+                <Sparkle className="size-3 me-1.5" /> {t('focusZenMode')}
               </Badge>
               {focusStreak.current > 0 ? (
                 <Badge className="border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-400">
@@ -910,7 +910,7 @@ export function FocusPage() {
             {/* Quick Ambient in Zen */}
             <div className="flex items-center gap-3">
               <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-border bg-card/80 px-2.5 py-1">
-                <Volume2 className="size-3.5 text-accent" />
+                <SpeakerHigh className="size-3.5 text-accent" />
                 <select
                   value={ambientType}
                   onChange={(e) => {
@@ -937,7 +937,7 @@ export function FocusPage() {
               </div>
 
               <Button variant="ghost" size="sm" onClick={() => setZenMode(false)}>
-                <Minimize2 className="size-4" />
+                <ArrowsInSimple className="size-4" />
                 <span>{t('focusExitZen')}</span>
               </Button>
             </div>
@@ -1038,7 +1038,7 @@ export function FocusPage() {
                   onClick={() => void handleCompleteActiveTask()}
                   className="text-emerald-500 hover:text-emerald-400"
                 >
-                  <CheckCircle2 className="size-5" />
+                  <CheckCircle className="size-5" />
                   {t('focusCompleteTask')}
                 </Button>
               ) : null}
@@ -1049,7 +1049,7 @@ export function FocusPage() {
                 onClick={() => void stop(workspaceId, settings)}
                 disabled={elapsedSeconds === 0}
               >
-                <Square className="size-5" />
+                <Stop className="size-5" />
                 {t('focusSaveAndStop')}
               </Button>
             </div>

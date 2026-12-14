@@ -1,4 +1,10 @@
-import { Check, Copy, HelpCircle, Save, Sparkles } from 'lucide-react'
+import {
+  Check,
+  Copy,
+  FloppyDisk,
+  Question,
+  Sparkle,
+} from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Badge,
@@ -279,7 +285,7 @@ export function DailyReviewPanel({
                 <span className="text-[11px] text-muted-foreground group-hover:text-accent border-s border-border ps-2 hidden sm:inline">
                   تحلیل رتبه
                 </span>
-                <HelpCircle className="size-3.5 text-muted-foreground group-hover:text-accent transition-colors" />
+                <Question className="size-3.5 text-muted-foreground group-hover:text-accent transition-colors" />
               </button>
             ) : null}
             <Button
@@ -355,7 +361,7 @@ export function DailyReviewPanel({
         <CardHeader
           title={t('reviewsDailyReflectionTitle')}
           description={saveStatus === 'saved' ? t('reviewsSavedBadge') : t('reviewsUnsavedChanges')}
-          icon={<Sparkles className="size-4 text-accent" />}
+          icon={<Sparkle className="size-4 text-accent" />}
           actions={
             <Button
               variant="primary"
@@ -363,7 +369,7 @@ export function DailyReviewPanel({
               onClick={() => void save()}
               disabled={busy}
             >
-              <Save className="size-3.5" />
+              <FloppyDisk className="size-3.5" />
               {busy ? t('reviewsSaving') : t('reviewsSaveButton')}
             </Button>
           }

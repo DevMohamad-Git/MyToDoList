@@ -1,18 +1,18 @@
 import {
-  AlertTriangle,
-  BarChart3,
-  CalendarRange,
+  Calendar,
+  ChartBar,
   Clock,
-  Download,
-  Filter,
+  DownloadSimple,
   Flame,
+  Funnel,
   Lightbulb,
-  Sparkles,
+  Lightning,
+  Sparkle,
   Target,
-  TrendingDown,
-  TrendingUp,
-  Zap,
-} from 'lucide-react'
+  TrendDown,
+  TrendUp,
+  Warning,
+} from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bar,
@@ -40,6 +40,7 @@ import {
   ProgressBar,
   SegmentedControl,
   ScoreRing,
+  Select,
   StatTile,
   toast,
 } from '@/components/ui'
@@ -256,14 +257,14 @@ export function AnalyticsPage() {
   // Smart prescriptive recommendations
   const smartInsights = useMemo(() => {
     if (!stats) return []
-    const list: { id: string; icon: typeof Sparkles; text: string; tone: 'accent' | 'positive' | 'warning' }[] = []
+    const list: { id: string; icon: typeof Sparkle; text: string; tone: 'accent' | 'positive' | 'warning' }[] = []
 
     // 1. Peak focus hour
     const activeHours = [...hourBuckets].sort((a, b) => b.minutes - a.minutes)
     if (activeHours.length > 0 && activeHours[0].minutes > 0) {
       list.push({
         id: 'peak-hour',
-        icon: Zap,
+        icon: Lightning,
         text: t('analyticsInsightPeakHour', { time: activeHours[0].label }),
         tone: 'accent',
       })
@@ -287,7 +288,7 @@ export function AnalyticsPage() {
       if (topBias.biasPercent > 15) {
         list.push({
           id: 'underestimate',
-          icon: AlertTriangle,
+          icon: Warning,
           text: t('analyticsInsightUnderestimate', {
             project: topBias.projectName,
             percent: topBias.biasPercent,
@@ -409,7 +410,7 @@ export function AnalyticsPage() {
               onChange={setRange}
             />
             <Button variant="outline" size="sm" onClick={handleExport} title={t('analyticsExportReport')}>
-              <Download className="size-4" />
+              <DownloadSimple className="size-4" />
               <span className="hidden sm:inline">{t('analyticsExportReport')}</span>
             </Button>
           </div>
@@ -420,14 +421,14 @@ export function AnalyticsPage() {
       <Card className="mb-4 p-2.5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="flex items-center gap-1.5 text-muted-foreground me-1 font-medium">
-            <Filter className="size-3.5 text-accent" />
+            <Funnel className="size-3.5 text-accent" />
             <span>{t('analyticsProjectFilterAll')}:</span>
           </div>
 
-          <select
+          <Select
             value={selectedProjectId}
             onChange={(e) => setSelectedProjectId(e.target.value as ID | 'all')}
-            className="rounded-md border border-border bg-card px-2.5 py-1 text-xs text-foreground outline-none focus:border-accent cursor-pointer shadow-sm"
+            className="h-8 w-auto min-w-36 text-xs"
           >
             <option value="all">{t('analyticsProjectFilterAll')}</option>
             {availableProjects.map((p) => (
@@ -435,15 +436,15 @@ export function AnalyticsPage() {
                 {p.name}
               </option>
             ))}
-          </select>
+          </Select>
 
           {availableTags.length > 0 ? (
             <>
               <span className="text-border">|</span>
-              <select
+              <Select
                 value={selectedTag}
                 onChange={(e) => setSelectedTag(e.target.value)}
-                className="rounded-md border border-border bg-card px-2.5 py-1 text-xs text-foreground outline-none focus:border-accent cursor-pointer shadow-sm"
+                className="h-8 w-auto min-w-32 text-xs"
               >
                 <option value="all">{t('analyticsTagFilterAll')}</option>
                 {availableTags.map((tag) => (
@@ -451,7 +452,7 @@ export function AnalyticsPage() {
                     #{tag}
                   </option>
                 ))}
-              </select>
+              </Select>
             </>
           ) : null}
 
@@ -461,13 +462,13 @@ export function AnalyticsPage() {
               className={cn(
                 'text-[11px] font-medium',
                 isHeavyWorkload
-                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
-                  : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400',
+                  ? 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                  : 'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
               )}
             >
               {isHeavyWorkload ? (
                 <>
-                  <AlertTriangle className="size-3" />
+                  <Warning className="size-3" />
                   {t('analyticsPaceHeavy')}
                 </>
               ) : (
@@ -483,7 +484,7 @@ export function AnalyticsPage() {
 
       {!hasAnyData ? (
         <EmptyState
-          icon={<BarChart3 className="size-8" />}
+          icon={<ChartBar className="size-8" />}
           title={t('analyticsNoDataTitle')}
           description={t('analyticsNoDataDesc')}
         />
@@ -523,9 +524,9 @@ export function AnalyticsPage() {
                     }
                   >
                     {trend.direction === 'up' ? (
-                      <TrendingUp className="size-3" />
+                      <TrendUp className="size-3" />
                     ) : (
-                      <TrendingDown className="size-3" />
+                      <TrendDown className="size-3" />
                     )}
                     {trend.direction === 'up'
                       ? t('analyticsTrendImproving')
@@ -628,7 +629,7 @@ export function AnalyticsPage() {
               <CardHeader
                 title={t('analyticsSmartInsightsTitle')}
                 description={t('analyticsDesc')}
-                icon={<Sparkles className="size-4 text-accent" />}
+                icon={<Sparkle className="size-4 text-accent" />}
               />
               <CardBody className="grid gap-2 sm:grid-cols-2">
                 {smartInsights.map((insight) => {
@@ -663,7 +664,7 @@ export function AnalyticsPage() {
             <CardHeader
               title={t('analyticsDailyScoreTitle')}
               description={t('analyticsDailyScoreDesc', { range })}
-              icon={<CalendarRange className="size-4" />}
+              icon={<Calendar className="size-4" />}
             />
             <CardBody className="h-72">
               <ResponsiveContainer width="100%" height="100%">
@@ -804,7 +805,7 @@ export function AnalyticsPage() {
               <CardHeader
                 title={t('analyticsEstimationInsightsTitle')}
                 description={t('analyticsEstimationInsightsDesc')}
-                icon={<AlertTriangle className="size-4" />}
+                icon={<Warning className="size-4" />}
               />
               {insights.length === 0 ? (
                 <CardBody>

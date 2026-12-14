@@ -1,5 +1,5 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
-import { Calendar, RotateCcw } from 'lucide-react'
+import { ArrowCounterClockwise, CalendarBlank } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, LoadingState, PageHeader } from '@/components/ui'
 import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
@@ -135,7 +135,7 @@ export function ReviewsPage() {
                 onClick={handleJumpToToday}
                 className="text-xs font-bold shadow-sm"
               >
-                <RotateCcw className="size-3 me-1.5 rtl:rotate-180" />
+                <ArrowCounterClockwise className="size-3 me-1.5 rtl:rotate-180" />
                 {tab === 'daily' ? 'بازگشت به امروز' : 'هفته جاری'}
               </Button>
             )}
@@ -176,7 +176,7 @@ export function ReviewsPage() {
       {isPast && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent/10 px-4 py-2.5 text-xs sm:text-sm text-foreground shadow-sm">
           <div className="flex items-center gap-2">
-            <Calendar className="size-4 text-accent shrink-0" />
+            <CalendarBlank className="size-4 text-accent shrink-0" />
             <span className="font-semibold text-accent">
               {tab === 'daily'
                 ? `در حال مشاهده و ارزیابی روز گذشته: ${formatDayLabel(day)}`
@@ -189,7 +189,7 @@ export function ReviewsPage() {
             onClick={handleJumpToToday}
             className="h-7 text-xs font-bold border-accent/40 hover:bg-accent hover:text-accent-foreground"
           >
-            <RotateCcw className="size-3 me-1 rtl:rotate-180" />
+            <ArrowCounterClockwise className="size-3 me-1 rtl:rotate-180" />
             {tab === 'daily' ? 'پرش به مرور امروز' : 'پرش به هفته جاری'}
           </Button>
         </div>

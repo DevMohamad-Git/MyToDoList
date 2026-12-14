@@ -1548,5 +1548,8 @@ export const fa: Dictionary = {
   aiBrowserKeysCleared: 'کلیدهای قدیمی از حافظه مرورگر پاک شدند.',
   aiSearchKeyPlaceholder: 'کلید جستجوی وب را وارد کنید…',
   aiNoKeyBadge: 'بدون کلید',
+  habitsScrollPrev: 'اسکرول به روزهای قبل',
+  habitsScrollNext: 'اسکرول به روزهای بعد',
+  habitsSummaryCol: 'خلاصه',
 }
 

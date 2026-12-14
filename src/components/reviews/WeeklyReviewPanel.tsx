@@ -1,4 +1,11 @@
-import { AlertTriangle, Bot, Save, Settings, Sparkles, WifiOff } from 'lucide-react'
+import {
+  FloppyDisk,
+  GearSix,
+  Robot,
+  Sparkle,
+  Warning,
+  WifiSlash,
+} from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import {
@@ -487,7 +494,7 @@ export function WeeklyReviewPanel({
       <Card className="border-accent/30 bg-gradient-to-br from-accent/5 to-transparent">
         <CardHeader
           title={t('reviewsWeeklyAiTitle')}
-          icon={<Bot className="size-4 text-accent" />}
+          icon={<Robot className="size-4 text-accent" />}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -496,7 +503,7 @@ export function WeeklyReviewPanel({
                 onClick={() => void handleGenerateOfflineFallback()}
                 disabled={isGeneratingAi}
               >
-                <WifiOff className="size-3.5 text-muted-foreground me-1.5" />
+                <WifiSlash className="size-3.5 text-muted-foreground me-1.5" />
                 {t('reviewsWeeklyAiLocalBtn')}
               </Button>
               <Button
@@ -505,7 +512,7 @@ export function WeeklyReviewPanel({
                 onClick={() => void handleGenerateAiAnalysis()}
                 disabled={isGeneratingAi}
               >
-                <Sparkles className={cn('size-3.5 text-accent me-1.5', isGeneratingAi && 'animate-spin')} />
+                <Sparkle className={cn('size-3.5 text-accent me-1.5', isGeneratingAi && 'animate-spin')} />
                 {isGeneratingAi
                   ? t('reviewsWeeklyAiLoading')
                   : aiAnalysis
@@ -526,7 +533,7 @@ export function WeeklyReviewPanel({
               )}
             >
               <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <Warning className="mt-0.5 size-4 shrink-0" />
                 <div className="space-y-1">
                   <p className="font-semibold">
                     {aiError?.reason === 'missing_key' || !aiError
@@ -543,7 +550,7 @@ export function WeeklyReviewPanel({
                   to="/settings?tab=assistant"
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                 >
-                  <Settings className="size-3.5" />
+                  <GearSix className="size-3.5" />
                   <span>{t('reviewsWeeklyAiOpenSettings')}</span>
                 </SafeSettingsLink>
                 <Button
@@ -552,7 +559,7 @@ export function WeeklyReviewPanel({
                   onClick={() => void handleGenerateOfflineFallback()}
                   disabled={isGeneratingAi}
                 >
-                  <WifiOff className="size-3.5 me-1.5" />
+                  <WifiSlash className="size-3.5 me-1.5" />
                   {t('reviewsWeeklyAiLocalBtn')}
                 </Button>
               </div>
@@ -576,10 +583,10 @@ export function WeeklyReviewPanel({
         <CardHeader
           title={t('reviewsWeeklyReflectionTitle')}
           description={saveStatus === 'saved' ? t('reviewsSavedBadge') : t('reviewsUnsavedChanges')}
-          icon={<Sparkles className="size-4" />}
+          icon={<Sparkle className="size-4" />}
           actions={
             <Button variant="primary" size="sm" onClick={() => void save()} disabled={busy}>
-              <Save className="size-3.5" />
+              <FloppyDisk className="size-3.5" />
               {busy ? t('reviewsSaving') : t('reviewsSaveButton')}
             </Button>
           }

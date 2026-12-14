@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { ArrowLeft, ArrowRight } from '@phosphor-icons/react'
 import { Button, JalaliDatePicker } from '@/components/ui'
 import { refreshCurrentDay, useCurrentDay } from '@/hooks/useCurrentDay'
 import { useT } from '@/i18n'

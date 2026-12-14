@@ -1,18 +1,18 @@
 import {
-  AlertTriangle,
+  ArrowCounterClockwise,
   ArrowDownLeft,
   ArrowRight,
+  ArrowUUpLeft,
   ArrowUpRight,
-  Calendar,
+  CalendarBlank,
   Check,
-  RotateCcw,
-  Sparkles,
+  Sparkle,
   Target,
-  Trash2,
-  Undo2,
+  Trash,
   Wallet,
+  Warning,
   X,
-} from 'lucide-react'
+} from '@phosphor-icons/react'
 import { Badge, Button, Card, CardBody } from '@/components/ui'
 import type { AssistantProposal } from '@/types/assistant'
 import { formatDuration } from '@/utils/date'
@@ -67,13 +67,13 @@ export function DiffPreviewCard({
               onClick={onRollback}
               disabled={isProcessing}
             >
-              <Undo2 className="size-3.5" />
+              <ArrowUUpLeft className="size-3.5" />
               <span>واگردانی عملیات</span>
             </Button>
           </div>
         ) : actionStatus === 'undone' ? (
           <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted/40 p-2.5 text-xs text-muted-foreground">
-            <RotateCcw className="size-4" />
+            <ArrowCounterClockwise className="size-4" />
             <span>تغییرات با موفقیت واگردانی و بازگردانده شدند.</span>
           </div>
         ) : actionStatus === 'cancelled' ? (
@@ -86,7 +86,7 @@ export function DiffPreviewCard({
         {/* Delete Warning */}
         {isDelete ? (
           <div className="mb-3 flex items-center gap-2 rounded-lg bg-rose-500/10 p-2.5 text-xs font-medium text-rose-500">
-            <AlertTriangle className="size-4 shrink-0" />
+            <Warning className="size-4 shrink-0" />
             <span>حذف آیتم‌ها نیاز به تأیید نهایی شما دارد. پس از حذف نیز امکان واگردانی وجود دارد.</span>
           </div>
         ) : null}
@@ -116,7 +116,7 @@ export function DiffPreviewCard({
             <div className="space-y-1">
               {currentProposal.deletions.map((del, idx) => (
                 <div key={idx} className="flex items-center gap-2 rounded-md bg-rose-500/5 p-2 text-rose-400">
-                  <Trash2 className="size-3.5" />
+                  <Trash className="size-3.5" />
                   <span className="font-medium">{del.title}</span>
                   <span className="text-[10px] text-muted-foreground">({del.entityType})</span>
                 </div>
@@ -134,7 +134,7 @@ export function DiffPreviewCard({
                   <span className="font-medium text-foreground">{slot.taskTitle}</span>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Badge className="gap-1 bg-accent/15 text-accent border-accent/30">
-                      <Calendar className="size-3" />
+                      <CalendarBlank className="size-3" />
                       <span>{formatJalali(new Date(slot.startDate))}</span>
                     </Badge>
                     <span className="text-[11px] font-mono">({formatDuration(slot.duration)})</span>
@@ -232,7 +232,7 @@ export function DiffPreviewCard({
               disabled={isProcessing}
               onClick={() => onConfirm(currentProposal)}
             >
-              {isDelete ? <Trash2 className="size-3.5" /> : <Sparkles className="size-3.5" />}
+              {isDelete ? <Trash className="size-3.5" /> : <Sparkle className="size-3.5" />}
               <span>{isDelete ? 'تأیید و حذف' : 'اعمال تغییرات'}</span>
             </Button>
 

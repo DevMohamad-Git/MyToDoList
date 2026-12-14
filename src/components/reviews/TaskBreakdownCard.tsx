@@ -1,11 +1,11 @@
 import {
   ArrowRight,
   Check,
-  CheckCircle2,
+  CheckCircle,
   Flame,
-  Inbox,
-  ListTodo,
-} from 'lucide-react'
+  ListBullets,
+  Tray,
+} from '@phosphor-icons/react'
 import {
   Button,
   Card,
@@ -85,7 +85,7 @@ export function TaskBreakdownCard({
     <Card>
       <CardHeader
         title={t('reviewsTasksBreakdownTitle')}
-        icon={<ListTodo className="size-4" />}
+        icon={<ListBullets className="size-4" />}
         actions={
           <div className="text-xs text-muted-foreground">
             {completed.length} / {workloadCount} {t('stCompleted')}
@@ -107,7 +107,7 @@ export function TaskBreakdownCard({
               {completed.map((task) => (
                 <div key={task.id} className="flex items-center justify-between gap-3 p-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                    <CheckCircle className="size-4 text-emerald-500 shrink-0" />
                     <span className="truncate text-sm font-medium line-through text-muted-foreground">
                       {task.title}
                     </span>
@@ -156,7 +156,7 @@ export function TaskBreakdownCard({
                       className="h-7 text-xs"
                       onClick={() => void handleToBacklog(task)}
                     >
-                      <Inbox className="size-3 me-1" />
+                      <Tray className="size-3 me-1" />
                       {t('reviewsTaskToBacklog')}
                     </Button>
                     <Button

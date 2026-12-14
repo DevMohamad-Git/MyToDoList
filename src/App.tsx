@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { ArrowsClockwise, Warning } from '@phosphor-icons/react'
 import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -183,13 +183,13 @@ function StartupError({
     <div className="flex h-full items-center justify-center bg-background p-6">
       <Card className="max-w-md p-6">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-rose-400" />
+          <Warning weight="duotone" className="mt-0.5 size-5 shrink-0 text-rose-500 dark:text-rose-400" />
           <div>
             <h1 className="text-sm font-semibold">{t('serverUnavailableTitle')}</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">{message}</p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Button variant="primary" onClick={onRetry}>
-                <RefreshCw className="size-4" />
+                <ArrowsClockwise weight="regular" className="size-4" />
                 {t('serverRetryBtn')}
               </Button>
             </div>
