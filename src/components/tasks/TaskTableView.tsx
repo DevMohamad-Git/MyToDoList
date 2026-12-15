@@ -1,5 +1,5 @@
 import { CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, IconButton, PriorityDot, Select, TagBadge } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_CLASS, TASK_STATUS_CLASS } from '@/config/constants'
 import { priorityLabel, taskStatusLabel, useI18n, useT } from '@/i18n'
@@ -22,6 +22,12 @@ const ESTIMATED_GROUP_ROW_HEIGHT = 36
 const ESTIMATED_TASK_ROW_HEIGHT = 48
 const TABLE_OVERSCAN = 8
 const DEFAULT_VIEWPORT_HEIGHT = 560
+const EMPTY_SUBTASKS: Task[] = []
+
+function formatDueDate(iso: string, language: string) {
+  const formatted = formatDate(iso, 'yyyy/MM/dd')
+  return language === 'fa' ? toPersianDigits(formatted) : formatted
+}
 
 export interface TaskTableGroup {
   key: string
@@ -168,8 +174,13 @@ export function TaskTableView({
     setViewportHeight(el.clientHeight || DEFAULT_VIEWPORT_HEIGHT)
     setScrollTop(el.scrollTop)
 
+    let scrollRafId: number | null = null
     const handleScroll = () => {
-      setScrollTop(el.scrollTop)
+      if (scrollRafId !== null) return
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = null
+        setScrollTop(el.scrollTop)
+      })
     }
 
     el.addEventListener('scroll', handleScroll, { passive: true })
@@ -232,6 +243,7 @@ export function TaskTableView({
 
     return () => {
       el.removeEventListener('scroll', handleScroll)
+      if (scrollRafId !== null) cancelAnimationFrame(scrollRafId)
       containerObserver?.disconnect()
       rowObserver?.disconnect()
       rowObserverRef.current = null
@@ -283,314 +295,7 @@ export function TaskTableView({
     return { offsets: off, totalHeight: off[flatRows.length] ?? 0 }
   }, [flatRows, measuredHeights])
 
-  const formatDueDate = (iso: string) => {
-    const formatted = formatDate(iso, 'yyyy/MM/dd')
-    return language === 'fa' ? toPersianDigits(formatted) : formatted
-  }
-
-  const renderGroupRow = (row: Extract<FlatTableRow, { kind: 'group' }>) => {
-    const { group, isCollapsed } = row
-    return (
-      <tr
-        key={row.key}
-        ref={isVirtualized ? (node) => setRowRef(row.key, node) : undefined}
-        className="bg-muted/40"
-      >
-        <td colSpan={colCount} className="p-0">
-          <button
-            type="button"
-            onClick={() => handleToggleGroupCollapse(group.key)}
-            className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70 cursor-pointer"
-          >
-            <div className="flex items-center gap-2">
-              {group.color ? (
-                <span
-                  className="size-2 rounded-full"
-                  style={{ backgroundColor: group.color }}
-                />
-              ) : null}
-              <span>{group.label}</span>
-              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                {group.count}
-              </span>
-            </div>
-            <CaretDown
-              className={cn(
-                'size-3.5 text-muted-foreground transition-transform',
-                isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
-              )}
-            />
-          </button>
-        </td>
-      </tr>
-    )
-  }
-
-  const renderTaskRow = (row: Extract<FlatTableRow, { kind: 'task' }>) => {
-    const { task } = row
-    const closed = CLOSED_TASK_STATUSES.includes(task.status)
-    const overdue = isTaskOverdue(task)
-    const project = task.projectId ? projectById.get(task.projectId) : undefined
-    const subtaskList = subtasksByParent?.get(task.id) ?? []
-    const isSubtasksExpanded = expandedSubtaskCells.has(task.id)
-    const isSelected = Boolean(selectedIds?.has(task.id))
-
-    return (
-      <tr
-        key={row.key}
-        ref={isVirtualized ? (node) => setRowRef(row.key, node) : undefined}
-        className={cn(
-          'transition-colors hover:bg-muted/30',
-          closed && 'bg-muted/20 opacity-70',
-          isSelected && 'bg-accent/10',
-        )}
-      >
-        {showBulkSelect ? (
-          <td className="border-e border-border/50 px-2.5 py-2 text-center">
-            <input
-              type="checkbox"
-              aria-label={t('taskSelect', { title: task.title })}
-              checked={isSelected}
-              onChange={(e) => onSelectChange?.(task, e.target.checked)}
-              className="size-3.5 cursor-pointer rounded border-input accent-[var(--color-accent)]"
-            />
-          </td>
-        ) : null}
-
-        {/* Done / Complete Checkbox */}
-        <td className="border-e border-border/50 px-2.5 py-2 text-center">
-          <div className="flex items-center justify-center">
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={task.status === 'completed'}
-              aria-label={
-                task.status === 'completed'
-                  ? t('taskReopen', { title: task.title })
-                  : t('taskComplete', { title: task.title })
-              }
-              onClick={() => onToggle(task)}
-              className={cn(
-                'flex size-4 items-center justify-center rounded-full border-2 transition-colors cursor-pointer',
-                task.status === 'completed'
-                  ? 'border-emerald-500 bg-emerald-500'
-                  : 'border-muted-foreground/40 hover:border-accent',
-              )}
-            >
-              {task.status === 'completed' ? (
-                <svg viewBox="0 0 12 12" className="size-2.5 text-white" fill="none">
-                  <path
-                    d="M2 6.5 4.5 9 10 3"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              ) : null}
-            </button>
-          </div>
-        </td>
-
-        {/* Title */}
-        <td className="border-e border-border/50 px-3 py-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => onOpen(task)}
-              dir="auto"
-              title={task.title}
-              className={cn(
-                'truncate text-start text-xs sm:text-sm font-medium transition-colors hover:text-accent cursor-pointer',
-                closed && 'line-through text-muted-foreground',
-              )}
-            >
-              {task.title}
-            </button>
-          </div>
-        </td>
-
-        {/* Subtasks list (without numeric counter) */}
-        {showSubtasksColumn ? (
-          <td className="border-e border-border/50 px-3 py-2 align-middle">
-            {subtaskList.length > 0 ? (
-              <div className="flex min-w-0 flex-col gap-1">
-                <div className="flex flex-col gap-0.5">
-                  {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
-                    const subDone = sub.status === 'completed'
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => onOpen(sub)}
-                        dir="auto"
-                        title={sub.title}
-                        className={cn(
-                          'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
-                          subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            'size-1.5 shrink-0 rounded-full',
-                            subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
-                          )}
-                        />
-                        <span className="truncate">{sub.title}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                {subtaskList.length > 3 ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleSubtaskCell(task.id)}
-                    className="w-fit cursor-pointer text-[10px] font-medium text-accent hover:underline"
-                  >
-                    {isSubtasksExpanded ? t('tasksCollapseSubtasks') : t('tasksExpandSubtasks')}
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </td>
-        ) : null}
-
-        {/* Inline Status Selector */}
-        <td className="border-e border-border/50 px-2 py-1.5">
-          <Select
-            aria-label={t('tasksTableStatusAria', { title: task.title })}
-            value={task.status}
-            onChange={(e) => onStatusChange(task, e.target.value as TaskStatus)}
-            className="h-7 w-full"
-            controlClassName={cn(
-              'rounded-full px-2.5 text-[11px] font-medium',
-              TASK_STATUS_CLASS[task.status],
-            )}
-          >
-            {TASK_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {taskStatusLabel(s)}
-              </option>
-            ))}
-          </Select>
-        </td>
-
-        {/* Inline Priority Selector */}
-        <td className="border-e border-border/50 px-2 py-1.5">
-          <div className="flex items-center gap-1.5">
-            <PriorityDot priority={task.priority} />
-            <Select
-              aria-label={t('tasksTablePriorityAria', { title: task.title })}
-              value={task.priority}
-              onChange={(e) => onPriorityChange(task, e.target.value as Priority)}
-              className="h-7 w-full"
-              controlClassName={cn(
-                'rounded-full px-2.5 text-[11px] font-medium',
-                PRIORITY_CLASS[task.priority],
-              )}
-            >
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {priorityLabel(p)}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </td>
-
-        {/* Project */}
-        {showProjectColumn ? (
-          <td className="border-e border-border/50 px-3 py-2">
-            {project ? (
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: project.color }}
-                />
-                <span className="truncate text-foreground" title={project.name}>
-                  {project.name}
-                </span>
-              </div>
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </td>
-        ) : null}
-
-        {/* Due Date (Jalali in fa, Gregorian in en) */}
-        <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums">
-          {task.dueDate ? (
-            <span
-              title={new Date(task.dueDate).toLocaleString()}
-              className={cn(
-                overdue
-                  ? 'inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-500 dark:text-rose-400'
-                  : 'text-foreground',
-              )}
-            >
-              {formatDueDate(task.dueDate)}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
-        </td>
-
-        {/* Tags */}
-        {showTagsColumn ? (
-          <td className="border-e border-border/50 px-3 py-2">
-            {task.tags.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1">
-                {task.tags.slice(0, 2).map((tag) => (
-                  <TagBadge key={tag} tag={tag} />
-                ))}
-                {task.tags.length > 2 ? (
-                  <Badge>+{task.tags.length - 2}</Badge>
-                ) : null}
-              </div>
-            ) : (
-              <span className="text-muted-foreground">—</span>
-            )}
-          </td>
-        ) : null}
-
-        {/* Estimated Duration */}
-        <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
-          {task.estimatedDuration ? (
-            <span className="text-foreground">
-              {formatDuration(task.estimatedDuration, { compact: true })}
-            </span>
-          ) : (
-            '—'
-          )}
-        </td>
-
-        {/* Actions */}
-        <td className="px-2 py-1.5">
-          <div className="flex items-center justify-center gap-1">
-            <IconButton
-              label={t('taskEdit')}
-              onClick={() => onOpen(task)}
-            >
-              <PencilSimple className="size-3.5" />
-            </IconButton>
-            {onDelete ? (
-              <IconButton
-                label={t('cDelete')}
-                onClick={() => onDelete(task)}
-              >
-                <Trash className="size-3.5 text-rose-400" />
-              </IconButton>
-            ) : null}
-          </div>
-        </td>
-      </tr>
-    )
-  }
-
-  const renderFlatRow = (row: FlatTableRow) =>
-    row.kind === 'group' ? renderGroupRow(row) : renderTaskRow(row)
+  const cellPad = compact ? 'px-2.5 py-2' : 'px-3 py-2.5'
 
   let visibleRows = flatRows
   let topSpacerHeight = 0
@@ -626,61 +331,53 @@ export function TaskTableView({
   return (
     <div
       ref={scrollContainerRef}
-      className={cn('relative overflow-auto', compact ? 'max-h-80' : 'max-h-[72vh]')}
+      className={cn(
+        'relative overflow-x-auto',
+        isVirtualized && (compact ? 'max-h-80 overflow-y-auto' : 'max-h-[72vh] overflow-y-auto'),
+      )}
     >
-      <table
-        className={cn(
-          'w-full border-collapse text-xs',
-          compact
-            ? hideProjectColumn
-              ? 'min-w-[600px]'
-              : 'min-w-[720px]'
-            : hideProjectColumn
-              ? 'min-w-[940px]'
-              : 'min-w-[1080px]',
-        )}
-      >
-        <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+      <table className="min-w-max w-full border-collapse text-xs">
+        <thead className="sticky top-0 z-10 bg-muted">
           <tr className="border-b border-border text-muted-foreground">
             {showBulkSelect ? (
-              <th className="w-9 border-e border-border/60 px-2.5 py-2.5 text-center font-semibold">
+              <th className={cn('w-[40px] border-e border-border/60 text-center font-semibold', cellPad)}>
                 <span className="sr-only">{t('bulkSelectAll')}</span>
               </th>
             ) : null}
-            <th className="w-12 border-e border-border/60 px-2.5 py-2.5 text-center font-semibold">
+            <th className={cn('w-[44px] border-e border-border/60 text-center font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColDone')}
             </th>
-            <th className="min-w-[220px] border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+            <th className={cn('min-w-[220px] max-w-[320px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColTitle')}
             </th>
             {showSubtasksColumn ? (
-              <th className="min-w-[180px] w-48 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+              <th className={cn('min-w-[160px] max-w-[200px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
                 {t('tasksTableColSubtasks')}
               </th>
             ) : null}
-            <th className="w-34 border-e border-border/60 px-2.5 py-2.5 text-start font-semibold">
+            <th className={cn('min-w-[135px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColStatus')}
             </th>
-            <th className="w-32 border-e border-border/60 px-2.5 py-2.5 text-start font-semibold">
+            <th className={cn('min-w-[115px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColPriority')}
             </th>
             {showProjectColumn ? (
-              <th className="w-36 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+              <th className={cn('min-w-[130px] max-w-[180px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
                 {t('tasksTableColProject')}
               </th>
             ) : null}
-            <th className="w-28 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+            <th className={cn('min-w-[115px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColDueDate')}
             </th>
             {showTagsColumn ? (
-              <th className="w-36 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+              <th className={cn('min-w-[120px] max-w-[180px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
                 {t('tasksTableColTags')}
               </th>
             ) : null}
-            <th className="w-24 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+            <th className={cn('min-w-[90px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColEstimate')}
             </th>
-            <th className="w-20 px-2.5 py-2.5 text-center font-semibold">
+            <th className={cn('min-w-[84px] text-center font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColActions')}
             </th>
           </tr>
@@ -693,7 +390,45 @@ export function TaskTableView({
             </tr>
           ) : null}
 
-          {visibleRows.map(renderFlatRow)}
+          {visibleRows.map((row) =>
+            row.kind === 'group' ? (
+              <TaskGroupRow
+                key={row.key}
+                rowKey={row.key}
+                group={row.group}
+                isCollapsed={row.isCollapsed}
+                colCount={colCount}
+                isVirtualized={isVirtualized}
+                setRowRef={setRowRef}
+                onToggleCollapse={handleToggleGroupCollapse}
+              />
+            ) : (
+              <TaskTableRow
+                key={row.key}
+                rowKey={row.key}
+                task={row.task}
+                project={row.task.projectId ? projectById.get(row.task.projectId) : undefined}
+                subtaskList={subtasksByParent?.get(row.task.id) ?? EMPTY_SUBTASKS}
+                isSubtasksExpanded={expandedSubtaskCells.has(row.task.id)}
+                isSelected={Boolean(selectedIds?.has(row.task.id))}
+                showBulkSelect={showBulkSelect}
+                showSubtasksColumn={showSubtasksColumn}
+                showProjectColumn={showProjectColumn}
+                showTagsColumn={showTagsColumn}
+                cellPad={cellPad}
+                language={language}
+                isVirtualized={isVirtualized}
+                setRowRef={setRowRef}
+                onToggleSubtaskCell={toggleSubtaskCell}
+                onSelectChange={onSelectChange}
+                onToggle={onToggle}
+                onStatusChange={onStatusChange}
+                onPriorityChange={onPriorityChange}
+                onOpen={onOpen}
+                onDelete={onDelete}
+              />
+            ),
+          )}
 
           {bottomSpacerHeight > 0 ? (
             <tr aria-hidden="true" data-virtual-spacer="bottom" className="border-0 pointer-events-none">
@@ -705,3 +440,361 @@ export function TaskTableView({
     </div>
   )
 }
+
+interface TaskGroupRowProps {
+  rowKey: string
+  group: TaskTableGroup
+  isCollapsed: boolean
+  colCount: number
+  isVirtualized: boolean
+  setRowRef: (key: string, node: HTMLTableRowElement | null) => void
+  onToggleCollapse: (key: string) => void
+}
+
+const TaskGroupRow = memo(function TaskGroupRow({
+  rowKey,
+  group,
+  isCollapsed,
+  colCount,
+  isVirtualized,
+  setRowRef,
+  onToggleCollapse,
+}: TaskGroupRowProps) {
+  return (
+    <tr
+      ref={isVirtualized ? (node) => setRowRef(rowKey, node) : undefined}
+      className="bg-muted/40"
+    >
+      <td colSpan={colCount} className="p-0">
+        <button
+          type="button"
+          onClick={() => onToggleCollapse(group.key)}
+          className="flex w-full cursor-pointer items-center justify-between px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70"
+        >
+          <div className="flex items-center gap-2">
+            {group.color ? (
+              <span
+                className="size-2 rounded-full"
+                style={{ backgroundColor: group.color }}
+              />
+            ) : null}
+            <span>{group.label}</span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {group.count}
+            </span>
+          </div>
+          <CaretDown
+            className={cn(
+              'size-3.5 text-muted-foreground transition-transform',
+              isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
+            )}
+          />
+        </button>
+      </td>
+    </tr>
+  )
+})
+
+interface TaskTableRowProps {
+  rowKey: string
+  task: Task
+  project?: Project
+  subtaskList: Task[]
+  isSubtasksExpanded: boolean
+  isSelected: boolean
+  showBulkSelect: boolean
+  showSubtasksColumn: boolean
+  showProjectColumn: boolean
+  showTagsColumn: boolean
+  cellPad: string
+  language: string
+  isVirtualized: boolean
+  setRowRef: (key: string, node: HTMLTableRowElement | null) => void
+  onToggleSubtaskCell: (taskId: ID) => void
+  onSelectChange?: (task: Task, selected: boolean) => void
+  onToggle: (task: Task) => void
+  onStatusChange: (task: Task, status: TaskStatus) => void
+  onPriorityChange: (task: Task, priority: Priority) => void
+  onOpen: (task: Task) => void
+  onDelete?: (task: Task) => void
+}
+
+const TaskTableRow = memo(function TaskTableRow({
+  rowKey,
+  task,
+  project,
+  subtaskList,
+  isSubtasksExpanded,
+  isSelected,
+  showBulkSelect,
+  showSubtasksColumn,
+  showProjectColumn,
+  showTagsColumn,
+  cellPad,
+  language,
+  isVirtualized,
+  setRowRef,
+  onToggleSubtaskCell,
+  onSelectChange,
+  onToggle,
+  onStatusChange,
+  onPriorityChange,
+  onOpen,
+  onDelete,
+}: TaskTableRowProps) {
+  const t = useT()
+  const closed = CLOSED_TASK_STATUSES.includes(task.status)
+  const overdue = isTaskOverdue(task)
+
+  return (
+    <tr
+      ref={isVirtualized ? (node) => setRowRef(rowKey, node) : undefined}
+      className={cn(
+        'transition-colors hover:bg-muted/30',
+        closed && 'bg-muted/20 opacity-70',
+        isSelected && 'bg-accent/10',
+      )}
+    >
+      {showBulkSelect ? (
+        <td className={cn('w-[40px] border-e border-border/50 text-center', cellPad)}>
+          <input
+            type="checkbox"
+            aria-label={t('taskSelect', { title: task.title })}
+            checked={isSelected}
+            onChange={(e) => onSelectChange?.(task, e.target.checked)}
+            className="size-3.5 cursor-pointer rounded border-input accent-[var(--color-accent)]"
+          />
+        </td>
+      ) : null}
+
+      {/* Done / Complete Checkbox */}
+      <td className={cn('w-[44px] border-e border-border/50 text-center', cellPad)}>
+        <div className="flex items-center justify-center">
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={task.status === 'completed'}
+            aria-label={
+              task.status === 'completed'
+                ? t('taskReopen', { title: task.title })
+                : t('taskComplete', { title: task.title })
+            }
+            onClick={() => onToggle(task)}
+            className={cn(
+              'flex size-4 cursor-pointer items-center justify-center rounded-full border-2 transition-colors',
+              task.status === 'completed'
+                ? 'border-emerald-500 bg-emerald-500'
+                : 'border-muted-foreground/40 hover:border-accent',
+            )}
+          >
+            {task.status === 'completed' ? (
+              <svg viewBox="0 0 12 12" className="size-2.5 text-white" fill="none">
+                <path
+                  d="M2 6.5 4.5 9 10 3"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : null}
+          </button>
+        </div>
+      </td>
+
+      {/* Title */}
+      <td className={cn('min-w-[220px] max-w-[320px] border-e border-border/50', cellPad)}>
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpen(task)}
+            dir="auto"
+            title={task.title}
+            className={cn(
+              'truncate text-start text-xs font-medium transition-colors hover:text-accent cursor-pointer sm:text-sm',
+              closed && 'line-through text-muted-foreground',
+            )}
+          >
+            {task.title}
+          </button>
+        </div>
+      </td>
+
+      {/* Subtasks list (without numeric counter) */}
+      {showSubtasksColumn ? (
+        <td className={cn('min-w-[160px] max-w-[200px] border-e border-border/50 align-middle', cellPad)}>
+          {subtaskList.length > 0 ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex flex-col gap-0.5">
+                {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
+                  const subDone = sub.status === 'completed'
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => onOpen(sub)}
+                      dir="auto"
+                      title={sub.title}
+                      className={cn(
+                        'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
+                        subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
+                        )}
+                      />
+                      <span className="truncate">{sub.title}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {subtaskList.length > 3 ? (
+                <button
+                  type="button"
+                  onClick={() => onToggleSubtaskCell(task.id)}
+                  className="w-fit cursor-pointer text-[10px] font-medium text-accent hover:underline"
+                >
+                  {isSubtasksExpanded ? t('tasksCollapseSubtasks') : t('tasksExpandSubtasks')}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </td>
+      ) : null}
+
+      {/* Inline Status Selector */}
+      <td className={cn('min-w-[135px] whitespace-nowrap border-e border-border/50', cellPad)}>
+        <Select
+          aria-label={t('tasksTableStatusAria', { title: task.title })}
+          value={task.status}
+          onChange={(e) => onStatusChange(task, e.target.value as TaskStatus)}
+          className="h-7 w-full"
+          controlClassName={cn(
+            'rounded-full px-2.5 text-[11px] font-medium whitespace-nowrap',
+            TASK_STATUS_CLASS[task.status],
+          )}
+        >
+          {TASK_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {taskStatusLabel(s)}
+            </option>
+          ))}
+        </Select>
+      </td>
+
+      {/* Inline Priority Selector */}
+      <td className={cn('min-w-[115px] whitespace-nowrap border-e border-border/50', cellPad)}>
+        <div className="flex items-center gap-1.5">
+          <PriorityDot priority={task.priority} />
+          <Select
+            aria-label={t('tasksTablePriorityAria', { title: task.title })}
+            value={task.priority}
+            onChange={(e) => onPriorityChange(task, e.target.value as Priority)}
+            className="h-7 w-full"
+            controlClassName={cn(
+              'rounded-full px-2.5 text-[11px] font-medium whitespace-nowrap',
+              PRIORITY_CLASS[task.priority],
+            )}
+          >
+            {PRIORITIES.map((p) => (
+              <option key={p} value={p}>
+                {priorityLabel(p)}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </td>
+
+      {/* Project */}
+      {showProjectColumn ? (
+        <td className={cn('min-w-[130px] max-w-[180px] border-e border-border/50', cellPad)}>
+          {project ? (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: project.color }}
+              />
+              <span className="truncate text-foreground" title={project.name}>
+                {project.name}
+              </span>
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </td>
+      ) : null}
+
+      {/* Due Date (Jalali in fa, Gregorian in en) */}
+      <td className={cn('min-w-[115px] whitespace-nowrap border-e border-border/50 tabular-nums', cellPad)}>
+        {task.dueDate ? (
+          <span
+            title={new Date(task.dueDate).toLocaleString()}
+            className={cn(
+              overdue
+                ? 'inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-500 dark:text-rose-400'
+                : 'text-foreground',
+            )}
+          >
+            {formatDueDate(task.dueDate, language)}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </td>
+
+      {/* Tags */}
+      {showTagsColumn ? (
+        <td className={cn('min-w-[120px] max-w-[180px] border-e border-border/50', cellPad)}>
+          {task.tags.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1">
+              {task.tags.slice(0, 2).map((tag) => (
+                <TagBadge key={tag} tag={tag} />
+              ))}
+              {task.tags.length > 2 ? (
+                <Badge>+{task.tags.length - 2}</Badge>
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </td>
+      ) : null}
+
+      {/* Estimated Duration */}
+      <td className={cn('min-w-[90px] whitespace-nowrap border-e border-border/50 tabular-nums text-muted-foreground', cellPad)}>
+        {task.estimatedDuration ? (
+          <span className="text-foreground">
+            {formatDuration(task.estimatedDuration, { compact: true })}
+          </span>
+        ) : (
+          '—'
+        )}
+      </td>
+
+      {/* Actions */}
+      <td className={cn('min-w-[84px] whitespace-nowrap', cellPad)}>
+        <div className="flex items-center justify-center gap-1">
+          <IconButton
+            label={t('taskEdit')}
+            onClick={() => onOpen(task)}
+          >
+            <PencilSimple className="size-3.5" />
+          </IconButton>
+          {onDelete ? (
+            <IconButton
+              label={t('cDelete')}
+              onClick={() => onDelete(task)}
+            >
+              <Trash className="size-3.5 text-rose-400" />
+            </IconButton>
+          ) : null}
+        </div>
+      </td>
+    </tr>
+  )
+})

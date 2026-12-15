@@ -279,8 +279,8 @@ export function ProjectDetailPage() {
       </div>
 
       {/* Hub Tab Bar */}
-      <div className="mb-5 print:hidden">
-        <Tabs value={activeTab} tabs={tabs} onChange={handleTabChange} />
+      <div className="mb-5 flex justify-center print:hidden">
+        <Tabs value={activeTab} tabs={tabs} onChange={handleTabChange} className="max-w-full" />
       </div>
 
       {/* Tab Content */}

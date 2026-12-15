@@ -291,5 +291,67 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
     await waitFor(async () => {
       expect((await taskRepo.get(task.id))?.status).toBe('completed')
     })
+
+    // Project tab bar is centered horizontally with max-w-full overflow-x-auto
+    const overviewTab = screen.getByRole('tab', { name: t('projectTabOverview') })
+    const tabBar = overviewTab.parentElement!
+    expect(tabBar).toHaveClass('max-w-full', 'overflow-x-auto')
+    expect(tabBar.parentElement).toHaveClass('flex', 'justify-center')
+  })
+
+  it('opens Milestones slide-over drawer from ProjectTasksTab toolbar, manages milestones, and closes on Escape or backdrop click', async () => {
+    const proj = await projectRepo.create('ws_hub_s1', {
+      name: 'Drawer Project',
+      projectType: 'personal',
+      hasFinance: false,
+    })
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${proj.id}?tab=tasks`]}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+        </Routes>
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const milestonesBtn = await screen.findByRole('button', {
+      name: new RegExp(t('projectDetailMilestonesTitle')),
+    })
+    expect(milestonesBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
+
+    // Open drawer
+    fireEvent.click(milestonesBtn)
+    expect(milestonesBtn).toHaveAttribute('aria-expanded', 'true')
+    const drawer = screen.getByRole('dialog', { name: t('projectDetailMilestonesTitle') })
+    expect(drawer).toHaveClass('translate-x-0')
+
+    // Add milestone inside drawer
+    const input = within(drawer).getByPlaceholderText(t('projectDetailMilestonePlaceholder'))
+    fireEvent.change(input, { target: { value: 'نسخه اول' } })
+    fireEvent.click(within(drawer).getByRole('button', { name: t('projectDetailMilestoneAddBtn') }))
+
+    expect(await within(drawer).findByText('نسخه اول')).toBeInTheDocument()
+
+    // Toggle milestone completion
+    fireEvent.click(
+      within(drawer).getByRole('button', { name: t('projectDetailMilestoneCompleteAria') }),
+    )
+    await waitFor(async () => {
+      const updated = await projectRepo.get(proj.id)
+      expect(updated?.milestones[0]?.completed).toBe(true)
+    })
+
+    // Close on Escape
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
+    expect(milestonesBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // Re-open and close on backdrop click
+    fireEvent.click(milestonesBtn)
+    expect(screen.getByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('milestones-drawer-backdrop'))
+    expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
   })
 })
