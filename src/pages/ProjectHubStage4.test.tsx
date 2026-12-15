@@ -157,8 +157,8 @@ describe('Project Hub Stage 4: ProjectFilesTab, clientVisible toggle, delete con
       const list = await attachmentRepo.forProject(proj.id)
       expect(list).toHaveLength(1)
       expect(list[0].clientVisible).toBe(true)
+      expect(screen.getByText(t('projectFilesClientVisibleBadge'))).toBeInTheDocument()
     })
-    expect(screen.getByText(t('projectFilesClientVisibleBadge'))).toBeInTheDocument()
 
     // Delete via ConfirmDialog
     const deleteBtn = screen.getByRole('button', { name: t('projectFilesDeleteBtn') })

@@ -1,5 +1,5 @@
 import { differenceInCalendarDays } from 'date-fns'
-import type { Project, ProjectExpense, ProjectInstallment } from '@/types'
+import type { Project, ProjectExpense, ProjectInstallment, TimeEntry } from '@/types'
 
 export const UPCOMING_INSTALLMENT_WINDOW_DAYS = 7
 
@@ -153,5 +153,123 @@ export function summarizeWorkspaceInstallments(
     overdue,
     upcoming,
     all: [...overdue, ...upcoming],
+  }
+}
+
+/* ------------------------------------------- deduplicated time & hourly rate */
+
+/**
+ * Collect unique `TimeEntry` records belonging to a project: either tagged
+ * directly with `entry.projectId === projectId` OR linked to any task in
+ * `projectTaskIds`. Deduplicates by `entry.id` so moved tasks or dual-tagged
+ * entries are never double-counted. Never sums from `focusSessions`.
+ */
+export function collectProjectTimeEntries(
+  projectId: string,
+  projectTaskIds: ReadonlySet<string> | readonly string[],
+  workspaceTimeEntries: readonly TimeEntry[],
+): TimeEntry[] {
+  const taskIdSet =
+    projectTaskIds instanceof Set ? projectTaskIds : new Set<string>(projectTaskIds)
+  const seenIds = new Set<string>()
+  const result: TimeEntry[] = []
+
+  for (const entry of workspaceTimeEntries) {
+    if (!entry || !entry.id || seenIds.has(entry.id)) continue
+    const matchesProject =
+      entry.projectId === projectId ||
+      (entry.taskId != null && taskIdSet.has(entry.taskId))
+    if (!matchesProject) continue
+    seenIds.add(entry.id)
+    result.push(entry)
+  }
+
+  return result
+}
+
+function resolveTimeEntryMinutes(entry: TimeEntry): number {
+  if (typeof entry.duration === 'number' && Number.isFinite(entry.duration)) {
+    return Math.max(0, Math.round(entry.duration))
+  }
+  if (entry.startTime && entry.endTime) {
+    const ms = new Date(entry.endTime).getTime() - new Date(entry.startTime).getTime()
+    if (Number.isFinite(ms)) {
+      return Math.max(0, Math.round(ms / 60_000))
+    }
+  }
+  return 0
+}
+
+/**
+ * Sum total minutes across a list of `TimeEntry` records.
+ */
+export function sumTimeEntryMinutes(entries: readonly TimeEntry[]): number {
+  let total = 0
+  for (const entry of entries) {
+    total += resolveTimeEntryMinutes(entry)
+  }
+  return total
+}
+
+/**
+ * Compute deduplicated total actual minutes for a project from workspace time entries.
+ */
+export function calculateProjectActualMinutes(
+  projectId: string,
+  projectTaskIds: ReadonlySet<string> | readonly string[],
+  workspaceTimeEntries: readonly TimeEntry[],
+): number {
+  const uniqueEntries = collectProjectTimeEntries(projectId, projectTaskIds, workspaceTimeEntries)
+  return sumTimeEntryMinutes(uniqueEntries)
+}
+
+export type HourlyRateStatus = 'no_time' | 'too_short' | 'ready'
+
+export interface ProjectHourlyRates {
+  status: HourlyRateStatus
+  actualMinutes: number
+  actualHours: number
+  grossHourlyRate: number | null
+  netHourlyRate: number | null
+}
+
+export const MIN_HOURLY_RATE_MINUTES = 15
+
+/**
+ * Compute actual gross and net hourly rates (Toman/hour) from received payments,
+ * expenses, and deduplicated actual minutes.
+ */
+export function calculateProjectHourlyRates(
+  receivedAmount: number,
+  totalExpenses: number,
+  actualMinutes: number,
+): ProjectHourlyRates {
+  const mins = Number.isFinite(actualMinutes) ? Math.max(0, actualMinutes) : 0
+  if (mins <= 0) {
+    return {
+      status: 'no_time',
+      actualMinutes: 0,
+      actualHours: 0,
+      grossHourlyRate: null,
+      netHourlyRate: null,
+    }
+  }
+  const actualHours = mins / 60
+  if (mins < MIN_HOURLY_RATE_MINUTES) {
+    return {
+      status: 'too_short',
+      actualMinutes: mins,
+      actualHours,
+      grossHourlyRate: null,
+      netHourlyRate: null,
+    }
+  }
+
+  return {
+    status: 'ready',
+    actualMinutes: mins,
+    actualHours,
+    grossHourlyRate: Math.round(receivedAmount / actualHours),
+    netHourlyRate: Math.round((receivedAmount - totalExpenses) / actualHours),
   }
 }

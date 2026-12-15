@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle,
+  Clock,
   CurrencyDollar,
   Flag,
   PencilSimple,
@@ -32,9 +33,16 @@ import {
 } from '@/components/ui'
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { expenseCategoryLabel, useI18n, useT } from '@/i18n'
-import { computeProjectFinanceSummary, isInstallmentOverdue } from '@/services/projectFinance'
+import {
+  calculateProjectActualMinutes,
+  calculateProjectHourlyRates,
+  computeProjectFinanceSummary,
+  isInstallmentOverdue,
+} from '@/services/projectFinance'
 import { projectFinanceRepo } from '@/storage/projectFinanceRepo'
 import { projectRepo } from '@/storage/projectRepo'
+import { taskRepo } from '@/storage/taskRepo'
+import { timeRepo } from '@/storage/timeRepo'
 import {
   EXPENSE_CATEGORIES,
   INSTALLMENT_STATUSES,
@@ -61,7 +69,13 @@ function safeToDayKey(value: string | null | undefined, fallback = ''): string {
   }
 }
 
-export function ProjectFinanceTab({ project }: { project: Project }) {
+export function ProjectFinanceTab({
+  project,
+  actualMinutes,
+}: {
+  project: Project
+  actualMinutes?: number
+}) {
   const t = useT()
   const language = useI18n((s) => s.language)
 
@@ -99,6 +113,29 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
   const summary = useMemo(
     () => computeProjectFinanceSummary(project, installments, expenses),
     [project, installments, expenses],
+  )
+
+  const fallbackMinutes = useReactiveQuery(
+    async () => {
+      if (actualMinutes !== undefined) return actualMinutes
+      const [tasks, workspaceTime] = await Promise.all([
+        taskRepo.byProject(project.workspaceId, project.id),
+        timeRepo.forWorkspace(project.workspaceId),
+      ])
+      return calculateProjectActualMinutes(
+        project.id,
+        tasks.map((task) => task.id),
+        workspaceTime,
+      )
+    },
+    [project.workspaceId, project.id, actualMinutes],
+    actualMinutes ?? 0,
+    { entities: ['timeEntry', 'task'], workspaceId: project.workspaceId },
+  )
+  const effectiveMinutes = actualMinutes !== undefined ? actualMinutes : (fallbackMinutes ?? 0)
+  const hourlyRates = useMemo(
+    () => calculateProjectHourlyRates(summary.receivedAmount, summary.totalExpenses, effectiveMinutes),
+    [summary.receivedAmount, summary.totalExpenses, effectiveMinutes],
   )
 
   const milestonesMap = useMemo(() => {
@@ -268,6 +305,74 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
           }
         />
       </div>
+
+      {/* Actual Hourly Rate Block */}
+      <Card>
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div className="flex items-start gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/12 text-accent">
+              <Clock className="size-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="text-xs font-medium text-muted-foreground">
+                {t('projectFinanceHourlyRateTitle')}
+              </div>
+              {hourlyRates.status === 'ready' &&
+              hourlyRates.grossHourlyRate !== null &&
+              hourlyRates.netHourlyRate !== null ? (
+                <>
+                  <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-xs text-muted-foreground">
+                        {t('projectFinanceGrossHourlyRate')}:
+                      </span>
+                      <span className="text-base font-bold text-foreground tabular-nums" dir="ltr">
+                        {t('projectFinanceHourlyRateUnit', {
+                          amount: formatToman(hourlyRates.grossHourlyRate, { withUnit: true }),
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-xs text-muted-foreground">
+                        {t('projectFinanceNetHourlyRate')}:
+                      </span>
+                      <span
+                        className={cn(
+                          'text-sm font-semibold tabular-nums',
+                          hourlyRates.netHourlyRate < 0
+                            ? 'text-rose-500'
+                            : hourlyRates.netHourlyRate > 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-foreground',
+                        )}
+                        dir="ltr"
+                      >
+                        {t('projectFinanceHourlyRateUnit', {
+                          amount: formatToman(hourlyRates.netHourlyRate, { withUnit: true }),
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {t('projectFinanceHourlyRateHint')}
+                  </p>
+                </>
+              ) : hourlyRates.status === 'too_short' ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  {t('projectFinanceHourlyRateTooShort')}
+                </p>
+              ) : (
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="text-base font-bold text-muted-foreground">—</span>
+                  <span className="text-xs text-muted-foreground">
+                    {t('projectFinanceHourlyRateNoTime')}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </CardBody>
+      </Card>
 
       {/* Non-blocking Contract vs Installments Mismatch Warning */}
       {summary.contractMismatch.hasMismatch ? (

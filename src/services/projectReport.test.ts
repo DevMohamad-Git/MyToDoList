@@ -234,4 +234,32 @@ describe('projectReport service', () => {
     expect(removedCheck.ok).toBe(false)
     expect(removedCheck.missing).toContain('10000000')
   })
+
+  it('includes actual hourly rates in personal report and NEVER in client report', () => {
+    const data = seedRichProject()
+    // receivedAmount = 4,000,000; totalExpenses = 1,250,000; actualMinutes = 120 (2 hours)
+    // grossHourlyRate = 2,000,000; netHourlyRate = 1,375,000
+    const personal = buildProjectReportMarkdown({
+      ...data,
+      actualMinutes: 120,
+      kind: 'personal',
+      language: 'fa',
+    })
+    expect(personal).toContain('درآمد ساعتی واقعی')
+    expect(personal).toContain('۲,۰۰۰,۰۰۰')
+    expect(personal).toContain('سود ساعتی واقعی')
+    expect(personal).toContain('۱,۳۷۵,۰۰۰')
+
+    const client = buildProjectReportMarkdown({
+      ...data,
+      actualMinutes: 120,
+      kind: 'client',
+      language: 'fa',
+    })
+    expect(client).not.toContain('درآمد ساعتی')
+    expect(client).not.toContain('سود ساعتی')
+    expect(client).not.toContain('نرخ ساعتی')
+    expect(client).not.toContain('۲,۰۰۰,۰۰۰')
+    expect(client).not.toContain('۱,۳۷۵,۰۰۰')
+  })
 })

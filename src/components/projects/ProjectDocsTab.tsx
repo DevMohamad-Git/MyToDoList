@@ -62,7 +62,7 @@ import { cn } from '@/utils/cn'
 import { formatDate, nowISO } from '@/utils/date'
 import { normalizeSafeHttpUrl } from '@/utils/url'
 
-function LinkIconGlyph({ icon, className }: { icon: ProjectLinkIcon; className?: string }) {
+export function LinkIconGlyph({ icon, className }: { icon: ProjectLinkIcon; className?: string }) {
   switch (icon) {
     case 'github':
       return <GithubLogo className={className} />

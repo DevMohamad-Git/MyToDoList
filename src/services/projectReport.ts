@@ -10,7 +10,11 @@ import {
 import { AIProviderError, requestProviderCompletion } from '@/services/ai/aiClient'
 import { DEFAULT_AI_PROVIDERS } from '@/services/ai/providers'
 import { projectStats, type ProjectHealth } from '@/services/progress'
-import { computeProjectFinanceSummary } from '@/services/projectFinance'
+import {
+  calculateProjectHourlyRates,
+  computeProjectFinanceSummary,
+  sumTimeEntryMinutes,
+} from '@/services/projectFinance'
 import { isServerStorage } from '@/storage/driver'
 import { useAssistantStore } from '@/stores/assistantStore'
 import type {
@@ -77,15 +81,6 @@ function formatNumberForLang(value: number | string, lang: Language): string {
   return lang === 'fa' ? toPersianDigits(str) : str
 }
 
-function sumTimeEntryMinutes(entries?: readonly TimeEntry[]): number {
-  if (!entries || entries.length === 0) return 0
-  let total = 0
-  for (const entry of entries) {
-    total += Math.max(0, Math.round(Number(entry.duration || 0)))
-  }
-  return total
-}
-
 function sortMilestones(milestones: readonly Milestone[]): Milestone[] {
   return [...milestones].sort((a, b) => a.order - b.order)
 }
@@ -117,7 +112,7 @@ export function buildProjectReportMarkdown(input: BuildProjectReportInput): stri
   } = input
 
   const actualMinutes =
-    input.actualMinutes !== undefined ? input.actualMinutes : sumTimeEntryMinutes(timeEntries)
+    input.actualMinutes !== undefined ? input.actualMinutes : sumTimeEntryMinutes(timeEntries ?? [])
   const mutableTasks = [...tasks]
   const stats = projectStats(project, mutableTasks, actualMinutes, now)
   const isClient = kind === 'client'
@@ -183,6 +178,27 @@ export function buildProjectReportMarkdown(input: BuildProjectReportInput): stri
       if (finance.projectedProfit !== null) {
         lines.push(
           `- **${tr('projectReportFieldProjectedProfit')}:** ${fmtAmount(finance.projectedProfit)}`,
+        )
+      }
+      const hourlyRates = calculateProjectHourlyRates(
+        finance.receivedAmount,
+        finance.totalExpenses,
+        stats.actualMinutes,
+      )
+      if (hourlyRates.status === 'ready' && hourlyRates.grossHourlyRate !== null && hourlyRates.netHourlyRate !== null) {
+        lines.push(
+          `- **${tr('projectReportFieldGrossHourlyRate')}:** ${tr('projectFinanceHourlyRateUnit', {
+            amount: fmtAmount(hourlyRates.grossHourlyRate),
+          })} (${tr('projectReportHourlyRateNote')})`,
+        )
+        lines.push(
+          `- **${tr('projectReportFieldNetHourlyRate')}:** ${tr('projectFinanceHourlyRateUnit', {
+            amount: fmtAmount(hourlyRates.netHourlyRate),
+          })}`,
+        )
+      } else if (hourlyRates.status === 'too_short') {
+        lines.push(
+          `- **${tr('projectFinanceHourlyRateTitle')}:** ${tr('projectFinanceHourlyRateTooShort')}`,
         )
       }
     }

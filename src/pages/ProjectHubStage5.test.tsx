@@ -225,6 +225,7 @@ describe('Project Hub Stage 5: ProjectReportTab, AI numeric guard, and export/pr
 
     await waitFor(() => {
       expect(editor.value).toContain('۱۰,۰۰۰,۰۰۰')
+      expect(editor.value).toContain('۴,۰۰۰,۰۰۰')
       expect(editor.value).toContain('client-deliverable.pdf')
     })
     const originalText = editor.value
@@ -281,6 +282,7 @@ describe('Project Hub Stage 5: ProjectReportTab, AI numeric guard, and export/pr
 
     await waitFor(() => {
       expect(editor.value).toContain('۱۰,۰۰۰,۰۰۰')
+      expect(editor.value).toContain('۴,۰۰۰,۰۰۰')
       expect(editor.value).toContain('client-deliverable.pdf')
     })
 

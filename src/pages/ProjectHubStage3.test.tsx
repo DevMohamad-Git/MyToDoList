@@ -179,7 +179,7 @@ describe('Project Hub Stage 3: MarkdownPreview, ProjectDocsTab, URL validation, 
     await user.click(screen.getByRole('button', { name: t('cSave') }))
 
     await waitFor(() => {
-      expect(screen.getByText('توافق نهایی فاز ۱')).toBeInTheDocument()
+      expect(screen.getAllByText('توافق نهایی فاز ۱').length).toBeGreaterThanOrEqual(1)
     })
 
     // Filter to decisions only

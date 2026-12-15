@@ -96,6 +96,8 @@ describe('FlowOS local server (Stage 5: auto-backup, storage overview, maintenan
         expect(fs.existsSync(latestPath)).toBe(true)
         expect(fs.existsSync(dailyJsonPath)).toBe(true)
         expect(fs.existsSync(dailyDbPath)).toBe(true)
+        expect(fs.existsSync(path.join(backupsDir, 'flowos-2026-12-01.json'))).toBe(false)
+        expect(fs.existsSync(path.join(backupsDir, 'flowos-2026-12-01.db'))).toBe(false)
       },
       { timeout: 4000, interval: 40 },
     )

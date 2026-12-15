@@ -7,21 +7,19 @@ import {
   DownloadSimple,
   Plus,
   ShareNetwork,
-  Target,
   Trash,
 } from '@phosphor-icons/react'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
 import { ProjectDocsTab } from '@/components/projects/ProjectDocsTab'
 import { ProjectFilesTab } from '@/components/projects/ProjectFilesTab'
 import { ProjectFinanceTab } from '@/components/projects/ProjectFinanceTab'
+import { ProjectOverviewTab } from '@/components/projects/ProjectOverviewTab'
 import { ProjectReportTab } from '@/components/projects/ProjectReportTab'
 import { ProjectTasksTab } from '@/components/projects/ProjectTasksTab'
 import { ProjectTypeBadge, ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
 import {
   Badge,
   Button,
-  Card,
-  CardBody,
   EmptyState,
   Field,
   Input,
@@ -33,7 +31,6 @@ import {
   PageHeader,
   PriorityBadge,
   Select,
-  StatTile,
   Tabs,
   Textarea,
   Toggle,
@@ -47,6 +44,7 @@ import {
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { priorityLabel, projectStatusLabel, projectTypeLabel, useT } from '@/i18n'
 import { projectStats } from '@/services/progress'
+import { collectProjectTimeEntries, sumTimeEntryMinutes } from '@/services/projectFinance'
 import { attachmentRepo } from '@/storage/attachmentRepo'
 import { goalRepo } from '@/storage/goalRepo'
 import { projectRepo } from '@/storage/projectRepo'
@@ -66,7 +64,7 @@ import {
   type TimeEntry,
 } from '@/types'
 import { cn } from '@/utils/cn'
-import { formatDate, formatDuration, fromDateInput } from '@/utils/date'
+import { formatDate, fromDateInput } from '@/utils/date'
 import { copyProjectSummary, downloadProjectSummary } from '@/utils/exportProject'
 
 export type ProjectHubTab = 'overview' | 'tasks' | 'finance' | 'docs' | 'files' | 'report'
@@ -100,21 +98,25 @@ export function ProjectDetailPage() {
       undefined,
       { entities: ['task'], workspaceId },
     ) ?? []
-  const rawTimeEntries = useReactiveQuery(
-    async () => {
-      if (!projectId) return [] as TimeEntry[]
-      const all = await timeRepo.forWorkspace(workspaceId)
-      return all.filter((entry) => entry.projectId === projectId)
-    },
-    [workspaceId, projectId],
-    undefined,
-    { entities: ['timeEntry'], workspaceId },
+  const workspaceTimeEntries =
+    useReactiveQuery(
+      () => (projectId ? timeRepo.forWorkspace(workspaceId) : Promise.resolve([] as TimeEntry[])),
+      [workspaceId, projectId],
+      [] as TimeEntry[],
+      { entities: ['timeEntry'], workspaceId },
+    ) ?? []
+  const timeEntries = useMemo(
+    () =>
+      projectId
+        ? collectProjectTimeEntries(
+            projectId,
+            tasks.map((task) => task.id),
+            workspaceTimeEntries,
+          )
+        : [],
+    [projectId, tasks, workspaceTimeEntries],
   )
-  const timeEntries = useMemo(() => rawTimeEntries ?? [], [rawTimeEntries])
-  const minutes = useMemo(
-    () => timeEntries.reduce((acc, entry) => acc + Math.max(0, entry.duration || 0), 0),
-    [timeEntries],
-  )
+  const minutes = useMemo(() => sumTimeEntryMinutes(timeEntries), [timeEntries])
 
   const goals =
     useReactiveQuery(
@@ -282,89 +284,15 @@ export function ProjectDetailPage() {
       </div>
 
       {/* Tab Content */}
-      {activeTab === 'overview' ? (
-        <div className="space-y-4">
-          {linkedGoals.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/70 p-3 text-xs">
-              <span className="flex items-center gap-1.5 font-medium text-foreground">
-                <Target className="size-3.5 text-accent" />
-                {linkedGoals.length > 1 ? t('projectDetailLinkedGoals') : t('projectDetailLinkedGoal')}
-              </span>
-              {linkedGoals.map((g) => (
-                <Link
-                  key={g.id}
-                  to="/goals"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-accent hover:text-accent"
-                >
-                  <span className="size-2 rounded-full" style={{ backgroundColor: g.color }} />
-                  <span className="font-medium">{g.title}</span>
-                </Link>
-              ))}
-            </div>
-          ) : null}
-
-          {stats ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <StatTile
-                label={t('projectDetailStatProgress')}
-                value={<span dir="ltr">{`${Math.round(stats.progress)}%`}</span>}
-                tone="accent"
-                hint={
-                  stats.totalMilestones > 0
-                    ? t('projectDetailStatProgressMilestones', {
-                        done: stats.completedMilestones,
-                        total: stats.totalMilestones,
-                      })
-                    : t('projectDetailStatProgressFromTasks')
-                }
-              />
-              <StatTile
-                label={t('projectDetailStatOpenTasks')}
-                value={<span dir="ltr">{stats.openTasks}</span>}
-                hint={t('projectDetailStatTotalTasks', { total: stats.totalTasks })}
-              />
-              <StatTile
-                label={t('projectDetailStatOverdue')}
-                value={<span dir="ltr">{stats.overdueTasks}</span>}
-                tone={stats.overdueTasks > 0 ? 'danger' : 'default'}
-                hint={
-                  stats.blockedTasks > 0
-                    ? t('projectDetailStatBlocked', { n: stats.blockedTasks })
-                    : t('projectDetailStatNothingLate')
-                }
-              />
-              <StatTile
-                label={t('projectDetailStatRemaining')}
-                value={formatDuration(stats.remainingEstimateMinutes)}
-                hint={t('projectDetailStatTotalEstimate', {
-                  total: formatDuration(stats.estimatedMinutes),
-                })}
-              />
-              <StatTile
-                label={t('projectDetailStatTracked')}
-                value={formatDuration(minutes ?? 0)}
-                hint={
-                  stats.estimateAccuracy != null
-                    ? t('projectDetailStatAccuracy', {
-                        p: Math.round(stats.estimateAccuracy * 100),
-                      })
-                    : t('projectDetailStatNoAccuracy')
-                }
-              />
-            </div>
-          ) : null}
-
-          <Card>
-            <CardBody className="flex flex-wrap items-center justify-between gap-3 py-4">
-              <div className="text-sm text-muted-foreground">
-                {t('projectDetailTasksShown', { n: tasks.length })}
-              </div>
-              <Button variant="secondary" size="sm" onClick={() => handleTabChange('tasks')}>
-                {t('projectOverviewGoToTasks')}
-              </Button>
-            </CardBody>
-          </Card>
-        </div>
+      {activeTab === 'overview' && stats ? (
+        <ProjectOverviewTab
+          project={project}
+          tasks={tasks}
+          stats={stats}
+          actualMinutes={minutes}
+          linkedGoals={linkedGoals}
+          onNavigateTab={handleTabChange}
+        />
       ) : null}
 
       {activeTab === 'tasks' ? (
@@ -379,7 +307,7 @@ export function ProjectDetailPage() {
       ) : null}
 
       {activeTab === 'finance' && financeEnabled ? (
-        <ProjectFinanceTab project={project} />
+        <ProjectFinanceTab project={project} actualMinutes={minutes} />
       ) : null}
 
       {activeTab === 'docs' ? (
