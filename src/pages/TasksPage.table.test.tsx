@@ -140,7 +140,7 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     expect(within(table).getByRole('columnheader', { name: 'زیرکارها' })).toBeInTheDocument()
     const statusHeader = within(table).getByRole('columnheader', { name: 'وضعیت' })
     const priorityHeader = within(table).getByRole('columnheader', { name: 'اولویت' })
-    expect(statusHeader).toHaveClass('w-[116px]', 'min-w-[116px]', 'whitespace-nowrap')
+    expect(statusHeader).toHaveClass('w-[140px]', 'min-w-[140px]', 'whitespace-nowrap')
     expect(priorityHeader).toHaveClass('w-[84px]', 'min-w-[84px]', 'whitespace-nowrap')
     expect(within(table).getByRole('columnheader', { name: 'پروژه' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'سررسید' })).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     // Inline status change
     const statusSelect = within(table).getByLabelText(/تغییر وضعیت.*بازطراحی صفحه کارها/)
     expect(statusSelect).toHaveClass('whitespace-nowrap')
-    expect(statusSelect.closest('td')).toHaveClass('w-[116px]', 'min-w-[116px]', 'whitespace-nowrap')
+    expect(statusSelect.closest('td')).toHaveClass('w-[140px]', 'min-w-[140px]', 'whitespace-nowrap')
     fireEvent.change(statusSelect, { target: { value: 'in_progress' } })
     await waitFor(async () => {
       expect((await taskRepo.get(parent.id))?.status).toBe('in_progress')

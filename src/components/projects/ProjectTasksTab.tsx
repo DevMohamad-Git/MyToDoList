@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   CalendarDots,
   CheckCircle,
@@ -25,15 +25,13 @@ import {
   SegmentedControl,
   toast,
 } from '@/components/ui'
-import { useI18n, useT } from '@/i18n'
+import { useT } from '@/i18n'
 import type { ProjectStats } from '@/services/progress'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import type { ID, Priority, Project, Task, TaskStatus } from '@/types'
-import { cn } from '@/utils/cn'
 import { formatDate } from '@/utils/date'
 import { newId } from '@/utils/id'
-import { toPersianDigits } from '@/utils/jalali'
 
 /**
  * Tasks & Milestones tab for ProjectDetailPage.
@@ -54,23 +52,12 @@ export function ProjectTasksTab({
   onCloseQuickAdd: () => void
 }) {
   const t = useT()
-  const language = useI18n((s) => s.language)
   const [editingId, setEditingId] = useState<ID | null>(null)
   const [deleting, setDeleting] = useState<Task | null>(null)
   const [milestoneTitle, setMilestoneTitle] = useState('')
   const [milestoneDueDate, setMilestoneDueDate] = useState('')
-  const [milestonesOpen, setMilestonesOpen] = useState(false)
   const [taskSearch, setTaskSearch] = useState('')
   const [taskView, setTaskView] = useState<'open' | 'all'>('open')
-
-  useEffect(() => {
-    if (!milestonesOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMilestonesOpen(false)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [milestonesOpen])
 
   const visibleTasks = useMemo(() => {
     let list =
@@ -158,16 +145,12 @@ export function ProjectTasksTab({
   }
 
   const milestonesList = Array.isArray(project.milestones) ? project.milestones : []
-  const doneMilestones = milestonesList.filter((m) => m.completed).length
-  const milestonesCounterRaw = `${doneMilestones}/${milestonesList.length}`
-  const milestonesCounter =
-    language === 'fa' ? toPersianDigits(milestonesCounterRaw) : milestonesCounterRaw
 
   return (
     <>
-      <div className="w-full">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_270px]">
         {/* ---------------------------------------------------------- tasks -- */}
-        <Card className="w-full">
+        <Card className="min-w-0">
           <CardHeader
             title={t('projectDetailTasksTitle')}
             description={t('projectDetailTasksShown', { n: visibleTasks.length })}
@@ -203,38 +186,6 @@ export function ProjectTasksTab({
               </div>
             }
           />
-          {milestonesList.length > 0 ? (
-            <div
-              data-testid="milestones-compact-bar"
-              className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-4 py-2"
-            >
-              {milestonesList.map((milestone) => (
-                <button
-                  key={milestone.id}
-                  type="button"
-                  onClick={() => void projectRepo.toggleMilestone(project.id, milestone.id)}
-                  aria-label={
-                    milestone.completed
-                      ? t('projectDetailMilestoneReopenAria')
-                      : t('projectDetailMilestoneCompleteAria')
-                  }
-                  className={cn(
-                    'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
-                    milestone.completed
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-muted-foreground line-through'
-                      : 'border-border/70 bg-muted/40 text-foreground hover:border-accent/50 hover:bg-muted/70',
-                  )}
-                >
-                  {milestone.completed ? (
-                    <CheckCircle className="size-3 shrink-0 text-emerald-400" />
-                  ) : (
-                    <Circle className="size-3 shrink-0 text-muted-foreground" />
-                  )}
-                  <span className="max-w-[160px] truncate">{milestone.title}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
           {visibleTasks.length === 0 ? (
             <CardBody>
               <EmptyState
@@ -277,167 +228,119 @@ export function ProjectTasksTab({
             />
           )}
         </Card>
-      </div>
 
-      {/* -------------------------------------- left-edge pull-tab handle -- */}
-      <button
-        type="button"
-        aria-expanded={milestonesOpen}
-        aria-controls="project-milestones-drawer"
-        onClick={() => setMilestonesOpen(true)}
-        className="liquid-glass fixed left-0 top-1/2 z-30 flex -translate-y-1/2 cursor-pointer flex-col items-center gap-1.5 rounded-r-2xl rounded-l-none border-l-0 px-2 py-3 text-xs font-medium text-foreground shadow-lg transition-all duration-200 hover:pl-3"
-      >
-        <Flag className="size-3.5 shrink-0 text-accent" />
-        <span className="[writing-mode:vertical-rl] rotate-180 text-[11px] leading-none">
-          {t('projectDetailMilestonesTitle')}
-        </span>
-        <span className="rounded-full bg-muted/80 px-1.5 py-0.5 text-[10px] leading-none tabular-nums text-muted-foreground">
-          {milestonesCounter}
-        </span>
-      </button>
-
-      {/* ----------------------------------------- milestones slide-over -- */}
-      <div
-        data-testid="milestones-drawer-backdrop"
-        aria-hidden={!milestonesOpen}
-        onClick={() => setMilestonesOpen(false)}
-        className={cn(
-          'fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] transition-opacity duration-300',
-          milestonesOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-      />
-      <aside
-        id="project-milestones-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-hidden={!milestonesOpen}
-        aria-label={t('projectDetailMilestonesTitle')}
-        className={cn(
-          'liquid-glass fixed inset-y-0 left-0 z-50 flex w-full max-w-[380px] flex-col border-r border-border/60 shadow-2xl transition-[transform,visibility] duration-300 ease-out sm:max-w-[420px]',
-          milestonesOpen
-            ? 'visible translate-x-0'
-            : 'pointer-events-none invisible -translate-x-full',
-        )}
-      >
-        <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Flag className="size-4 shrink-0 text-accent" />
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold text-foreground">
-                {t('projectDetailMilestonesTitle')}
-              </h2>
-              <p className="text-[11px] text-muted-foreground">
-                {milestonesList.length === 0
-                  ? t('projectDetailMilestonesNone')
-                  : t('projectDetailMilestonesDone', {
-                      done: doneMilestones,
-                      total: milestonesList.length,
-                    })}
-              </p>
+        {/* ----------------------------------------------------- milestones -- */}
+        <Card className="min-w-0 text-xs">
+          <CardHeader
+            title={t('projectDetailMilestonesTitle')}
+            description={
+              milestonesList.length === 0
+                ? t('projectDetailMilestonesNone')
+                : t('projectDetailMilestonesDone', {
+                    done: milestonesList.filter((m) => m.completed).length,
+                    total: milestonesList.length,
+                  })
+            }
+            icon={<CheckCircle className="size-4" />}
+          />
+          {milestonesList.length > 0 ? (
+            <div className="border-b border-border px-3.5 py-2.5">
+              <ProgressBar value={stats?.milestoneProgress ?? 0} color={project.color} />
             </div>
-          </div>
-          <IconButton label={t('cClose')} onClick={() => setMilestonesOpen(false)}>
-            <X className="size-4" />
-          </IconButton>
-        </div>
+          ) : null}
 
-        {milestonesList.length > 0 ? (
-          <div className="border-b border-border/60 px-4 py-3">
-            <ProgressBar value={stats?.milestoneProgress ?? 0} color={project.color} />
-          </div>
-        ) : null}
+          <div className="divide-y divide-border">
+            {milestonesList.map((milestone) => {
+              const isOverdue =
+                !milestone.completed &&
+                milestone.dueDate &&
+                new Date(milestone.dueDate) < new Date()
 
-        <div className="flex-1 divide-y divide-border overflow-y-auto">
-          {milestonesList.map((milestone) => {
-            const isOverdue =
-              !milestone.completed &&
-              milestone.dueDate &&
-              new Date(milestone.dueDate) < new Date()
-
-            return (
-              <div key={milestone.id} className="flex items-center gap-2.5 px-4 py-2.5">
-                <button
-                  type="button"
-                  aria-label={
-                    milestone.completed
-                      ? t('projectDetailMilestoneReopenAria')
-                      : t('projectDetailMilestoneCompleteAria')
-                  }
-                  onClick={() => void projectRepo.toggleMilestone(project.id, milestone.id)}
-                  className="shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-accent"
-                >
-                  {milestone.completed ? (
-                    <CheckCircle className="size-4 text-emerald-400" />
-                  ) : (
-                    <Circle className="size-4" />
-                  )}
-                </button>
-                <div className="min-w-0 flex-1">
-                  <span
-                    className={
+              return (
+                <div key={milestone.id} className="flex items-center gap-2 px-3.5 py-2">
+                  <button
+                    type="button"
+                    aria-label={
                       milestone.completed
-                        ? 'block truncate text-sm text-muted-foreground line-through'
-                        : 'block truncate text-sm'
+                        ? t('projectDetailMilestoneReopenAria')
+                        : t('projectDetailMilestoneCompleteAria')
+                    }
+                    onClick={() => void projectRepo.toggleMilestone(project.id, milestone.id)}
+                    className="shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-accent"
+                  >
+                    {milestone.completed ? (
+                      <CheckCircle className="size-4 text-emerald-400" />
+                    ) : (
+                      <Circle className="size-4" />
+                    )}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <span
+                      className={
+                        milestone.completed
+                          ? 'block truncate text-xs text-muted-foreground line-through'
+                          : 'block truncate text-xs'
+                      }
+                    >
+                      {milestone.title}
+                    </span>
+                    {milestone.dueDate ? (
+                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <CalendarDots className="size-3" />
+                        <span className={isOverdue ? 'font-medium text-rose-400' : ''}>
+                          {t('projectsDue', { date: formatDate(milestone.dueDate) })}
+                          {isOverdue ? ` ${t('projectsDueOverdue')}` : ''}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                  <IconButton
+                    label={t('projectDetailMilestoneRemoveAria')}
+                    onClick={() =>
+                      void projectRepo.setMilestones(
+                        project.id,
+                        milestonesList.filter((m) => m.id !== milestone.id),
+                      )
                     }
                   >
-                    {milestone.title}
-                  </span>
-                  {milestone.dueDate ? (
-                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <CalendarDots className="size-3" />
-                      <span className={isOverdue ? 'font-medium text-rose-400' : ''}>
-                        {t('projectsDue', { date: formatDate(milestone.dueDate) })}
-                        {isOverdue ? ` ${t('projectsDueOverdue')}` : ''}
-                      </span>
-                    </div>
-                  ) : null}
+                    <X className="size-3.5" />
+                  </IconButton>
                 </div>
-                <IconButton
-                  label={t('projectDetailMilestoneRemoveAria')}
-                  onClick={() =>
-                    void projectRepo.setMilestones(
-                      project.id,
-                      milestonesList.filter((m) => m.id !== milestone.id),
-                    )
-                  }
-                >
-                  <X className="size-3.5" />
-                </IconButton>
-              </div>
-            )
-          })}
-        </div>
-
-        {/* Add Milestone Form with Jalali Date Picker */}
-        <div className="flex flex-col gap-2 border-t border-border/60 bg-muted/20 p-3.5">
-          <Input
-            value={milestoneTitle}
-            placeholder={t('projectDetailMilestonePlaceholder')}
-            className="h-8 text-xs"
-            onChange={(e) => setMilestoneTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void addMilestone()
-            }}
-          />
-          <div className="flex items-center gap-2">
-            <div className="flex-1">
-              <JalaliDatePicker
-                value={milestoneDueDate}
-                placeholder={t('projectDetailMilestoneDateOptional')}
-                onChange={(v) => setMilestoneDueDate(v)}
-              />
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void addMilestone()}
-              disabled={!milestoneTitle.trim()}
-            >
-              {t('projectDetailMilestoneAddBtn')}
-            </Button>
+              )
+            })}
           </div>
-        </div>
-      </aside>
+
+          {/* Add Milestone Form with Jalali Date Picker */}
+          <div className="flex flex-col gap-2 border-t border-border bg-muted/20 p-3.5">
+            <Input
+              value={milestoneTitle}
+              placeholder={t('projectDetailMilestonePlaceholder')}
+              className="h-8 text-xs"
+              onChange={(e) => setMilestoneTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void addMilestone()
+              }}
+            />
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <JalaliDatePicker
+                  value={milestoneDueDate}
+                  placeholder={t('projectDetailMilestoneDateOptional')}
+                  onChange={(v) => setMilestoneDueDate(v)}
+                />
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void addMilestone()}
+                disabled={!milestoneTitle.trim()}
+              >
+                {t('projectDetailMilestoneAddBtn')}
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
 
       <QuickAddDialog
         open={quickAddOpen}

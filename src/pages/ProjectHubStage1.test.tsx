@@ -299,9 +299,9 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
     expect(tabBar.parentElement).toHaveClass('flex', 'justify-center')
   })
 
-  it('opens Milestones slide-over drawer from ProjectTasksTab toolbar, manages milestones, and closes on Escape or backdrop click', async () => {
+  it('renders slim side Milestones panel next to tasks table and manages milestones inline', async () => {
     const proj = await projectRepo.create('ws_hub_s1', {
-      name: 'Drawer Project',
+      name: 'Slim Panel Project',
       projectType: 'personal',
       hasFinance: false,
     })
@@ -315,48 +315,22 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
       </MemoryRouter>,
     )
 
-    const milestonesBtn = await screen.findByRole('button', {
-      name: new RegExp(t('projectDetailMilestonesTitle')),
-    })
-    expect(milestonesBtn).toHaveClass('fixed', 'left-0', 'top-1/2')
-    expect(milestonesBtn).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
-    expect(screen.queryByTestId('milestones-compact-bar')).toBeNull()
+    const milestonesHeading = await screen.findByText(t('projectDetailMilestonesTitle'))
+    const gridContainer = milestonesHeading.closest('.grid')
+    expect(gridContainer).toHaveClass('xl:grid-cols-[minmax(0,1fr)_270px]')
 
-    // Open drawer
-    fireEvent.click(milestonesBtn)
-    expect(milestonesBtn).toHaveAttribute('aria-expanded', 'true')
-    const drawer = screen.getByRole('dialog', { name: t('projectDetailMilestonesTitle') })
-    expect(drawer).toHaveClass('translate-x-0')
-
-    // Add milestone inside drawer
-    const input = within(drawer).getByPlaceholderText(t('projectDetailMilestonePlaceholder'))
+    // Add milestone in side panel
+    const input = screen.getByPlaceholderText(t('projectDetailMilestonePlaceholder'))
     fireEvent.change(input, { target: { value: 'نسخه اول' } })
-    fireEvent.click(within(drawer).getByRole('button', { name: t('projectDetailMilestoneAddBtn') }))
+    fireEvent.click(screen.getByRole('button', { name: t('projectDetailMilestoneAddBtn') }))
 
-    expect(await within(drawer).findByText('نسخه اول')).toBeInTheDocument()
-    // Compact milestone chip bar also appears above the table
-    const compactBar = await screen.findByTestId('milestones-compact-bar')
-    expect(within(compactBar).getByText('نسخه اول')).toBeInTheDocument()
+    expect(await screen.findByText('نسخه اول')).toBeInTheDocument()
 
     // Toggle milestone completion
-    fireEvent.click(
-      within(drawer).getByRole('button', { name: t('projectDetailMilestoneCompleteAria') }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: t('projectDetailMilestoneCompleteAria') }))
     await waitFor(async () => {
       const updated = await projectRepo.get(proj.id)
       expect(updated?.milestones[0]?.completed).toBe(true)
     })
-
-    // Close on Escape
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
-    expect(milestonesBtn).toHaveAttribute('aria-expanded', 'false')
-
-    // Re-open and close on backdrop click
-    fireEvent.click(milestonesBtn)
-    expect(screen.getByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('milestones-drawer-backdrop'))
-    expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
   })
 })
