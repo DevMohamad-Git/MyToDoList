@@ -42,13 +42,15 @@ export function Modal({
   className?: string
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         event.stopPropagation()
-        onClose()
+        onCloseRef.current()
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -56,17 +58,29 @@ export function Modal({
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
 
-    // Focus the first control so typing goes into the dialog, not the page behind it.
-    const focusTarget = panelRef.current?.querySelector<HTMLElement>(
-      'input:not([type=hidden]), textarea, select, button',
-    )
-    focusTarget?.focus()
+    // Focus the first form control (preserving any autoFocus inside the body)
+    // and never stealing focus onto the header close button on re-renders.
+    const panel = panelRef.current
+    if (panel) {
+      const active = document.activeElement as HTMLElement | null
+      const alreadyInsideBody =
+        active != null && panel.contains(active) && !active.hasAttribute('data-modal-close')
+      if (!alreadyInsideBody) {
+        const focusTarget =
+          panel.querySelector<HTMLElement>(
+            'input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
+          ) ??
+          panel.querySelector<HTMLElement>('button:not([data-modal-close]):not([disabled])') ??
+          panel.querySelector<HTMLElement>('button:not([disabled])')
+        focusTarget?.focus()
+      }
+    }
 
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previousOverflow
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 
@@ -74,7 +88,7 @@ export function Modal({
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 pt-[8vh] backdrop-blur-sm"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget) onCloseRef.current()
       }}
     >
       <div
@@ -96,7 +110,13 @@ export function Modal({
                 <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
               ) : null}
             </div>
-            <Button variant="ghost" size="icon-sm" aria-label={t('cClose')} onClick={onClose}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-modal-close="true"
+              aria-label={t('cClose')}
+              onClick={() => onCloseRef.current()}
+            >
               <X weight="regular" className="size-4" />
             </Button>
           </div>

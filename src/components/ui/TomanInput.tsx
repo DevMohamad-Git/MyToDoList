@@ -25,7 +25,8 @@ export interface TomanInputProps
 function formatInputDigits(raw: string): string {
   const ascii = normalizeDigitsToEn(raw).replace(/[^0-9]/g, '')
   if (!ascii) return ''
-  return Number(ascii).toLocaleString('en-US')
+  const trimmed = ascii.replace(/^0+(?=\d)/, '')
+  return trimmed.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
 /**

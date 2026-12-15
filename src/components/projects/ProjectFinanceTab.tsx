@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle,
   CurrencyDollar,
@@ -50,6 +50,16 @@ import { formatToman, parseTomanInt } from '@/utils/currency'
 import { formatDate, fromDateInput, toDayKey, toPersianDigits, todayKey } from '@/utils/date'
 
 const FINANCE_ENTITIES = ['projectInstallment', 'projectExpense'] as const
+
+function safeToDayKey(value: string | null | undefined, fallback = ''): string {
+  if (!value) return fallback
+  try {
+    const key = toDayKey(value)
+    return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : fallback
+  } catch {
+    return fallback
+  }
+}
 
 export function ProjectFinanceTab({ project }: { project: Project }) {
   const t = useT()
@@ -166,6 +176,13 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
       toast.error((err as Error).message)
     }
   }
+
+  const closeContractModal = useCallback(() => {
+    if (!contractBusy) setContractModalOpen(false)
+  }, [contractBusy])
+
+  const closeInstModal = useCallback(() => setInstModalOpen(false), [])
+  const closeExpModal = useCallback(() => setExpModalOpen(false), [])
 
   if (financeData === undefined) {
     return <LoadingState label={t('projectDetailLoading')} />
@@ -284,6 +301,7 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
         <Card>
           <CardHeader
             title={t('projectFinanceInstallmentsTitle')}
+            description={t('projectFinanceInstallmentsSubtitle')}
             icon={<CurrencyDollar className="size-4" />}
             actions={
               <Button
@@ -421,6 +439,7 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
         <Card>
           <CardHeader
             title={t('projectFinanceExpensesTitle')}
+            description={t('projectFinanceExpensesSubtitle')}
             icon={<Receipt className="size-4" />}
             actions={
               <Button
@@ -506,7 +525,7 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
       {/* Contract Amount Modal */}
       <Modal
         open={contractModalOpen}
-        onClose={() => !contractBusy && setContractModalOpen(false)}
+        onClose={closeContractModal}
         title={t('projectFinanceContractTitle')}
         footer={
           <>
@@ -553,7 +572,7 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
       {/* Installment Modal */}
       <InstallmentModal
         open={instModalOpen}
-        onClose={() => setInstModalOpen(false)}
+        onClose={closeInstModal}
         project={project}
         editing={editingInst}
       />
@@ -561,7 +580,7 @@ export function ProjectFinanceTab({ project }: { project: Project }) {
       {/* Expense Modal */}
       <ExpenseModal
         open={expModalOpen}
-        onClose={() => setExpModalOpen(false)}
+        onClose={closeExpModal}
         project={project}
         editing={editingExp}
       />
@@ -621,16 +640,14 @@ function InstallmentModal({
   const [busy, setBusy] = useState(false)
 
   // Reset form state whenever opened for create vs edit
-  const [lastKey, setLastKey] = useState('')
-  const currentKey = `${open ? '1' : '0'}:${editing?.id ?? 'new'}`
-  if (open && currentKey !== lastKey) {
-    setLastKey(currentKey)
+  useEffect(() => {
+    if (!open) return
     if (editing) {
       setTitle(editing.title)
       setAmount(editing.amount.toLocaleString('en-US'))
-      setDueDate(editing.dueDate ? toDayKey(editing.dueDate) : '')
+      setDueDate(safeToDayKey(editing.dueDate))
       setStatus(editing.status)
-      setReceivedAt(editing.receivedAt ? toDayKey(editing.receivedAt) : todayKey())
+      setReceivedAt(safeToDayKey(editing.receivedAt, todayKey()))
       setMilestoneId(editing.milestoneId ?? '')
       setNote(editing.note ?? '')
     } else {
@@ -642,9 +659,11 @@ function InstallmentModal({
       setMilestoneId('')
       setNote('')
     }
-  } else if (!open && lastKey !== '') {
-    setLastKey('')
-  }
+  }, [open, editing])
+
+  const handleClose = useCallback(() => {
+    if (!busy) onClose()
+  }, [busy, onClose])
 
   function handleStatusChange(nextStatus: InstallmentStatus) {
     setStatus(nextStatus)
@@ -695,11 +714,11 @@ function InstallmentModal({
   return (
     <Modal
       open={open}
-      onClose={() => !busy && onClose()}
+      onClose={handleClose}
       title={editing ? t('projectFinanceInstallmentEdit') : t('projectFinanceInstallmentAdd')}
       footer={
         <>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={handleClose}>
             {t('cCancel')}
           </Button>
           <Button
@@ -809,13 +828,11 @@ function ExpenseModal({
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const [lastKey, setLastKey] = useState('')
-  const currentKey = `${open ? '1' : '0'}:${editing?.id ?? 'new'}`
-  if (open && currentKey !== lastKey) {
-    setLastKey(currentKey)
+  useEffect(() => {
+    if (!open) return
     if (editing) {
       setAmount(editing.amount.toLocaleString('en-US'))
-      setDate(editing.date ? toDayKey(editing.date) : todayKey())
+      setDate(safeToDayKey(editing.date, todayKey()))
       setCategory(editing.category)
       setDescription(editing.description ?? '')
     } else {
@@ -824,9 +841,11 @@ function ExpenseModal({
       setCategory('commute_misc')
       setDescription('')
     }
-  } else if (!open && lastKey !== '') {
-    setLastKey('')
-  }
+  }, [open, editing])
+
+  const handleClose = useCallback(() => {
+    if (!busy) onClose()
+  }, [busy, onClose])
 
   async function submit() {
     const parsedAmount = parseTomanInt(amount)
@@ -859,11 +878,11 @@ function ExpenseModal({
   return (
     <Modal
       open={open}
-      onClose={() => !busy && onClose()}
+      onClose={handleClose}
       title={editing ? t('projectFinanceExpenseEdit') : t('projectFinanceExpenseAdd')}
       footer={
         <>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={handleClose}>
             {t('cCancel')}
           </Button>
           <Button

@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { addDays, subDays } from 'date-fns'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -41,6 +42,7 @@ describe('Project Hub Stage 2: finance tab, contract mismatch, 7-day reminders, 
   let buildRecommendations: typeof import('@/services/recommendations').buildRecommendations
   let loadSnapshot: typeof import('@/services/analytics').loadSnapshot
   let ProjectFinanceTab: typeof import('@/components/projects/ProjectFinanceTab').ProjectFinanceTab
+  let ProjectDetailPage: typeof import('@/pages/ProjectDetailPage').ProjectDetailPage
   let DashboardInstallmentsCard: typeof import('@/components/projects/DashboardInstallmentsCard').DashboardInstallmentsCard
   let DeleteProjectDialog: typeof import('@/components/projects/DeleteProjectDialog').DeleteProjectDialog
   let Toaster: typeof import('@/components/ui').Toaster
@@ -58,6 +60,7 @@ describe('Project Hub Stage 2: finance tab, contract mismatch, 7-day reminders, 
     ;({ buildRecommendations } = await import('@/services/recommendations'))
     ;({ loadSnapshot } = await import('@/services/analytics'))
     ;({ ProjectFinanceTab } = await import('@/components/projects/ProjectFinanceTab'))
+    ;({ ProjectDetailPage } = await import('@/pages/ProjectDetailPage'))
     ;({ DashboardInstallmentsCard } = await import('@/components/projects/DashboardInstallmentsCard'))
     ;({ DeleteProjectDialog } = await import('@/components/projects/DeleteProjectDialog'))
     ;({ Toaster } = await import('@/components/ui'))
@@ -389,5 +392,108 @@ describe('Project Hub Stage 2: finance tab, contract mismatch, 7-day reminders, 
       expect(await projectFinanceRepo.listInstallmentsForWorkspace('ws_hub_s2')).toHaveLength(0)
       expect(await projectFinanceRepo.listExpensesForWorkspace('ws_hub_s2')).toHaveLength(0)
     })
+  })
+
+  it('keeps contract and installment modals open during typing (including spaces/Persian digits), quick-amount clicks, and Jalali date selection, then saves cleanly', async () => {
+    const user = userEvent.setup()
+    const project = await projectRepo.create('ws_hub_s2', {
+      name: 'Manual QA Finance Project',
+      projectType: 'client',
+      hasFinance: true,
+      contractAmount: null,
+    })
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${project.id}?tab=finance`]}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+        </Routes>
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    // Clear labels & subtitles are visible
+    expect(await screen.findByText(t('projectFinanceInstallmentsTitle'))).toBeInTheDocument()
+    expect(screen.getByText(t('projectFinanceInstallmentsSubtitle'))).toBeInTheDocument()
+    expect(screen.getByText(t('projectFinanceExpensesSubtitle'))).toBeInTheDocument()
+
+    // 1. Contract Amount Modal: open, keep focus in TomanInput, type Persian digits, click +5M chip, save
+    await user.click(screen.getByRole('button', { name: t('projectFinanceContractSet') }))
+    const contractDialog = await screen.findByRole('dialog', {
+      name: t('projectFinanceContractTitle'),
+    })
+    const contractInput = within(contractDialog).getByLabelText(t('projectFinanceContractLabel'))
+    expect(contractInput).toHaveFocus()
+
+    await user.type(contractInput, '۲۵۰۰۰۰۰۰')
+    expect(contractDialog).toBeInTheDocument()
+    expect(contractInput).toHaveFocus()
+    expect(contractInput).toHaveValue('25,000,000')
+
+    await user.click(
+      within(contractDialog).getByRole('button', {
+        name: t('currencyQuickMillions', { n: '۵' }),
+      }),
+    )
+    expect(contractDialog).toBeInTheDocument()
+    expect(contractInput).toHaveValue('30,000,000')
+
+    await user.click(within(contractDialog).getByRole('button', { name: t('cSave') }))
+    await waitFor(async () => {
+      expect(screen.queryByRole('dialog', { name: t('projectFinanceContractTitle') })).not.toBeInTheDocument()
+      const saved = await projectRepo.get(project.id)
+      expect(saved?.contractAmount).toBe(30_000_000)
+    })
+
+    // 2. Installment Modal: open, type title with space, enter amount, click +5M chip, pick Jalali date, save
+    const addInstButtons = screen.getAllByRole('button', {
+      name: t('projectFinanceInstallmentAdd'),
+    })
+    await user.click(addInstButtons[0])
+
+    const instDialog = await screen.findByRole('dialog', {
+      name: t('projectFinanceInstallmentAdd'),
+    })
+    const titleInput = within(instDialog).getByLabelText(
+      new RegExp(t('projectFinanceInstallmentTitleField')),
+    )
+    expect(titleInput).toHaveFocus()
+
+    await user.type(titleInput, 'پیش پرداخت')
+    expect(instDialog).toBeInTheDocument()
+    expect(titleInput).toHaveFocus()
+    expect(titleInput).toHaveValue('پیش پرداخت')
+
+    const amountInput = within(instDialog).getByLabelText(
+      (content) => content.startsWith(t('projectFinanceInstallmentAmount')),
+    )
+    await user.click(amountInput)
+    await user.type(amountInput, '1000000')
+    expect(instDialog).toBeInTheDocument()
+    expect(amountInput).toHaveFocus()
+    expect(amountInput).toHaveValue('1,000,000')
+
+    await user.click(
+      within(instDialog).getByRole('button', {
+        name: t('currencyQuickMillions', { n: '۵' }),
+      }),
+    )
+    expect(instDialog).toBeInTheDocument()
+    expect(amountInput).toHaveValue('6,000,000')
+
+    await user.click(within(instDialog).getByRole('button', { name: /انتخاب تاریخ/ }))
+    await user.click(within(instDialog).getByRole('button', { name: 'امروز' }))
+    expect(instDialog).toBeInTheDocument()
+
+    await user.click(within(instDialog).getByRole('button', { name: t('cSave') }))
+    await waitFor(async () => {
+      expect(screen.queryByRole('dialog', { name: t('projectFinanceInstallmentAdd') })).not.toBeInTheDocument()
+      const list = await projectFinanceRepo.listInstallments('ws_hub_s2', project.id)
+      expect(list).toHaveLength(1)
+      expect(list[0].title).toBe('پیش پرداخت')
+      expect(list[0].amount).toBe(6_000_000)
+      expect(list[0].dueDate).toBeTruthy()
+    })
+    expect(screen.getByText('پیش پرداخت')).toBeInTheDocument()
   })
 })

@@ -149,6 +149,12 @@ export function JalaliDatePicker({
 
 /* ----------------------------------------------------- calendar dropdown -- */
 
+function parseValidDayKey(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const d = fromDayKey(value)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 function JalaliCalendarInput({
   value,
   onChange,
@@ -163,30 +169,25 @@ function JalaliCalendarInput({
 
   // The currently viewed month/year (Jalali)
   const [viewYear, setViewYear] = useState(() => {
-    if (value) {
-      const parts = toJalaliParts(fromDayKey(value))
-      return parts.year
-    }
-    return toJalaliParts(new Date()).year
+    const parsed = value ? parseValidDayKey(value) : null
+    return toJalaliParts(parsed ?? new Date()).year
   })
   const [viewMonth, setViewMonth] = useState(() => {
-    if (value) {
-      const parts = toJalaliParts(fromDayKey(value))
-      return parts.month
-    }
-    return toJalaliParts(new Date()).month
+    const parsed = value ? parseValidDayKey(value) : null
+    return toJalaliParts(parsed ?? new Date()).month
   })
 
   // Update view when value changes externally
   useEffect(() => {
-    if (value) {
-      const parts = toJalaliParts(fromDayKey(value))
+    const parsed = value ? parseValidDayKey(value) : null
+    if (parsed) {
+      const parts = toJalaliParts(parsed)
       setViewYear(parts.year)
       setViewMonth(parts.month)
     }
   }, [value])
 
-  // Close on click outside
+  // Close on click outside or Escape (without closing a parent Modal)
   useEffect(() => {
     if (!open) return
     function handleClick(e: MouseEvent) {
@@ -194,13 +195,25 @@ function JalaliCalendarInput({
         setOpen(false)
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen(false)
+      }
+    }
     document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKeyDown, true)
+    }
   }, [open])
 
   const displayValue = useMemo(() => {
-    if (!value) return ''
-    const parts = toJalaliParts(fromDayKey(value))
+    const parsed = value ? parseValidDayKey(value) : null
+    if (!parsed) return ''
+    const parts = toJalaliParts(parsed)
     return toPersianDigits(
       `${parts.year}/${String(parts.month).padStart(2, '0')}/${String(parts.day).padStart(2, '0')}`
     )
