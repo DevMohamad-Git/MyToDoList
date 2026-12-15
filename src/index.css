@@ -384,3 +384,83 @@ html[lang='fa'] button {
 .recharts-surface:focus {
   outline: none;
 }
+
+/* ----------------------------------------------------------- Print Report -- */
+.project-report-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  html,
+  body,
+  #root,
+  main {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  * {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  aside,
+  nav,
+  header,
+  [role='tablist'],
+  .print\:hidden {
+    display: none !important;
+  }
+
+  .project-report-print-root {
+    display: block !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-family: 'Vazirmatn', ui-sans-serif, system-ui, -apple-system, sans-serif !important;
+    font-size: 11pt !important;
+    line-height: 1.75 !important;
+  }
+
+  .project-report-print-root h1,
+  .project-report-print-root h2,
+  .project-report-print-root h3,
+  .project-report-print-root p,
+  .project-report-print-root li,
+  .project-report-print-root strong,
+  .project-report-print-root blockquote {
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+  }
+
+  .project-report-print-root h1 {
+    font-size: 16pt !important;
+    margin-bottom: 10pt !important;
+    border-bottom: 1px solid #d1d5db;
+    padding-bottom: 6pt;
+  }
+
+  .project-report-print-root h2 {
+    font-size: 13pt !important;
+    margin-top: 14pt !important;
+    margin-bottom: 6pt !important;
+    break-after: avoid;
+  }
+
+  .project-report-print-root h3 {
+    font-size: 11.5pt !important;
+    margin-top: 10pt !important;
+    margin-bottom: 4pt !important;
+    break-after: avoid;
+  }
+}

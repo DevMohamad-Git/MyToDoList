@@ -5,7 +5,6 @@ import {
   CalendarDots,
   Copy,
   DownloadSimple,
-  FileText,
   Plus,
   ShareNetwork,
   Target,
@@ -15,6 +14,7 @@ import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
 import { ProjectDocsTab } from '@/components/projects/ProjectDocsTab'
 import { ProjectFilesTab } from '@/components/projects/ProjectFilesTab'
 import { ProjectFinanceTab } from '@/components/projects/ProjectFinanceTab'
+import { ProjectReportTab } from '@/components/projects/ProjectReportTab'
 import { ProjectTasksTab } from '@/components/projects/ProjectTasksTab'
 import { ProjectTypeBadge, ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
 import {
@@ -63,6 +63,7 @@ import {
   type ProjectStatus,
   type ProjectType,
   type Task,
+  type TimeEntry,
 } from '@/types'
 import { cn } from '@/utils/cn'
 import { formatDate, formatDuration, fromDateInput } from '@/utils/date'
@@ -99,14 +100,20 @@ export function ProjectDetailPage() {
       undefined,
       { entities: ['task'], workspaceId },
     ) ?? []
-  const minutes = useReactiveQuery(
-    () =>
-      projectId
-        ? timeRepo.totalForProject(projectId)
-        : Promise.resolve(0),
-    [projectId],
+  const rawTimeEntries = useReactiveQuery(
+    async () => {
+      if (!projectId) return [] as TimeEntry[]
+      const all = await timeRepo.forWorkspace(workspaceId)
+      return all.filter((entry) => entry.projectId === projectId)
+    },
+    [workspaceId, projectId],
     undefined,
     { entities: ['timeEntry'], workspaceId },
+  )
+  const timeEntries = useMemo(() => rawTimeEntries ?? [], [rawTimeEntries])
+  const minutes = useMemo(
+    () => timeEntries.reduce((acc, entry) => acc + Math.max(0, entry.duration || 0), 0),
+    [timeEntries],
   )
 
   const goals =
@@ -194,7 +201,7 @@ export function ProjectDetailPage() {
 
   return (
     <>
-      <div className="mb-4">
+      <div className="mb-4 print:hidden">
         <Link
           to="/projects"
           className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-accent"
@@ -204,7 +211,8 @@ export function ProjectDetailPage() {
         </Link>
       </div>
 
-      <PageHeader
+      <div className="print:hidden">
+        <PageHeader
         title={
           <span className="flex items-center gap-2.5">
             <span className="size-3 rounded-full" style={{ backgroundColor: project.color }} />
@@ -266,9 +274,10 @@ export function ProjectDetailPage() {
           ) : null}
         </div>
       </PageHeader>
+      </div>
 
       {/* Hub Tab Bar */}
-      <div className="mb-5">
+      <div className="mb-5 print:hidden">
         <Tabs value={activeTab} tabs={tabs} onChange={handleTabChange} />
       </div>
 
@@ -382,15 +391,7 @@ export function ProjectDetailPage() {
       ) : null}
 
       {activeTab === 'report' ? (
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={<FileText className="size-7" />}
-              title={t('projectTabPlaceholderTitle', { tab: t('projectTabReport') })}
-              description={t('projectTabPlaceholderDesc')}
-            />
-          </CardBody>
-        </Card>
+        <ProjectReportTab project={project} tasks={tasks} timeEntries={timeEntries} />
       ) : null}
 
       <EditProjectModal
