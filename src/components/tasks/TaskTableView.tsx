@@ -1,6 +1,6 @@
 import { CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, IconButton, PriorityDot, Select, TagBadge } from '@/components/ui'
+import { Badge, IconButton, Select, TagBadge } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_CLASS, TASK_STATUS_CLASS } from '@/config/constants'
 import { priorityLabel, taskStatusLabel, useI18n, useT } from '@/i18n'
 import { isTaskOverdue } from '@/services/progress'
@@ -295,7 +295,7 @@ export function TaskTableView({
     return { offsets: off, totalHeight: off[flatRows.length] ?? 0 }
   }, [flatRows, measuredHeights])
 
-  const cellPad = compact ? 'px-2.5 py-2' : 'px-3 py-2.5'
+  const cellPad = 'px-2 py-1.5'
 
   let visibleRows = flatRows
   let topSpacerHeight = 0
@@ -340,44 +340,44 @@ export function TaskTableView({
         <thead className="sticky top-0 z-10 bg-muted">
           <tr className="border-b border-border text-muted-foreground">
             {showBulkSelect ? (
-              <th className={cn('w-[40px] border-e border-border/60 text-center font-semibold', cellPad)}>
+              <th className={cn('w-[34px] min-w-[34px] border-e border-border/60 text-center font-semibold', cellPad)}>
                 <span className="sr-only">{t('bulkSelectAll')}</span>
               </th>
             ) : null}
-            <th className={cn('w-[44px] border-e border-border/60 text-center font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('w-[34px] min-w-[34px] border-e border-border/60 text-center font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColDone')}
             </th>
-            <th className={cn('min-w-[220px] max-w-[320px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('min-w-[155px] max-w-[230px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColTitle')}
             </th>
             {showSubtasksColumn ? (
-              <th className={cn('min-w-[160px] max-w-[200px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+              <th className={cn('w-[130px] min-w-[120px] max-w-[145px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
                 {t('tasksTableColSubtasks')}
               </th>
             ) : null}
-            <th className={cn('min-w-[135px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('w-[116px] min-w-[116px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColStatus')}
             </th>
-            <th className={cn('min-w-[115px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('w-[84px] min-w-[84px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColPriority')}
             </th>
             {showProjectColumn ? (
-              <th className={cn('min-w-[130px] max-w-[180px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+              <th className={cn('w-[100px] min-w-[90px] max-w-[115px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
                 {t('tasksTableColProject')}
               </th>
             ) : null}
-            <th className={cn('min-w-[115px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('w-[86px] min-w-[86px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColDueDate')}
             </th>
             {showTagsColumn ? (
-              <th className={cn('min-w-[120px] max-w-[180px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+              <th className={cn('w-[92px] min-w-[84px] max-w-[108px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
                 {t('tasksTableColTags')}
               </th>
             ) : null}
-            <th className={cn('min-w-[90px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('w-[62px] min-w-[62px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColEstimate')}
             </th>
-            <th className={cn('min-w-[84px] text-center font-semibold whitespace-nowrap', cellPad)}>
+            <th className={cn('w-[60px] min-w-[60px] text-center font-semibold whitespace-nowrap', cellPad)}>
               {t('tasksTableColActions')}
             </th>
           </tr>
@@ -556,7 +556,7 @@ const TaskTableRow = memo(function TaskTableRow({
       )}
     >
       {showBulkSelect ? (
-        <td className={cn('w-[40px] border-e border-border/50 text-center', cellPad)}>
+        <td className={cn('w-[34px] min-w-[34px] border-e border-border/50 text-center', cellPad)}>
           <input
             type="checkbox"
             aria-label={t('taskSelect', { title: task.title })}
@@ -568,7 +568,7 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Done / Complete Checkbox */}
-      <td className={cn('w-[44px] border-e border-border/50 text-center', cellPad)}>
+      <td className={cn('w-[34px] min-w-[34px] border-e border-border/50 text-center', cellPad)}>
         <div className="flex items-center justify-center">
           <button
             type="button"
@@ -603,7 +603,7 @@ const TaskTableRow = memo(function TaskTableRow({
       </td>
 
       {/* Title */}
-      <td className={cn('min-w-[220px] max-w-[320px] border-e border-border/50', cellPad)}>
+      <td className={cn('min-w-[155px] max-w-[230px] border-e border-border/50', cellPad)}>
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -611,7 +611,7 @@ const TaskTableRow = memo(function TaskTableRow({
             dir="auto"
             title={task.title}
             className={cn(
-              'truncate text-start text-xs font-medium transition-colors hover:text-accent cursor-pointer sm:text-sm',
+              'truncate text-start text-xs font-medium transition-colors hover:text-accent cursor-pointer',
               closed && 'line-through text-muted-foreground',
             )}
           >
@@ -622,7 +622,7 @@ const TaskTableRow = memo(function TaskTableRow({
 
       {/* Subtasks list (without numeric counter) */}
       {showSubtasksColumn ? (
-        <td className={cn('min-w-[160px] max-w-[200px] border-e border-border/50 align-middle', cellPad)}>
+        <td className={cn('w-[130px] min-w-[120px] max-w-[145px] border-e border-border/50 align-middle', cellPad)}>
           {subtaskList.length > 0 ? (
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-col gap-0.5">
@@ -668,14 +668,14 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Inline Status Selector */}
-      <td className={cn('min-w-[135px] whitespace-nowrap border-e border-border/50', cellPad)}>
+      <td className={cn('w-[116px] min-w-[116px] whitespace-nowrap border-e border-border/50', cellPad)}>
         <Select
           aria-label={t('tasksTableStatusAria', { title: task.title })}
           value={task.status}
           onChange={(e) => onStatusChange(task, e.target.value as TaskStatus)}
-          className="h-7 w-full"
+          className="h-7 w-full text-xs"
           controlClassName={cn(
-            'rounded-full px-2.5 text-[11px] font-medium whitespace-nowrap',
+            'rounded-full px-1.5 text-xs font-medium whitespace-nowrap',
             TASK_STATUS_CLASS[task.status],
           )}
         >
@@ -687,32 +687,29 @@ const TaskTableRow = memo(function TaskTableRow({
         </Select>
       </td>
 
-      {/* Inline Priority Selector */}
-      <td className={cn('min-w-[115px] whitespace-nowrap border-e border-border/50', cellPad)}>
-        <div className="flex items-center gap-1.5">
-          <PriorityDot priority={task.priority} />
-          <Select
-            aria-label={t('tasksTablePriorityAria', { title: task.title })}
-            value={task.priority}
-            onChange={(e) => onPriorityChange(task, e.target.value as Priority)}
-            className="h-7 w-full"
-            controlClassName={cn(
-              'rounded-full px-2.5 text-[11px] font-medium whitespace-nowrap',
-              PRIORITY_CLASS[task.priority],
-            )}
-          >
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {priorityLabel(p)}
-              </option>
-            ))}
-          </Select>
-        </div>
+      {/* Inline Priority Selector (no colored dot) */}
+      <td className={cn('w-[84px] min-w-[84px] whitespace-nowrap border-e border-border/50', cellPad)}>
+        <Select
+          aria-label={t('tasksTablePriorityAria', { title: task.title })}
+          value={task.priority}
+          onChange={(e) => onPriorityChange(task, e.target.value as Priority)}
+          className="h-7 w-full text-xs"
+          controlClassName={cn(
+            'rounded-full px-1.5 text-xs font-medium whitespace-nowrap',
+            PRIORITY_CLASS[task.priority],
+          )}
+        >
+          {PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {priorityLabel(p)}
+            </option>
+          ))}
+        </Select>
       </td>
 
       {/* Project */}
       {showProjectColumn ? (
-        <td className={cn('min-w-[130px] max-w-[180px] border-e border-border/50', cellPad)}>
+        <td className={cn('w-[100px] min-w-[90px] max-w-[115px] border-e border-border/50', cellPad)}>
           {project ? (
             <div className="flex min-w-0 items-center gap-1.5">
               <span
@@ -730,7 +727,7 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Due Date (Jalali in fa, Gregorian in en) */}
-      <td className={cn('min-w-[115px] whitespace-nowrap border-e border-border/50 tabular-nums', cellPad)}>
+      <td className={cn('w-[86px] min-w-[86px] whitespace-nowrap border-e border-border/50 tabular-nums', cellPad)}>
         {task.dueDate ? (
           <span
             title={new Date(task.dueDate).toLocaleString()}
@@ -749,14 +746,14 @@ const TaskTableRow = memo(function TaskTableRow({
 
       {/* Tags */}
       {showTagsColumn ? (
-        <td className={cn('min-w-[120px] max-w-[180px] border-e border-border/50', cellPad)}>
+        <td className={cn('w-[92px] min-w-[84px] max-w-[108px] border-e border-border/50', cellPad)}>
           {task.tags.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1">
               {task.tags.slice(0, 2).map((tag) => (
-                <TagBadge key={tag} tag={tag} />
+                <TagBadge key={tag} tag={tag} className="px-1.5 py-0.5 text-[11px]" />
               ))}
               {task.tags.length > 2 ? (
-                <Badge>+{task.tags.length - 2}</Badge>
+                <Badge className="px-1.5 py-0.5 text-[11px]">+{task.tags.length - 2}</Badge>
               ) : null}
             </div>
           ) : (
@@ -766,7 +763,7 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Estimated Duration */}
-      <td className={cn('min-w-[90px] whitespace-nowrap border-e border-border/50 tabular-nums text-muted-foreground', cellPad)}>
+      <td className={cn('w-[62px] min-w-[62px] whitespace-nowrap border-e border-border/50 tabular-nums text-muted-foreground', cellPad)}>
         {task.estimatedDuration ? (
           <span className="text-foreground">
             {formatDuration(task.estimatedDuration, { compact: true })}
@@ -777,8 +774,8 @@ const TaskTableRow = memo(function TaskTableRow({
       </td>
 
       {/* Actions */}
-      <td className={cn('min-w-[84px] whitespace-nowrap', cellPad)}>
-        <div className="flex items-center justify-center gap-1">
+      <td className={cn('w-[60px] min-w-[60px] whitespace-nowrap', cellPad)}>
+        <div className="flex items-center justify-center gap-0.5">
           <IconButton
             label={t('taskEdit')}
             onClick={() => onOpen(task)}

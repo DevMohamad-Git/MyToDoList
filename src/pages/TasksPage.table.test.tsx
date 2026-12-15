@@ -140,8 +140,8 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     expect(within(table).getByRole('columnheader', { name: 'زیرکارها' })).toBeInTheDocument()
     const statusHeader = within(table).getByRole('columnheader', { name: 'وضعیت' })
     const priorityHeader = within(table).getByRole('columnheader', { name: 'اولویت' })
-    expect(statusHeader).toHaveClass('min-w-[135px]', 'whitespace-nowrap')
-    expect(priorityHeader).toHaveClass('min-w-[115px]', 'whitespace-nowrap')
+    expect(statusHeader).toHaveClass('w-[116px]', 'min-w-[116px]', 'whitespace-nowrap')
+    expect(priorityHeader).toHaveClass('w-[84px]', 'min-w-[84px]', 'whitespace-nowrap')
     expect(within(table).getByRole('columnheader', { name: 'پروژه' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'سررسید' })).toBeInTheDocument()
     expect(within(table).getByText('پروژه طراحی')).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     // Inline status change
     const statusSelect = within(table).getByLabelText(/تغییر وضعیت.*بازطراحی صفحه کارها/)
     expect(statusSelect).toHaveClass('whitespace-nowrap')
-    expect(statusSelect.closest('td')).toHaveClass('min-w-[135px]', 'whitespace-nowrap')
+    expect(statusSelect.closest('td')).toHaveClass('w-[116px]', 'min-w-[116px]', 'whitespace-nowrap')
     fireEvent.change(statusSelect, { target: { value: 'in_progress' } })
     await waitFor(async () => {
       expect((await taskRepo.get(parent.id))?.status).toBe('in_progress')
@@ -166,7 +166,7 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     // Inline priority change
     const prioritySelect = within(table).getByLabelText(/تغییر اولویت.*بازطراحی صفحه کارها/)
     expect(prioritySelect).toHaveClass('whitespace-nowrap')
-    expect(prioritySelect.closest('td')).toHaveClass('min-w-[115px]', 'whitespace-nowrap')
+    expect(prioritySelect.closest('td')).toHaveClass('w-[84px]', 'min-w-[84px]', 'whitespace-nowrap')
     fireEvent.change(prioritySelect, { target: { value: 'critical' } })
     await waitFor(async () => {
       expect((await taskRepo.get(parent.id))?.priority).toBe('critical')

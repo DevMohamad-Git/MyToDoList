@@ -318,8 +318,10 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
     const milestonesBtn = await screen.findByRole('button', {
       name: new RegExp(t('projectDetailMilestonesTitle')),
     })
+    expect(milestonesBtn).toHaveClass('fixed', 'left-0', 'top-1/2')
     expect(milestonesBtn).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('dialog', { name: t('projectDetailMilestonesTitle') })).toBeNull()
+    expect(screen.queryByTestId('milestones-compact-bar')).toBeNull()
 
     // Open drawer
     fireEvent.click(milestonesBtn)
@@ -333,6 +335,9 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
     fireEvent.click(within(drawer).getByRole('button', { name: t('projectDetailMilestoneAddBtn') }))
 
     expect(await within(drawer).findByText('نسخه اول')).toBeInTheDocument()
+    // Compact milestone chip bar also appears above the table
+    const compactBar = await screen.findByTestId('milestones-compact-bar')
+    expect(within(compactBar).getByText('نسخه اول')).toBeInTheDocument()
 
     // Toggle milestone completion
     fireEvent.click(

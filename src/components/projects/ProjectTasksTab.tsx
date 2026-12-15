@@ -174,19 +174,6 @@ export function ProjectTasksTab({
             icon={<Flag className="size-4" />}
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  aria-expanded={milestonesOpen}
-                  aria-controls="project-milestones-drawer"
-                  onClick={() => setMilestonesOpen(true)}
-                  className="liquid-glass-pill inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
-                >
-                  <Flag className="size-3.5 text-accent" />
-                  <span>{t('projectDetailMilestonesTitle')}</span>
-                  <span className="rounded-full bg-muted/80 px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-muted-foreground">
-                    {milestonesCounter}
-                  </span>
-                </button>
                 <div className="relative w-36 sm:w-48">
                   <MagnifyingGlass className="pointer-events-none absolute start-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -216,6 +203,38 @@ export function ProjectTasksTab({
               </div>
             }
           />
+          {milestonesList.length > 0 ? (
+            <div
+              data-testid="milestones-compact-bar"
+              className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-4 py-2"
+            >
+              {milestonesList.map((milestone) => (
+                <button
+                  key={milestone.id}
+                  type="button"
+                  onClick={() => void projectRepo.toggleMilestone(project.id, milestone.id)}
+                  aria-label={
+                    milestone.completed
+                      ? t('projectDetailMilestoneReopenAria')
+                      : t('projectDetailMilestoneCompleteAria')
+                  }
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                    milestone.completed
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-muted-foreground line-through'
+                      : 'border-border/70 bg-muted/40 text-foreground hover:border-accent/50 hover:bg-muted/70',
+                  )}
+                >
+                  {milestone.completed ? (
+                    <CheckCircle className="size-3 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Circle className="size-3 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="max-w-[160px] truncate">{milestone.title}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           {visibleTasks.length === 0 ? (
             <CardBody>
               <EmptyState
@@ -259,6 +278,23 @@ export function ProjectTasksTab({
           )}
         </Card>
       </div>
+
+      {/* -------------------------------------- left-edge pull-tab handle -- */}
+      <button
+        type="button"
+        aria-expanded={milestonesOpen}
+        aria-controls="project-milestones-drawer"
+        onClick={() => setMilestonesOpen(true)}
+        className="liquid-glass fixed left-0 top-1/2 z-30 flex -translate-y-1/2 cursor-pointer flex-col items-center gap-1.5 rounded-r-2xl rounded-l-none border-l-0 px-2 py-3 text-xs font-medium text-foreground shadow-lg transition-all duration-200 hover:pl-3"
+      >
+        <Flag className="size-3.5 shrink-0 text-accent" />
+        <span className="[writing-mode:vertical-rl] rotate-180 text-[11px] leading-none">
+          {t('projectDetailMilestonesTitle')}
+        </span>
+        <span className="rounded-full bg-muted/80 px-1.5 py-0.5 text-[10px] leading-none tabular-nums text-muted-foreground">
+          {milestonesCounter}
+        </span>
+      </button>
 
       {/* ----------------------------------------- milestones slide-over -- */}
       <div
