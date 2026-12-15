@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto'
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+const store: Record<string, string> = {}
+const mockStorage = {
+  getItem: (key: string) => (key in store ? store[key] : null),
+  setItem: (key: string, value: string) => {
+    store[key] = String(value)
+  },
+  removeItem: (key: string) => {
+    delete store[key]
+  },
+  clear: () => {
+    for (const k of Object.keys(store)) delete store[k]
+  },
+  get length() {
+    return Object.keys(store).length
+  },
+  key: (index: number) => Object.keys(store)[index] ?? null,
+}
+
+Object.defineProperty(window, 'localStorage', { value: mockStorage, configurable: true, writable: true })
+Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true, writable: true })
+
+describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetailPage tabs', () => {
+  let db: typeof import('@/database/db').db
+  let driverMod: typeof import('@/storage/driver')
+  let factories: typeof import('@/database/factories')
+  let useWorkspaceStore: typeof import('@/stores/workspace').useWorkspaceStore
+  let useI18n: typeof import('@/i18n').useI18n
+  let t: typeof import('@/i18n').t
+  let projectRepo: typeof import('@/storage/projectRepo').projectRepo
+  let taskRepo: typeof import('@/storage/taskRepo').taskRepo
+  let CreateProjectModal: typeof import('@/pages/ProjectsPage').CreateProjectModal
+  let ProjectsPage: typeof import('@/pages/ProjectsPage').ProjectsPage
+  let ProjectDetailPage: typeof import('@/pages/ProjectDetailPage').ProjectDetailPage
+  let Toaster: typeof import('@/components/ui').Toaster
+
+  beforeAll(async () => {
+    ;({ db } = await import('@/database/db'))
+    driverMod = await import('@/storage/driver')
+    factories = await import('@/database/factories')
+    ;({ useWorkspaceStore } = await import('@/stores/workspace'))
+    ;({ useI18n, t } = await import('@/i18n'))
+    ;({ projectRepo } = await import('@/storage/projectRepo'))
+    ;({ taskRepo } = await import('@/storage/taskRepo'))
+    ;({ CreateProjectModal, ProjectsPage } = await import('@/pages/ProjectsPage'))
+    ;({ ProjectDetailPage } = await import('@/pages/ProjectDetailPage'))
+    ;({ Toaster } = await import('@/components/ui'))
+  })
+
+  afterEach(() => {
+    cleanup()
+    driverMod.resetDriverForTests()
+  })
+
+  beforeEach(async () => {
+    mockStorage.clear()
+    driverMod.setStorageDriverForTests('browser')
+    useI18n.getState().setLanguage('fa')
+    await Promise.all([
+      db.workspaces.clear(),
+      db.projects.clear(),
+      db.tasks.clear(),
+      db.attachments.clear(),
+      db.blobs.clear(),
+      db.timeEntries.clear(),
+      db.focusSessions.clear(),
+      db.goals.clear(),
+      db.activity.clear(),
+      db.meta.clear(),
+    ])
+    const ws = factories.createWorkspace({ id: 'ws_hub_s1', name: 'Hub Test WS' })
+    await db.workspaces.put(ws)
+    useWorkspaceStore.setState({
+      phase: 'ready',
+      error: null,
+      workspaces: [ws],
+      activeId: ws.id,
+    })
+  })
+
+  it('defaults hasFinance to true for client projects and false for personal/university unless explicitly set', () => {
+    const personal = factories.createProject('ws_hub_s1', { name: 'P1' })
+    expect(personal.projectType).toBe('personal')
+    expect(personal.hasFinance).toBe(false)
+
+    const university = factories.createProject('ws_hub_s1', { name: 'U1', projectType: 'university' })
+    expect(university.projectType).toBe('university')
+    expect(university.hasFinance).toBe(false)
+
+    const clientDefault = factories.createProject('ws_hub_s1', {
+      name: 'C1',
+      projectType: 'client',
+      hasFinance: undefined,
+    })
+    expect(clientDefault.projectType).toBe('client')
+    expect(clientDefault.hasFinance).toBe(true)
+
+    const clientNoFinance = factories.createProject('ws_hub_s1', {
+      name: 'C2',
+      projectType: 'client',
+      hasFinance: false,
+    })
+    expect(clientNoFinance.hasFinance).toBe(false)
+  })
+
+  it('auto-syncs hasFinance toggle in CreateProjectModal unless manually changed', async () => {
+    render(
+      <MemoryRouter>
+        <CreateProjectModal open onClose={() => {}} goals={[]} />
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const financeSwitch = screen.getByRole('switch', { name: t('projectsFieldHasFinance') })
+    expect(financeSwitch).toHaveAttribute('aria-checked', 'false')
+
+    // Choosing client auto-turns on hasFinance
+    fireEvent.click(screen.getByRole('button', { name: t('projectTypeClient') }))
+    expect(financeSwitch).toHaveAttribute('aria-checked', 'true')
+
+    // Choosing university auto-turns off hasFinance
+    fireEvent.click(screen.getByRole('button', { name: t('projectTypeUniversity') }))
+    expect(financeSwitch).toHaveAttribute('aria-checked', 'false')
+
+    // Manual override stops automatic changes
+    fireEvent.click(financeSwitch)
+    expect(financeSwitch).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('button', { name: t('projectTypePersonal') }))
+    expect(financeSwitch).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.change(screen.getByLabelText(/نام پروژه/), { target: { value: 'پروژه شخصی با مالی' } })
+    fireEvent.click(screen.getByRole('button', { name: t('projectsCreateProject') }))
+
+    await waitFor(async () => {
+      const list = await projectRepo.list('ws_hub_s1')
+      expect(list).toHaveLength(1)
+      expect(list[0].projectType).toBe('personal')
+      expect(list[0].hasFinance).toBe(true)
+    })
+  })
+
+  it('filters projects by projectType and renders type badges on ProjectCard', async () => {
+    await projectRepo.create('ws_hub_s1', { name: 'Client App', projectType: 'client', status: 'active' })
+    await projectRepo.create('ws_hub_s1', { name: 'Uni Paper', projectType: 'university', status: 'active' })
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <ProjectsPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Client App')).toBeInTheDocument()
+    expect(screen.getByText('Uni Paper')).toBeInTheDocument()
+
+    const typeSelect = screen.getByLabelText(t('projectsFieldType'))
+    fireEvent.change(typeSelect, { target: { value: 'client' } })
+
+    expect(screen.getByText('Client App')).toBeInTheDocument()
+    expect(screen.queryByText('Uni Paper')).not.toBeInTheDocument()
+  })
+
+  it('conditionally shows Finance tab when hasFinance=true, redirects ?tab=finance when false, and syncs ?tab=tasks', async () => {
+    const noFinProj = await projectRepo.create('ws_hub_s1', {
+      name: 'Personal Study',
+      projectType: 'personal',
+      hasFinance: false,
+    })
+    await taskRepo.create('ws_hub_s1', { title: 'Read chapter 1', projectId: noFinProj.id })
+
+    function LocationProbe() {
+      const loc = useLocation()
+      return <div data-testid="loc-search">{loc.search}</div>
+    }
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={[`/projects/${noFinProj.id}?tab=finance`]}>
+        <Routes>
+          <Route
+            path="/projects/:projectId"
+            element={
+              <>
+                <ProjectDetailPage />
+                <LocationProbe />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // Should NOT render Finance tab, and should redirect ?tab=finance -> ?tab=overview
+    await screen.findByText('Personal Study')
+    expect(screen.queryByRole('tab', { name: t('projectTabFinance') })).toBeNull()
+    await waitFor(() => {
+      expect(screen.getByTestId('loc-search').textContent).toBe('?tab=overview')
+    })
+
+    // Clicking Tasks tab shows task list and updates query param
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(t('projectTabTasks')) }))
+    expect(await screen.findByText('Read chapter 1')).toBeInTheDocument()
+    expect(screen.getByTestId('loc-search').textContent).toBe('?tab=tasks')
+
+    unmount()
+
+    // Now test project with hasFinance = true
+    const finProj = await projectRepo.create('ws_hub_s1', {
+      name: 'Client Portal',
+      projectType: 'client',
+      hasFinance: true,
+    })
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${finProj.id}`]}>
+        <Routes>
+          <Route
+            path="/projects/:projectId"
+            element={
+              <>
+                <ProjectDetailPage />
+                <LocationProbe />
+              </>
+            }
+          />
+        </Routes>
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const finTab = await screen.findByRole('tab', { name: t('projectTabFinance') })
+    expect(finTab).toBeInTheDocument()
+    fireEvent.click(finTab)
+    expect(screen.getByTestId('loc-search').textContent).toBe('?tab=finance')
+
+    // Turn off hasFinance in Edit modal -> shows hint, hides Finance tab, falls back to overview
+    fireEvent.click(screen.getByRole('button', { name: t('projectDetailEdit') }))
+    const dialog = await screen.findByRole('dialog', { name: t('projectsEditProject') })
+    const editSwitch = within(dialog).getByRole('switch', { name: t('projectsFieldHasFinance') })
+    fireEvent.click(editSwitch)
+    expect(within(dialog).getByText(t('projectsFieldHasFinanceHiddenHint'))).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: t('projectsSaveProject') }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: t('projectTabFinance') })).toBeNull()
+      expect(screen.getByTestId('loc-search').textContent).toBe('?tab=overview')
+    })
+  })
+})

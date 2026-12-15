@@ -1,13 +1,17 @@
 import { defaultWorkspaceSettings, ENTITY_COLORS } from '@/config/constants'
-import type {
-  Goal,
-  Habit,
-  ID,
-  Milestone,
-  Project,
-  Recurrence,
-  Task,
-  Workspace,
+import {
+  PROJECT_TYPES,
+  type Goal,
+  type Habit,
+  type ID,
+  type Milestone,
+  type Project,
+  type ProjectExpense,
+  type ProjectInstallment,
+  type ProjectType,
+  type Recurrence,
+  type Task,
+  type Workspace,
 } from '@/types'
 import { nowISO } from '@/utils/date'
 import { newId } from '@/utils/id'
@@ -41,6 +45,19 @@ export function createWorkspace(input: Partial<Workspace> = {}): Workspace {
 
 export function createProject(workspaceId: ID, input: Partial<Project> = {}): Project {
   const ts = nowISO()
+  const {
+    projectType: rawType,
+    hasFinance: rawHasFinance,
+    contractAmount: rawContractAmount,
+    clientName: rawClientName,
+    clientContact: rawClientContact,
+    ...rest
+  } = input
+  const projectType: ProjectType =
+    rawType && PROJECT_TYPES.includes(rawType) ? rawType : 'personal'
+  const hasFinance =
+    rawHasFinance !== undefined ? Boolean(rawHasFinance) : projectType === 'client'
+
   return {
     id: newId(),
     workspaceId,
@@ -59,6 +76,58 @@ export function createProject(workspaceId: ID, input: Partial<Project> = {}): Pr
     createdAt: ts,
     updatedAt: ts,
     completedAt: null,
+    ...rest,
+    projectType,
+    hasFinance,
+    contractAmount:
+      rawContractAmount !== undefined && rawContractAmount !== null
+        ? Math.max(0, Math.round(Number(rawContractAmount)))
+        : null,
+    clientName: typeof rawClientName === 'string' ? rawClientName : '',
+    clientContact: typeof rawClientContact === 'string' ? rawClientContact : '',
+  }
+}
+
+export function createProjectInstallment(
+  workspaceId: ID,
+  projectId: ID,
+  input: Partial<ProjectInstallment> = {},
+): ProjectInstallment {
+  const ts = nowISO()
+  return {
+    id: newId(),
+    workspaceId,
+    projectId,
+    title: 'Installment',
+    amount: 0,
+    dueDate: null,
+    status: 'pending',
+    receivedAt: null,
+    milestoneId: null,
+    note: '',
+    order: Date.now(),
+    createdAt: ts,
+    updatedAt: ts,
+    ...input,
+  }
+}
+
+export function createProjectExpense(
+  workspaceId: ID,
+  projectId: ID,
+  input: Partial<ProjectExpense> = {},
+): ProjectExpense {
+  const ts = nowISO()
+  return {
+    id: newId(),
+    workspaceId,
+    projectId,
+    amount: 0,
+    date: ts,
+    description: '',
+    category: 'commute_misc',
+    createdAt: ts,
+    updatedAt: ts,
     ...input,
   }
 }

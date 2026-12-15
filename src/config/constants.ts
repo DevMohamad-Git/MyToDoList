@@ -4,6 +4,7 @@ import type {
   PomodoroSettings,
   Priority,
   ProjectStatus,
+  ProjectType,
   RatingThresholds,
   ScoringWeights,
   TaskStatus,
@@ -180,6 +181,12 @@ export const PROJECT_STATUS_CLASS: Record<ProjectStatus, string> = {
   on_hold: 'text-amber-700 dark:text-amber-300 bg-amber-500/12 border-amber-500/25',
   completed: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/12 border-emerald-500/25',
   archived: 'text-muted-foreground bg-muted/55 border-border/70',
+}
+
+export const PROJECT_TYPE_CLASS: Record<ProjectType, string> = {
+  university: 'text-indigo-700 dark:text-indigo-300 bg-indigo-500/12 border-indigo-500/25',
+  personal: 'text-muted-foreground bg-muted/65 border-border/70',
+  client: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/12 border-emerald-500/25',
 }
 
 /** Palette offered when picking a project/goal/habit colour. */

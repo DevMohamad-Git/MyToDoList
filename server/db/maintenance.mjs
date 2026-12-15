@@ -717,13 +717,15 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
     const insertProj = db.prepare(
       `INSERT INTO projects (
         id, workspaceId, name, description, color, icon, status, priority,
-        startDate, deadline, manualProgress, tags, milestones, "order",
-        createdAt, updatedAt, completedAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        startDate, deadline, manualProgress, tags, milestones,
+        projectType, hasFinance, contractAmount, clientName, clientContact,
+        "order", createdAt, updatedAt, completedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     for (const p of projects) {
       const pid = remap(p.id) ?? newId()
       knownProjectIds.add(pid)
+      const pType = p.projectType === 'university' || p.projectType === 'client' ? p.projectType : 'personal'
       insertProj.run(
         pid,
         workspaceId,
@@ -741,6 +743,13 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
           Array.isArray(p.milestones) ? p.milestones.map((m) => ({ ...m, id: newId() })) : [],
           [],
         ),
+        pType,
+        p.hasFinance ? 1 : 0,
+        p.contractAmount !== undefined && p.contractAmount !== null
+          ? Math.max(0, Math.round(Number(p.contractAmount)))
+          : null,
+        typeof p.clientName === 'string' ? p.clientName : '',
+        typeof p.clientContact === 'string' ? p.clientContact : '',
         Number(p.order ?? 0),
         p.createdAt || ts,
         p.updatedAt || ts,
@@ -1036,8 +1045,8 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
 
     const insertAtt = db.prepare(
       `INSERT INTO attachments (
-        id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, clientVisible, createdAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     for (const att of attachments) {
       const tid = att.taskId ? idMap.get(att.taskId) : null
@@ -1053,6 +1062,7 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
         att.storage === 'filesystem' ? 'filesystem' : 'indexeddb',
         null,
         att.filePath ?? null,
+        att.clientVisible ? 1 : 0,
         att.createdAt || ts,
       )
     }

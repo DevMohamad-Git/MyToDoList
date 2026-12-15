@@ -13,6 +13,8 @@ import type {
   HabitEntry,
   LinkedFolder,
   Project,
+  ProjectExpense,
+  ProjectInstallment,
   Task,
   TimeEntry,
   WeeklyReview,
@@ -44,6 +46,8 @@ import type {
 export class MomentumDB extends Dexie {
   workspaces!: EntityTable<Workspace, 'id'>
   projects!: EntityTable<Project, 'id'>
+  projectInstallments!: EntityTable<ProjectInstallment, 'id'>
+  projectExpenses!: EntityTable<ProjectExpense, 'id'>
   tasks!: EntityTable<Task, 'id'>
   attachments!: EntityTable<Attachment, 'id'>
   blobs!: EntityTable<BlobRecord, 'key'>
@@ -97,6 +101,29 @@ export class MomentumDB extends Dexie {
       focusSessions:
         'id, workspaceId, [workspaceId+day], [workspaceId+taskId], [workspaceId+startTime], taskId, projectId, day, startTime',
     })
+
+    // v3 — Project Hub: projectType/hasFinance defaults and normalized finance tables.
+    this.version(3)
+      .stores({
+        projects:
+          'id, workspaceId, [workspaceId+status], [workspaceId+order], projectType, deadline, status, order, createdAt',
+        projectInstallments:
+          'id, workspaceId, projectId, [workspaceId+status], [workspaceId+projectId], dueDate, status, order, createdAt',
+        projectExpenses:
+          'id, workspaceId, projectId, [workspaceId+projectId], date, category, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('projects')
+          .toCollection()
+          .modify((project: Partial<Project>) => {
+            if (!project.projectType) project.projectType = 'personal'
+            if (project.hasFinance === undefined) project.hasFinance = false
+            if (project.contractAmount === undefined) project.contractAmount = null
+            if (project.clientName === undefined) project.clientName = ''
+            if (project.clientContact === undefined) project.clientContact = ''
+          })
+      })
   }
 }
 

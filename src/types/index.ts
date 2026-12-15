@@ -33,6 +33,21 @@ export type Priority = (typeof PRIORITIES)[number]
 export const PROJECT_STATUSES = ['planning', 'active', 'on_hold', 'completed', 'archived'] as const
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
 
+export const PROJECT_TYPES = ['university', 'personal', 'client'] as const
+export type ProjectType = (typeof PROJECT_TYPES)[number]
+
+export const INSTALLMENT_STATUSES = ['pending', 'received'] as const
+export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number]
+
+export const EXPENSE_CATEGORIES = [
+  'server_domain',
+  'software_license',
+  'outsourcing',
+  'hardware_tools',
+  'commute_misc',
+] as const
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number]
+
 export const GOAL_STATUSES = ['active', 'achieved', 'paused', 'abandoned'] as const
 export type GoalStatus = (typeof GOAL_STATUSES)[number]
 
@@ -151,10 +166,49 @@ export interface Project {
   manualProgress: number | null
   tags: string[]
   milestones: Milestone[]
+  projectType: ProjectType
+  hasFinance: boolean
+  contractAmount: number | null
+  clientName: string
+  clientContact: string
   order: number
   createdAt: ISODateTime
   updatedAt: ISODateTime
   completedAt: ISODateTime | null
+}
+
+export interface ProjectInstallment {
+  id: ID
+  workspaceId: ID
+  projectId: ID
+  title: string
+  /** Integer amount in Toman (>= 0). */
+  amount: number
+  /** Due date as ISO-8601 string or null (displayed/picked in Jalali). */
+  dueDate: ISODateTime | null
+  status: InstallmentStatus
+  /** Actual receipt date as ISO-8601 string (set when status === 'received'). */
+  receivedAt: ISODateTime | null
+  /** Optional reference to a Milestone.id inside project.milestones. */
+  milestoneId: ID | null
+  note: string
+  order: number
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
+}
+
+export interface ProjectExpense {
+  id: ID
+  workspaceId: ID
+  projectId: ID
+  /** Integer amount in Toman (>= 0). */
+  amount: number
+  /** Expense date as ISO-8601 string (displayed/picked in Jalali). */
+  date: ISODateTime
+  description: string
+  category: ExpenseCategory
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
 }
 
 /* ------------------------------------------------------------------ task -- */
@@ -235,6 +289,8 @@ export interface Attachment {
   blobKey: string | null
   /** Relative path inside the linked local workspace folder. */
   filePath: string | null
+  /** Whether this file is included in client-facing reports. Default: false. */
+  clientVisible?: boolean
   createdAt: ISODateTime
 }
 
@@ -441,6 +497,9 @@ export const ACTIVITY_TYPES = [
   'data_imported',
   'attachment_added',
   'attachment_removed',
+  'installment_added',
+  'installment_received',
+  'expense_added',
 ] as const
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 

@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { GoalStatus, Priority, ProjectStatus, TaskStatus } from '@/types'
+import type { GoalStatus, Priority, ProjectStatus, ProjectType, TaskStatus } from '@/types'
 import type { Rating } from '@/services/scoring'
 import { en, type Dictionary, type TranslationKey } from './en'
 import { fa } from './fa'
@@ -126,6 +126,15 @@ export function projectStatusLabel(status: ProjectStatus): string {
     archived: 'stArchived',
   }
   return t(map[status])
+}
+
+export function projectTypeLabel(projectType: ProjectType): string {
+  const map: Record<ProjectType, TranslationKey> = {
+    university: 'projectTypeUniversity',
+    personal: 'projectTypePersonal',
+    client: 'projectTypeClient',
+  }
+  return t(map[projectType] ?? 'projectTypePersonal')
 }
 
 export function goalStatusLabel(status: GoalStatus): string {

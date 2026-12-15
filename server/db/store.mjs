@@ -42,6 +42,8 @@ function mapWorkspace(row) {
   }
 }
 
+const PROJECT_TYPES_SET = new Set(['university', 'personal', 'client'])
+
 function mapProject(row) {
   if (!row) return null
   return {
@@ -58,6 +60,11 @@ function mapProject(row) {
     manualProgress: row.manualProgress ?? null,
     tags: parseJson(row.tags, []),
     milestones: parseJson(row.milestones, []),
+    projectType: PROJECT_TYPES_SET.has(row.projectType) ? row.projectType : 'personal',
+    hasFinance: Boolean(row.hasFinance),
+    contractAmount: row.contractAmount ?? null,
+    clientName: row.clientName ?? '',
+    clientContact: row.clientContact ?? '',
     order: Number(row.order ?? 0),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -110,6 +117,7 @@ function mapAttachment(row) {
     storage: row.storage,
     blobKey: row.blobKey ?? null,
     filePath: row.filePath ?? null,
+    clientVisible: Boolean(row.clientVisible),
     createdAt: row.createdAt,
   }
 }
@@ -475,6 +483,8 @@ export function createFlowStore(db, dataDir) {
     },
     create(workspaceId, input) {
       const now = nowISO()
+      const projectType = PROJECT_TYPES_SET.has(input.projectType) ? input.projectType : 'personal'
+      const hasFinance = input.hasFinance !== undefined ? Boolean(input.hasFinance) : projectType === 'client'
       const project = {
         id: input.id || newId(),
         workspaceId,
@@ -489,6 +499,14 @@ export function createFlowStore(db, dataDir) {
         manualProgress: input.manualProgress ?? null,
         tags: input.tags ?? [],
         milestones: input.milestones ?? [],
+        projectType,
+        hasFinance,
+        contractAmount:
+          input.contractAmount !== undefined && input.contractAmount !== null
+            ? Math.max(0, Math.round(Number(input.contractAmount)))
+            : null,
+        clientName: typeof input.clientName === 'string' ? input.clientName : '',
+        clientContact: typeof input.clientContact === 'string' ? input.clientContact : '',
         order: input.order ?? 0,
         createdAt: input.createdAt || now,
         updatedAt: input.updatedAt || now,
@@ -498,8 +516,10 @@ export function createFlowStore(db, dataDir) {
         db.prepare(
           `INSERT INTO projects (
             id, workspaceId, name, description, color, icon, status, priority,
-            startDate, deadline, manualProgress, tags, milestones, "order", createdAt, updatedAt, completedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            startDate, deadline, manualProgress, tags, milestones,
+            projectType, hasFinance, contractAmount, clientName, clientContact,
+            "order", createdAt, updatedAt, completedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           project.id,
           project.workspaceId,
@@ -514,6 +534,11 @@ export function createFlowStore(db, dataDir) {
           project.manualProgress,
           stringifyJson(project.tags, []),
           stringifyJson(project.milestones, []),
+          project.projectType,
+          project.hasFinance ? 1 : 0,
+          project.contractAmount,
+          project.clientName,
+          project.clientContact,
           project.order,
           project.createdAt,
           project.updatedAt,
@@ -527,11 +552,27 @@ export function createFlowStore(db, dataDir) {
       const before = projects.get(id)
       if (!before) return null
       const completing = patch.status === 'completed' && before.status !== 'completed'
+      const nextType =
+        patch.projectType !== undefined
+          ? PROJECT_TYPES_SET.has(patch.projectType)
+            ? patch.projectType
+            : before.projectType
+          : before.projectType
       const next = {
         ...before,
         ...patch,
         id: before.id,
         workspaceId: before.workspaceId,
+        projectType: nextType,
+        hasFinance: patch.hasFinance !== undefined ? Boolean(patch.hasFinance) : before.hasFinance,
+        contractAmount:
+          patch.contractAmount !== undefined
+            ? patch.contractAmount === null
+              ? null
+              : Math.max(0, Math.round(Number(patch.contractAmount)))
+            : before.contractAmount,
+        clientName: patch.clientName !== undefined ? String(patch.clientName ?? '') : before.clientName,
+        clientContact: patch.clientContact !== undefined ? String(patch.clientContact ?? '') : before.clientContact,
         completedAt: completing
           ? nowISO()
           : patch.status && patch.status !== 'completed'
@@ -544,6 +585,7 @@ export function createFlowStore(db, dataDir) {
           `UPDATE projects
            SET name = ?, description = ?, color = ?, icon = ?, status = ?, priority = ?,
                startDate = ?, deadline = ?, manualProgress = ?, tags = ?, milestones = ?,
+               projectType = ?, hasFinance = ?, contractAmount = ?, clientName = ?, clientContact = ?,
                "order" = ?, updatedAt = ?, completedAt = ?
            WHERE id = ?`,
         ).run(
@@ -558,6 +600,11 @@ export function createFlowStore(db, dataDir) {
           next.manualProgress,
           stringifyJson(next.tags, []),
           stringifyJson(next.milestones, []),
+          next.projectType,
+          next.hasFinance ? 1 : 0,
+          next.contractAmount,
+          next.clientName,
+          next.clientContact,
           next.order,
           next.updatedAt,
           next.completedAt,
@@ -1013,7 +1060,7 @@ export function createFlowStore(db, dataDir) {
     get(id) {
       return mapAttachment(db.prepare('SELECT * FROM attachments WHERE id = ?').get(id))
     },
-    createWithBlob(workspaceId, { id, taskId = null, projectId = null, filename, mimeType, buffer }) {
+    createWithBlob(workspaceId, { id, taskId = null, projectId = null, filename, mimeType, clientVisible = false, buffer }) {
       const attachmentId = id || newId()
       const blobKey = `blob-${attachmentId}`
       const createdAt = nowISO()
@@ -1030,6 +1077,7 @@ export function createFlowStore(db, dataDir) {
         storage: 'filesystem',
         blobKey,
         filePath: written.relativePath,
+        clientVisible: Boolean(clientVisible),
         createdAt,
       }
 
@@ -1037,8 +1085,8 @@ export function createFlowStore(db, dataDir) {
         runTransaction(db, () => {
           db.prepare(
             `INSERT INTO attachments (
-              id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, clientVisible, createdAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             record.id,
             record.workspaceId,
@@ -1050,6 +1098,7 @@ export function createFlowStore(db, dataDir) {
             record.storage,
             record.blobKey,
             record.filePath,
+            record.clientVisible ? 1 : 0,
             record.createdAt,
           )
           db.prepare(
@@ -2066,9 +2115,10 @@ export function createFlowStore(db, dataDir) {
         const insertProject = db.prepare(
           `INSERT OR IGNORE INTO projects (
             id, workspaceId, name, description, color, icon, status, priority,
-            startDate, deadline, manualProgress, tags, milestones, "order",
-            createdAt, updatedAt, completedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            startDate, deadline, manualProgress, tags, milestones,
+            projectType, hasFinance, contractAmount, clientName, clientContact,
+            "order", createdAt, updatedAt, completedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         const projectIds = new Set(
           db.prepare('SELECT id FROM projects WHERE workspaceId = ?').all(wsId).map((r) => r.id),
@@ -2077,6 +2127,8 @@ export function createFlowStore(db, dataDir) {
           const pid = p.id || newId()
           if (p.id) idMap.set(p.id, pid)
           projectIds.add(pid)
+          const pType = PROJECT_TYPES_SET.has(p.projectType) ? p.projectType : 'personal'
+          const pHasFinance = p.hasFinance !== undefined ? Boolean(p.hasFinance) : false
           insertProject.run(
             pid,
             wsId,
@@ -2091,6 +2143,13 @@ export function createFlowStore(db, dataDir) {
             p.manualProgress ?? null,
             stringifyJson(p.tags, []),
             stringifyJson(p.milestones, []),
+            pType,
+            pHasFinance ? 1 : 0,
+            p.contractAmount !== undefined && p.contractAmount !== null
+              ? Math.max(0, Math.round(Number(p.contractAmount)))
+              : null,
+            typeof p.clientName === 'string' ? p.clientName : '',
+            typeof p.clientContact === 'string' ? p.clientContact : '',
             Number(p.order ?? 0),
             p.createdAt || ts,
             p.updatedAt || ts,
@@ -2440,6 +2499,7 @@ export function createFlowStore(db, dataDir) {
       storage = 'indexeddb',
       blobKey = null,
       filePath = null,
+      clientVisible = false,
       createdAt,
       buffer = null,
     }) {
@@ -2470,8 +2530,8 @@ export function createFlowStore(db, dataDir) {
         runTransaction(db, () => {
           db.prepare(
             `INSERT OR IGNORE INTO attachments (
-              id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, clientVisible, createdAt
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             attachmentId,
             workspaceId,
@@ -2483,6 +2543,7 @@ export function createFlowStore(db, dataDir) {
             'filesystem',
             nextBlobKey,
             written.relativePath,
+            clientVisible ? 1 : 0,
             ts,
           )
           db.prepare(
@@ -2501,8 +2562,8 @@ export function createFlowStore(db, dataDir) {
       } else {
         db.prepare(
           `INSERT OR IGNORE INTO attachments (
-            id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, createdAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, workspaceId, taskId, projectId, filename, mimeType, size, storage, blobKey, filePath, clientVisible, createdAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           attachmentId,
           workspaceId,
@@ -2514,6 +2575,7 @@ export function createFlowStore(db, dataDir) {
           storage === 'filesystem' ? 'filesystem' : 'indexeddb',
           blobKey ?? null,
           filePath ?? null,
+          clientVisible ? 1 : 0,
           ts,
         )
       }

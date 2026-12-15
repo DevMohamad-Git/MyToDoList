@@ -16,6 +16,7 @@ import {
   ProgressBar,
 } from '@/components/ui'
 import { PROJECT_STATUS_CLASS } from '@/config/constants'
+import { ProjectTypeBadge } from '@/components/projects/ProjectTypeBadge'
 import type { Goal, Priority, Project } from '@/types'
 import type { ProjectStats } from '@/services/progress'
 import { formatDate, formatDuration } from '@/utils/date'
@@ -74,6 +75,7 @@ export const ProjectCard = React.memo(function ProjectCard({
             <Badge className={PROJECT_STATUS_CLASS[statusKey] ?? 'text-muted-foreground'}>
               {projectStatusLabel(statusKey)}
             </Badge>
+            <ProjectTypeBadge projectType={project.projectType} />
             <Badge className={HEALTH_BADGE[healthKey] ?? HEALTH_BADGE.idle}>
               {healthLabel(healthKey)}
             </Badge>

@@ -146,6 +146,11 @@ export async function readAttachmentUpload(req, url) {
       buffer: parsed.file.buffer,
       taskId: parsed.fields.taskId || url.searchParams.get('taskId') || null,
       projectId: parsed.fields.projectId || url.searchParams.get('projectId') || null,
+      clientVisible:
+        parsed.fields.clientVisible === 'true' ||
+        parsed.fields.clientVisible === '1' ||
+        url.searchParams.get('clientVisible') === 'true' ||
+        url.searchParams.get('clientVisible') === '1',
       id: parsed.fields.id || url.searchParams.get('id') || undefined,
     }
   }
@@ -169,6 +174,7 @@ export async function readAttachmentUpload(req, url) {
       buffer,
       taskId: body.taskId ?? null,
       projectId: body.projectId ?? null,
+      clientVisible: Boolean(body.clientVisible),
       id: body.id || undefined,
     }
   }
@@ -189,6 +195,8 @@ export async function readAttachmentUpload(req, url) {
     buffer,
     taskId: url.searchParams.get('taskId') || null,
     projectId: url.searchParams.get('projectId') || null,
+    clientVisible:
+      url.searchParams.get('clientVisible') === 'true' || url.searchParams.get('clientVisible') === '1',
     id: url.searchParams.get('id') || undefined,
   }
 }

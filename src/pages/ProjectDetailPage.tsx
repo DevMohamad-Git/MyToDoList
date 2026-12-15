@@ -1,35 +1,29 @@
-import { useReactiveQuery } from '@/hooks/useReactiveQuery'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   CalendarDots,
-  CheckCircle,
-  Circle,
   Copy,
+  CurrencyDollar,
   DownloadSimple,
-  Flag,
-  MagnifyingGlass,
+  FileText,
+  FolderOpen,
+  NotePencil,
   Plus,
   ShareNetwork,
   Target,
   Trash,
-  X,
 } from '@phosphor-icons/react'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
-import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
-import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
-import { TaskRow } from '@/components/tasks/TaskRow'
+import { ProjectTasksTab } from '@/components/projects/ProjectTasksTab'
+import { ProjectTypeBadge, ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
 import {
   Badge,
   Button,
   Card,
   CardBody,
-  CardHeader,
-  ConfirmDialog,
   EmptyState,
   Field,
-  IconButton,
   Input,
   JalaliDatePicker,
   LoadingState,
@@ -38,19 +32,22 @@ import {
   OptionSelect,
   PageHeader,
   PriorityBadge,
-  ProgressBar,
-  SegmentedControl,
   Select,
   StatTile,
+  Tabs,
   Textarea,
+  Toggle,
   toast,
+  type TabDef,
 } from '@/components/ui'
 import {
   ENTITY_COLORS,
   PROJECT_STATUS_CLASS,
 } from '@/config/constants'
-import { goalRepo } from '@/storage/goalRepo'
+import { useReactiveQuery } from '@/hooks/useReactiveQuery'
+import { priorityLabel, projectStatusLabel, projectTypeLabel, useT } from '@/i18n'
 import { projectStats } from '@/services/progress'
+import { goalRepo } from '@/storage/goalRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import { timeRepo } from '@/storage/timeRepo'
@@ -58,39 +55,34 @@ import { useWorkspaceId } from '@/stores/workspace'
 import {
   PRIORITIES,
   PROJECT_STATUSES,
+  PROJECT_TYPES,
   type ID,
   type Priority,
   type Project,
   type ProjectStatus,
+  type ProjectType,
   type Task,
 } from '@/types'
+import { cn } from '@/utils/cn'
 import { formatDate, formatDuration, fromDateInput } from '@/utils/date'
-import { newId } from '@/utils/id'
 import { copyProjectSummary, downloadProjectSummary } from '@/utils/exportProject'
-import { priorityLabel, projectStatusLabel, useT } from '@/i18n'
+
+export type ProjectHubTab = 'overview' | 'tasks' | 'finance' | 'docs' | 'files' | 'report'
+
+const VALID_TABS = new Set<ProjectHubTab>(['overview', 'tasks', 'finance', 'docs', 'files', 'report'])
 
 /**
- * One project: its numbers, milestones and task list on a single surface.
- * Progress is always derived through `projectStats`, never stored, so it cannot
- * drift from the tasks it summarises.
+ * One project hub: overview, tasks & milestones, optional finance, docs, files, and reports.
  */
 export function ProjectDetailPage() {
   const t = useT()
   const { projectId } = useParams<{ projectId: ID }>()
+  const [searchParams, setSearchParams] = useSearchParams()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
 
   const [quickAddOpen, setQuickAddOpen] = useState(false)
-  const [editingId, setEditingId] = useState<ID | null>(null)
-  const [deleting, setDeleting] = useState<Task | null>(null)
   const [editOpen, setEditOpen] = useState(false)
-
-  // Milestones input state
-  const [milestoneTitle, setMilestoneTitle] = useState('')
-  const [milestoneDueDate, setMilestoneDueDate] = useState('')
-
-  // Task search state
-  const [taskSearch, setTaskSearch] = useState('')
 
   const project = useReactiveQuery(
     async () => (projectId ? ((await projectRepo.get(projectId)) ?? null) : null),
@@ -116,13 +108,13 @@ export function ProjectDetailPage() {
     { entities: ['timeEntry'], workspaceId },
   )
 
-  // Linked goals query
-  const goals = useReactiveQuery(
-    () => goalRepo.list(workspaceId),
-    [workspaceId],
-    undefined,
-    { entities: ['goal'], workspaceId },
-  ) ?? []
+  const goals =
+    useReactiveQuery(
+      () => goalRepo.list(workspaceId),
+      [workspaceId],
+      undefined,
+      { entities: ['goal'], workspaceId },
+    ) ?? []
 
   const linkedGoals = useMemo(
     () =>
@@ -137,20 +129,43 @@ export function ProjectDetailPage() {
     [project, tasks, minutes],
   )
 
-  const [taskView, setTaskView] = useState<'open' | 'all'>('open')
-  const visibleTasks = useMemo(() => {
-    let list =
-      taskView === 'open'
-        ? tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled')
-        : tasks
+  const rawTabParam = searchParams.get('tab') as ProjectHubTab | null
+  const requestedTab: ProjectHubTab =
+    rawTabParam && VALID_TABS.has(rawTabParam) ? rawTabParam : 'overview'
+  const financeEnabled = Boolean(project?.hasFinance)
+  const activeTab: ProjectHubTab =
+    requestedTab === 'finance' && project && !financeEnabled ? 'overview' : requestedTab
 
-    if (taskSearch.trim()) {
-      const q = taskSearch.trim().toLowerCase()
-      list = list.filter((t) => t.title.toLowerCase().includes(q) || t.notes?.toLowerCase().includes(q))
+  useEffect(() => {
+    if (!project) return
+    if (rawTabParam === 'finance' && !project.hasFinance) {
+      const next = new URLSearchParams(searchParams)
+      next.set('tab', 'overview')
+      setSearchParams(next, { replace: true })
     }
+  }, [project, rawTabParam, searchParams, setSearchParams])
 
+  function handleTabChange(nextTab: ProjectHubTab) {
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', nextTab)
+    setSearchParams(next, { replace: true })
+  }
+
+  const tabs: TabDef<ProjectHubTab>[] = useMemo(() => {
+    const list: TabDef<ProjectHubTab>[] = [
+      { value: 'overview', label: t('projectTabOverview') },
+      { value: 'tasks', label: t('projectTabTasks'), count: tasks.length },
+    ]
+    if (financeEnabled) {
+      list.push({ value: 'finance', label: t('projectTabFinance') })
+    }
+    list.push(
+      { value: 'docs', label: t('projectTabDocs') },
+      { value: 'files', label: t('projectTabFiles') },
+      { value: 'report', label: t('projectTabReport') },
+    )
     return list
-  }, [tasks, taskView, taskSearch])
+  }, [t, tasks.length, financeEnabled])
 
   if (!projectId) return null
   if (project === undefined) return <LoadingState label={t('projectDetailLoading')} />
@@ -168,58 +183,12 @@ export function ProjectDetailPage() {
     )
   }
 
-  async function toggle(task: Task) {
-    const next = await taskRepo.toggleComplete(task.id)
-    if (next?.status === 'completed') toast.success(t('toastCompleted', { title: next.title }))
-  }
-
-  async function confirmDelete() {
-    if (!deleting) return
-    const target = deleting
-    const impact = await taskRepo.remove(target.id)
-    toast.warning(
-      impact.tasks > 1
-        ? t('toastDeletedSubtasks', { title: target.title, n: impact.tasks - 1 })
-        : t('toastDeleted', { title: target.title }),
-      {
-        label: t('toastUndo'),
-        onClick: () => {
-          void taskRepo.restore(impact.snapshot ?? target).then(() => {
-            toast.success(t('toastRestored', { title: target.title }))
-          })
-        },
-      },
-    )
-    setDeleting(null)
-  }
-
-  async function addMilestone() {
-    if (!milestoneTitle.trim() || !project) return
-    const milestonesList = Array.isArray(project.milestones) ? project.milestones : []
-    await projectRepo.setMilestones(project.id, [
-      ...milestonesList,
-      {
-        id: newId(),
-        title: milestoneTitle.trim(),
-        completed: false,
-        dueDate: milestoneDueDate ? new Date(`${milestoneDueDate}T12:00:00`).toISOString() : null,
-        completedAt: null,
-        order: milestonesList.length,
-      },
-    ])
-    setMilestoneTitle('')
-    setMilestoneDueDate('')
-    toast.success(t('projectDetailMilestoneAdded'))
-  }
-
-  const milestonesList = Array.isArray(project.milestones) ? project.milestones : []
-
   return (
     <>
       <div className="mb-4">
         <Link
           to="/projects"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-accent transition-colors"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-accent"
         >
           <ArrowLeft className="size-3 rtl:rotate-180" />
           {t('projectDetailBack')}
@@ -259,7 +228,15 @@ export function ProjectDetailPage() {
             <Button variant="outline" onClick={() => setEditOpen(true)}>
               {t('projectDetailEdit')}
             </Button>
-            <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (activeTab !== 'tasks') {
+                  handleTabChange('tasks')
+                }
+                setQuickAddOpen(true)
+              }}
+            >
               <Plus className="size-4" />
               {t('projectDetailAddTask')}
             </Button>
@@ -270,6 +247,7 @@ export function ProjectDetailPage() {
           <Badge className={PROJECT_STATUS_CLASS[project.status]}>
             {projectStatusLabel(project.status)}
           </Badge>
+          <ProjectTypeBadge projectType={project.projectType} />
           <PriorityBadge priority={project.priority} />
           {project.deadline ? (
             <Badge>
@@ -280,286 +258,156 @@ export function ProjectDetailPage() {
         </div>
       </PageHeader>
 
-      {/* Linked Goals Banner */}
-      {linkedGoals.length > 0 ? (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/70 p-3 text-xs">
-          <span className="flex items-center gap-1.5 font-medium text-foreground">
-            <Target className="size-3.5 text-accent" />
-            {linkedGoals.length > 1 ? t('projectDetailLinkedGoals') : t('projectDetailLinkedGoal')}
-          </span>
-          {linkedGoals.map((g) => (
-            <Link
-              key={g.id}
-              to="/goals"
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground hover:border-accent hover:text-accent transition-colors"
-            >
-              <span className="size-2 rounded-full" style={{ backgroundColor: g.color }} />
-              <span className="font-medium">{g.title}</span>
-            </Link>
-          ))}
-        </div>
-      ) : null}
+      {/* Hub Tab Bar */}
+      <div className="mb-5">
+        <Tabs value={activeTab} tabs={tabs} onChange={handleTabChange} />
+      </div>
 
-      {stats ? (
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <StatTile
-            label={t('projectDetailStatProgress')}
-            value={<span dir="ltr">{`${Math.round(stats.progress)}%`}</span>}
-            tone="accent"
-            hint={
-              stats.totalMilestones > 0
-                ? t('projectDetailStatProgressMilestones', {
-                    done: stats.completedMilestones,
-                    total: stats.totalMilestones,
-                  })
-                : t('projectDetailStatProgressFromTasks')
-            }
-          />
-          <StatTile
-            label={t('projectDetailStatOpenTasks')}
-            value={<span dir="ltr">{stats.openTasks}</span>}
-            hint={t('projectDetailStatTotalTasks', { total: stats.totalTasks })}
-          />
-          <StatTile
-            label={t('projectDetailStatOverdue')}
-            value={<span dir="ltr">{stats.overdueTasks}</span>}
-            tone={stats.overdueTasks > 0 ? 'danger' : 'default'}
-            hint={
-              stats.blockedTasks > 0
-                ? t('projectDetailStatBlocked', { n: stats.blockedTasks })
-                : t('projectDetailStatNothingLate')
-            }
-          />
-          <StatTile
-            label={t('projectDetailStatRemaining')}
-            value={formatDuration(stats.remainingEstimateMinutes)}
-            hint={t('projectDetailStatTotalEstimate', {
-              total: formatDuration(stats.estimatedMinutes),
-            })}
-          />
-          <StatTile
-            label={t('projectDetailStatTracked')}
-            value={formatDuration(minutes ?? 0)}
-            hint={
-              stats.estimateAccuracy != null
-                ? t('projectDetailStatAccuracy', {
-                    p: Math.round(stats.estimateAccuracy * 100),
-                  })
-                : t('projectDetailStatNoAccuracy')
-            }
-          />
-        </div>
-      ) : null}
-
-      <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        {/* ---------------------------------------------------------- tasks -- */}
-        <Card>
-          <CardHeader
-            title={t('projectDetailTasksTitle')}
-            description={t('projectDetailTasksShown', { n: visibleTasks.length })}
-            icon={<Flag className="size-4" />}
-            actions={
-              <div className="flex items-center gap-2">
-                <div className="relative w-36 sm:w-48">
-                  <MagnifyingGlass className="pointer-events-none absolute start-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={taskSearch}
-                    onChange={(e) => setTaskSearch(e.target.value)}
-                    placeholder={t('projectDetailTasksSearchPlaceholder')}
-                    className="h-7 ps-7 pe-6 text-xs"
-                  />
-                  {taskSearch ? (
-                    <button
-                      type="button"
-                      onClick={() => setTaskSearch('')}
-                      className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  ) : null}
-                </div>
-                <SegmentedControl
-                  value={taskView}
-                  options={[
-                    { value: 'open', label: t('projectDetailTasksViewOpen') },
-                    { value: 'all', label: t('projectDetailTasksViewAll') },
-                  ]}
-                  onChange={setTaskView}
-                />
-              </div>
-            }
-          />
-          {visibleTasks.length === 0 ? (
-            <CardBody>
-              <EmptyState
-                icon={<Flag className="size-6" />}
-                title={
-                  taskSearch
-                    ? t('projectDetailTasksEmptySearch')
-                    : t('projectDetailTasksEmptyDefault')
-                }
-                description={
-                  taskSearch
-                    ? t('projectDetailTasksEmptySearchDesc')
-                    : t('projectDetailTasksEmptyDefaultDesc')
-                }
-                action={
-                  taskSearch ? (
-                    <Button variant="outline" size="sm" onClick={() => setTaskSearch('')}>
-                      {t('projectDetailClearSearch')}
-                    </Button>
-                  ) : (
-                    <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
-                      <Plus className="size-4" />
-                      {t('projectDetailAddTask')}
-                    </Button>
-                  )
-                }
-              />
-            </CardBody>
-          ) : (
-            <div>
-              {visibleTasks.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  project={project}
-                  onToggle={toggle}
-                  onOpen={(t) => setEditingId(t.id)}
-                  onEdit={(t) => setEditingId(t.id)}
-                  onDelete={setDeleting}
-                />
+      {/* Tab Content */}
+      {activeTab === 'overview' ? (
+        <div className="space-y-4">
+          {linkedGoals.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/70 p-3 text-xs">
+              <span className="flex items-center gap-1.5 font-medium text-foreground">
+                <Target className="size-3.5 text-accent" />
+                {linkedGoals.length > 1 ? t('projectDetailLinkedGoals') : t('projectDetailLinkedGoal')}
+              </span>
+              {linkedGoals.map((g) => (
+                <Link
+                  key={g.id}
+                  to="/goals"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-accent hover:text-accent"
+                >
+                  <span className="size-2 rounded-full" style={{ backgroundColor: g.color }} />
+                  <span className="font-medium">{g.title}</span>
+                </Link>
               ))}
-            </div>
-          )}
-        </Card>
-
-        {/* ----------------------------------------------------- milestones -- */}
-        <Card>
-          <CardHeader
-            title={t('projectDetailMilestonesTitle')}
-            description={
-              milestonesList.length === 0
-                ? t('projectDetailMilestonesNone')
-                : t('projectDetailMilestonesDone', {
-                    done: milestonesList.filter((m) => m.completed).length,
-                    total: milestonesList.length,
-                  })
-            }
-            icon={<CheckCircle className="size-4" />}
-          />
-          {milestonesList.length > 0 ? (
-            <div className="border-b border-border px-4 py-3">
-              <ProgressBar value={stats?.milestoneProgress ?? 0} color={project.color} />
             </div>
           ) : null}
 
-          <div className="divide-y divide-border">
-            {milestonesList.map((milestone) => {
-              const isOverdue =
-                !milestone.completed &&
-                milestone.dueDate &&
-                new Date(milestone.dueDate) < new Date()
-
-              return (
-                <div key={milestone.id} className="flex items-center gap-2.5 px-4 py-2.5">
-                  <button
-                    type="button"
-                    aria-label={
-                      milestone.completed
-                        ? t('projectDetailMilestoneReopenAria')
-                        : t('projectDetailMilestoneCompleteAria')
-                    }
-                    onClick={() => void projectRepo.toggleMilestone(project.id, milestone.id)}
-                    className="shrink-0 text-muted-foreground transition-colors hover:text-accent"
-                  >
-                    {milestone.completed ? (
-                      <CheckCircle className="size-4 text-emerald-400" />
-                    ) : (
-                      <Circle className="size-4" />
-                    )}
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className={
-                        milestone.completed
-                          ? 'block truncate text-sm text-muted-foreground line-through'
-                          : 'block truncate text-sm'
-                      }
-                    >
-                      {milestone.title}
-                    </span>
-                    {milestone.dueDate ? (
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <CalendarDots className="size-3" />
-                        <span className={isOverdue ? 'text-rose-400 font-medium' : ''}>
-                          {t('projectsDue', { date: formatDate(milestone.dueDate) })}
-                          {isOverdue ? ` ${t('projectsDueOverdue')}` : ''}
-                        </span>
-                      </div>
-                    ) : null}
-                  </div>
-                  <IconButton
-                    label={t('projectDetailMilestoneRemoveAria')}
-                    onClick={() =>
-                      void projectRepo.setMilestones(
-                        project.id,
-                        milestonesList.filter((m) => m.id !== milestone.id),
-                      )
-                    }
-                  >
-                    <X className="size-3.5" />
-                  </IconButton>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Add Milestone Form with Jalali Date Picker */}
-          <div className="flex flex-col gap-2 border-t border-border p-3 bg-muted/20">
-            <Input
-              value={milestoneTitle}
-              placeholder={t('projectDetailMilestonePlaceholder')}
-              className="h-8 text-xs"
-              onChange={(e) => setMilestoneTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void addMilestone()
-              }}
-            />
-            <div className="flex items-center gap-2">
-              <div className="flex-1">
-                <JalaliDatePicker
-                  value={milestoneDueDate}
-                  placeholder={t('projectDetailMilestoneDateOptional')}
-                  onChange={(v) => setMilestoneDueDate(v)}
-                />
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void addMilestone()}
-                disabled={!milestoneTitle.trim()}
-              >
-                {t('projectDetailMilestoneAddBtn')}
-              </Button>
+          {stats ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <StatTile
+                label={t('projectDetailStatProgress')}
+                value={<span dir="ltr">{`${Math.round(stats.progress)}%`}</span>}
+                tone="accent"
+                hint={
+                  stats.totalMilestones > 0
+                    ? t('projectDetailStatProgressMilestones', {
+                        done: stats.completedMilestones,
+                        total: stats.totalMilestones,
+                      })
+                    : t('projectDetailStatProgressFromTasks')
+                }
+              />
+              <StatTile
+                label={t('projectDetailStatOpenTasks')}
+                value={<span dir="ltr">{stats.openTasks}</span>}
+                hint={t('projectDetailStatTotalTasks', { total: stats.totalTasks })}
+              />
+              <StatTile
+                label={t('projectDetailStatOverdue')}
+                value={<span dir="ltr">{stats.overdueTasks}</span>}
+                tone={stats.overdueTasks > 0 ? 'danger' : 'default'}
+                hint={
+                  stats.blockedTasks > 0
+                    ? t('projectDetailStatBlocked', { n: stats.blockedTasks })
+                    : t('projectDetailStatNothingLate')
+                }
+              />
+              <StatTile
+                label={t('projectDetailStatRemaining')}
+                value={formatDuration(stats.remainingEstimateMinutes)}
+                hint={t('projectDetailStatTotalEstimate', {
+                  total: formatDuration(stats.estimatedMinutes),
+                })}
+              />
+              <StatTile
+                label={t('projectDetailStatTracked')}
+                value={formatDuration(minutes ?? 0)}
+                hint={
+                  stats.estimateAccuracy != null
+                    ? t('projectDetailStatAccuracy', {
+                        p: Math.round(stats.estimateAccuracy * 100),
+                      })
+                    : t('projectDetailStatNoAccuracy')
+                }
+              />
             </div>
-          </div>
-        </Card>
-      </div>
+          ) : null}
 
-      <QuickAddDialog
-        open={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
-        defaultProjectId={project.id}
-      />
-      <TaskEditorModal taskId={editingId} open={editingId != null} onClose={() => setEditingId(null)} />
-      <ConfirmDialog
-        open={deleting != null}
-        onClose={() => setDeleting(null)}
-        onConfirm={confirmDelete}
-        title={t('projectDetailDeleteTaskTitle')}
-        message={deleting ? t('projectDetailDeleteTaskMsg', { title: deleting.title }) : null}
-      />
+          <Card>
+            <CardBody className="flex flex-wrap items-center justify-between gap-3 py-4">
+              <div className="text-sm text-muted-foreground">
+                {t('projectDetailTasksShown', { n: tasks.length })}
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => handleTabChange('tasks')}>
+                {t('projectOverviewGoToTasks')}
+              </Button>
+            </CardBody>
+          </Card>
+        </div>
+      ) : null}
+
+      {activeTab === 'tasks' ? (
+        <ProjectTasksTab
+          project={project}
+          tasks={tasks}
+          stats={stats}
+          quickAddOpen={quickAddOpen}
+          onOpenQuickAdd={() => setQuickAddOpen(true)}
+          onCloseQuickAdd={() => setQuickAddOpen(false)}
+        />
+      ) : null}
+
+      {activeTab === 'finance' && financeEnabled ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon={<CurrencyDollar className="size-7" />}
+              title={t('projectTabPlaceholderTitle', { tab: t('projectTabFinance') })}
+              description={t('projectTabPlaceholderDesc')}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {activeTab === 'docs' ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon={<NotePencil className="size-7" />}
+              title={t('projectTabPlaceholderTitle', { tab: t('projectTabDocs') })}
+              description={t('projectTabPlaceholderDesc')}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {activeTab === 'files' ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon={<FolderOpen className="size-7" />}
+              title={t('projectTabPlaceholderTitle', { tab: t('projectTabFiles') })}
+              description={t('projectTabPlaceholderDesc')}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {activeTab === 'report' ? (
+        <Card>
+          <CardBody>
+            <EmptyState
+              icon={<FileText className="size-7" />}
+              title={t('projectTabPlaceholderTitle', { tab: t('projectTabReport') })}
+              description={t('projectTabPlaceholderDesc')}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
       <EditProjectModal
         open={editOpen}
         onClose={() => setEditOpen(false)}
@@ -590,11 +438,30 @@ function EditProjectModal({
   const [color, setColor] = useState(project.color)
   const [status, setStatus] = useState<ProjectStatus>(project.status)
   const [priority, setPriority] = useState<Priority>(project.priority)
+  const [projectType, setProjectType] = useState<ProjectType>(project.projectType ?? 'personal')
+  const [hasFinance, setHasFinance] = useState<boolean>(Boolean(project.hasFinance))
+  const [clientName, setClientName] = useState(project.clientName ?? '')
+  const [clientContact, setClientContact] = useState(project.clientContact ?? '')
   const [deadline, setDeadline] = useState(
     project.deadline ? formatDate(project.deadline, 'yyyy-MM-dd') : '',
   )
   const [busy, setBusy] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setName(project.name)
+      setDescription(project.description)
+      setColor(project.color)
+      setStatus(project.status)
+      setPriority(project.priority)
+      setProjectType(project.projectType ?? 'personal')
+      setHasFinance(Boolean(project.hasFinance))
+      setClientName(project.clientName ?? '')
+      setClientContact(project.clientContact ?? '')
+      setDeadline(project.deadline ? formatDate(project.deadline, 'yyyy-MM-dd') : '')
+    }
+  }, [open, project])
 
   async function submit() {
     if (!name.trim()) return
@@ -606,6 +473,10 @@ function EditProjectModal({
         color,
         status,
         priority,
+        projectType,
+        hasFinance,
+        clientName: clientName.trim(),
+        clientContact: clientContact.trim(),
         deadline: deadline ? fromDateInput(deadline) : null,
       })
       toast.success(t('projectsToastUpdated'))
@@ -653,6 +524,64 @@ function EditProjectModal({
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('projectsFieldType')}>
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('projectsFieldType')}>
+                {PROJECT_TYPES.map((pt) => {
+                  const selected = projectType === pt
+                  return (
+                    <button
+                      key={pt}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setProjectType(pt)}
+                      className={cn(
+                        'flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-medium transition-colors cursor-pointer',
+                        selected
+                          ? 'border-accent bg-accent/12 text-accent'
+                          : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                      )}
+                    >
+                      <ProjectTypeIcon type={pt} className="size-3.5 shrink-0" />
+                      <span className="truncate">{projectTypeLabel(pt)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </Field>
+            <div className="flex flex-col justify-center rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+              <Toggle
+                checked={hasFinance}
+                onChange={setHasFinance}
+                label={t('projectsFieldHasFinance')}
+                description={t('projectsFieldHasFinanceDesc')}
+                className="w-full py-0"
+              />
+              {!hasFinance ? (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
+                  {t('projectsFieldHasFinanceHiddenHint')}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('projectsFieldClientName')} htmlFor="ep-client-name">
+              <Input
+                id="ep-client-name"
+                value={clientName}
+                placeholder={t('projectsFieldClientNamePlaceholder')}
+                onChange={(e) => setClientName(e.target.value)}
+              />
+            </Field>
+            <Field label={t('projectsFieldClientContact')} htmlFor="ep-client-contact">
+              <Input
+                id="ep-client-contact"
+                value={clientContact}
+                placeholder={t('projectsFieldClientContactPlaceholder')}
+                onChange={(e) => setClientContact(e.target.value)}
+              />
+            </Field>
+          </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={t('projectsFieldStatus')}>
               <Select

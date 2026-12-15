@@ -28,7 +28,7 @@ const HEALTH_STORAGE_CACHE_TTL_MS = 5_000
 /**
  * Create the main HTTP request handler + initialized SQLite database for FlowOS (Stage 2).
  */
-export function createFlowOSApp(options = {}) {
+export async function createFlowOSApp(options = {}) {
   const distDir = options.distDir ? path.resolve(options.distDir) : resolveDistDir(PROJECT_ROOT)
   const rawDataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir()
   const version = options.version || readAppVersion(PROJECT_ROOT)
@@ -42,7 +42,7 @@ export function createFlowOSApp(options = {}) {
 
   let dbHandle
   try {
-    dbHandle = openFlowDatabase(dataDir)
+    dbHandle = await openFlowDatabase(dataDir)
   } catch (err) {
     releaseDataDirLock?.()
     throw err
@@ -222,7 +222,12 @@ export function createFlowOSApp(options = {}) {
 }
 
 export function createFlowOSHandler(options = {}) {
-  return createFlowOSApp(options).handler
+  let appPromise = null
+  return async function handler(req, res) {
+    if (!appPromise) appPromise = createFlowOSApp(options)
+    const app = await appPromise
+    return app.handler(req, res)
+  }
 }
 
 function listenOnHost(handler, port, host) {
@@ -261,7 +266,7 @@ function listenOnHost(handler, port, host) {
  */
 export async function startFlowOSServer(options = {}) {
   const port = options.port ?? DEFAULT_PORT
-  const app = createFlowOSApp(options)
+  const app = await createFlowOSApp(options)
   const servers = []
   const hosts = []
 

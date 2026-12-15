@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS projects (
   manualProgress REAL,
   tags TEXT NOT NULL DEFAULT '[]',
   milestones TEXT NOT NULL DEFAULT '[]',
+  projectType TEXT NOT NULL DEFAULT 'personal',
+  hasFinance INTEGER NOT NULL DEFAULT 0,
+  contractAmount INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  clientContact TEXT NOT NULL DEFAULT '',
   "order" INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL,
@@ -140,6 +145,7 @@ CREATE TABLE IF NOT EXISTS attachments (
   storage TEXT NOT NULL DEFAULT 'filesystem',
   blobKey TEXT,
   filePath TEXT,
+  clientVisible INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_workspace ON attachments(workspaceId);

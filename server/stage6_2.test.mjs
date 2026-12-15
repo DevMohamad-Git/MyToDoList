@@ -34,11 +34,11 @@ describe('FlowOS Phase 6 Step 6-2: indexes, non-blocking backups, async scans & 
     return { distDir, dataDir }
   }
 
-  it('creates the 3 composite SQLite indexes in sqlite_master safely on new and existing databases', () => {
+  it('creates the 3 composite SQLite indexes in sqlite_master safely on new and existing databases', async () => {
     const { dataDir } = setupTempPaths()
     fs.mkdirSync(dataDir, { recursive: true })
 
-    const first = openFlowDatabase(dataDir)
+    const first = await openFlowDatabase(dataDir)
     const indexesFirst = first.db
       .prepare("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
       .all()
@@ -59,7 +59,7 @@ describe('FlowOS Phase 6 Step 6-2: indexes, non-blocking backups, async scans & 
     first.close()
 
     // Re-opening an existing DB with CREATE INDEX IF NOT EXISTS remains idempotent
-    const second = openFlowDatabase(dataDir)
+    const second = await openFlowDatabase(dataDir)
     const countRows = second.db
       .prepare(
         "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_tasks_ws_archived_status', 'idx_timeEntries_ws_project', 'idx_focusSessions_ws_project')",

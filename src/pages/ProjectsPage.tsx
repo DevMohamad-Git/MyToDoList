@@ -27,6 +27,7 @@ import {
   Select,
   StatTile,
   Textarea,
+  Toggle,
   toast,
 } from '@/components/ui'
 import { ENTITY_COLORS } from '@/config/constants'
@@ -37,11 +38,13 @@ import { useWorkspaceId } from '@/stores/workspace'
 import {
   PRIORITIES,
   PROJECT_STATUSES,
+  PROJECT_TYPES,
   type Goal,
   type ID,
   type Priority,
   type Project,
   type ProjectStatus,
+  type ProjectType,
 } from '@/types'
 import { cn } from '@/utils/cn'
 import { formatDuration } from '@/utils/date'
@@ -50,8 +53,9 @@ import { useProjectsData } from '@/hooks/useProjectsData'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
 import { ProjectCard } from '@/components/projects/ProjectCard'
 import { ProjectKanban } from '@/components/projects/ProjectKanban'
+import { ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary'
-import { priorityLabel, projectStatusLabel, useT } from '@/i18n'
+import { priorityLabel, projectStatusLabel, projectTypeLabel, useT } from '@/i18n'
 
 type StatusFilter = 'active' | 'planning' | 'on_hold' | 'completed' | 'all'
 type SortBy = 'order' | 'deadline_asc' | 'progress_desc' | 'progress_asc' | 'priority_desc' | 'name_asc'
@@ -79,6 +83,7 @@ function ProjectsPageContent() {
   const { loading, data } = useProjectsData(workspaceId)
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
+  const [typeFilter, setTypeFilter] = useState<'all' | ProjectType>('all')
   const [healthFilter, setHealthFilter] = useState<'on_track' | 'needs_attention' | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<SortBy>('order')
@@ -113,6 +118,11 @@ function ProjectsPageContent() {
       result = result.filter((p) => p && p.status === 'on_hold')
     } else if (statusFilter === 'completed') {
       result = result.filter((p) => p && p.status === 'completed')
+    }
+
+    // Project type filtering
+    if (typeFilter !== 'all') {
+      result = result.filter((p) => p && (p.projectType ?? 'personal') === typeFilter)
     }
 
     // Health filtering from interactive stat tiles
@@ -168,7 +178,7 @@ function ProjectsPageContent() {
     })
 
     return result
-  }, [projects, statusFilter, healthFilter, searchQuery, sortBy, statsById])
+  }, [projects, statusFilter, typeFilter, healthFilter, searchQuery, sortBy, statsById])
 
   const handleMarkCompleted = useCallback(async (project: Project) => {
     await projectRepo.update(project.id, { status: 'completed' })
@@ -350,6 +360,21 @@ function ProjectsPageContent() {
             ) : null}
           </div>
 
+          {/* Project Type Filter */}
+          <Select
+            value={typeFilter}
+            aria-label={t('projectsFieldType')}
+            onChange={(e) => setTypeFilter(e.target.value as 'all' | ProjectType)}
+            className="h-9 w-auto min-w-32 text-xs shrink-0"
+          >
+            <option value="all">{t('projectsFilterTypeAll')}</option>
+            {PROJECT_TYPES.map((pt) => (
+              <option key={pt} value={pt}>
+                {projectTypeLabel(pt)}
+              </option>
+            ))}
+          </Select>
+
           {/* Sort Dropdown */}
           <div className="flex items-center gap-1.5 shrink-0">
             <ArrowsDownUp className="size-3.5 text-muted-foreground" />
@@ -463,6 +488,9 @@ export function CreateProjectModal({
   const [color, setColor] = useState(ENTITY_COLORS[0])
   const [status, setStatus] = useState<ProjectStatus>(defaultStatus)
   const [priority, setPriority] = useState<Priority>('medium')
+  const [projectType, setProjectType] = useState<ProjectType>('personal')
+  const [hasFinance, setHasFinance] = useState(false)
+  const [financeManuallyToggled, setFinanceManuallyToggled] = useState(false)
   const [deadline, setDeadline] = useState('')
   const [selectedGoalIds, setSelectedGoalIds] = useState<ID[]>([])
   const [busy, setBusy] = useState(false)
@@ -484,9 +512,19 @@ export function CreateProjectModal({
     if (open) {
       setStatus(defaultStatus)
       setPriority('medium')
+      setProjectType('personal')
+      setHasFinance(false)
+      setFinanceManuallyToggled(false)
       setSelectedGoalIds([])
     }
   }, [open, defaultStatus])
+
+  function handleTypeChange(nextType: ProjectType) {
+    setProjectType(nextType)
+    if (!financeManuallyToggled) {
+      setHasFinance(nextType === 'client')
+    }
+  }
 
   async function submit() {
     if (!name.trim()) return
@@ -498,6 +536,8 @@ export function CreateProjectModal({
         color,
         status,
         priority,
+        projectType,
+        hasFinance,
         deadline: deadline ? new Date(`${deadline}T12:00:00`).toISOString() : null,
       })
       if (selectedGoalIds.length > 0) {
@@ -508,6 +548,9 @@ export function CreateProjectModal({
       setDescription('')
       setStatus(defaultStatus)
       setPriority('medium')
+      setProjectType('personal')
+      setHasFinance(false)
+      setFinanceManuallyToggled(false)
       setDeadline('')
       setSelectedGoalIds([])
       onClose()
@@ -552,6 +595,44 @@ export function CreateProjectModal({
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('projectsFieldType')}>
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('projectsFieldType')}>
+              {PROJECT_TYPES.map((pt) => {
+                const selected = projectType === pt
+                return (
+                  <button
+                    key={pt}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleTypeChange(pt)}
+                    className={cn(
+                      'flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-medium transition-colors cursor-pointer',
+                      selected
+                        ? 'border-accent bg-accent/12 text-accent'
+                        : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40',
+                    )}
+                  >
+                    <ProjectTypeIcon type={pt} className="size-3.5 shrink-0" />
+                    <span className="truncate">{projectTypeLabel(pt)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </Field>
+          <div className="flex items-center rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+            <Toggle
+              checked={hasFinance}
+              onChange={(checked) => {
+                setFinanceManuallyToggled(true)
+                setHasFinance(checked)
+              }}
+              label={t('projectsFieldHasFinance')}
+              description={t('projectsFieldHasFinanceDesc')}
+              className="w-full py-0"
+            />
+          </div>
+        </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={t('projectsFieldStatus')} htmlFor="np-status">
             <Select

@@ -86,6 +86,11 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
       manualProgress: r.manualProgress ?? null,
       tags: parseJson(r.tags, []),
       milestones: parseJson(r.milestones, []),
+      projectType: r.projectType ?? 'personal',
+      hasFinance: Boolean(r.hasFinance),
+      contractAmount: r.contractAmount ?? null,
+      clientName: r.clientName ?? '',
+      clientContact: r.clientContact ?? '',
       order: Number(r.order ?? 0),
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -303,6 +308,7 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
       storage: r.storage,
       blobKey: r.blobKey ?? null,
       filePath: r.filePath ?? null,
+      clientVisible: Boolean(r.clientVisible),
       createdAt: r.createdAt,
     }))
 
@@ -414,7 +420,7 @@ function classifyBackupKind(filename) {
   if (filename === LATEST_BACKUP_FILENAME) return 'latest'
   if (DAILY_JSON_RE.test(filename)) return 'daily-json'
   if (DAILY_DB_RE.test(filename)) return 'daily-db'
-  if (filename.startsWith('pre-migration-')) return 'pre-migration'
+  if (filename.startsWith('pre-migration-') || filename.startsWith('pre-hub-migration-')) return 'pre-migration'
   return 'other'
 }
 
