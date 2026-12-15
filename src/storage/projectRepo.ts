@@ -11,6 +11,8 @@ import type {
   Project,
   ProjectExpense,
   ProjectInstallment,
+  ProjectLink,
+  ProjectNote,
   ProjectStatus,
   Task,
   TimeEntry,
@@ -146,13 +148,17 @@ export const projectRepo = {
     timeEntries: number
     installments: number
     expenses: number
+    links: number
+    notes: number
   }> {
     const project = await projectRepo.get(id)
-    if (!project) return { tasks: 0, attachments: 0, timeEntries: 0, installments: 0, expenses: 0 }
+    if (!project) {
+      return { tasks: 0, attachments: 0, timeEntries: 0, installments: 0, expenses: 0, links: 0, notes: 0 }
+    }
 
     if (isServerStorage()) {
       const ws = encodeURIComponent(project.workspaceId)
-      const [tasks, allAttachments, allTimeEntries, installments, expenses] = await Promise.all([
+      const [tasks, allAttachments, allTimeEntries, installments, expenses, links, notes] = await Promise.all([
         apiGet<Task[]>(`/api/workspaces/${ws}/tasks?projectId=${encodeURIComponent(id)}`),
         attachmentRepo.forWorkspace(project.workspaceId),
         apiGet<TimeEntry[]>(`/api/workspaces/${ws}/time-entries`),
@@ -161,6 +167,12 @@ export const projectRepo = {
         ),
         apiGet<ProjectExpense[]>(
           `/api/workspaces/${ws}/projects/${encodeURIComponent(id)}/expenses`,
+        ),
+        apiGet<ProjectLink[]>(
+          `/api/workspaces/${ws}/projects/${encodeURIComponent(id)}/links`,
+        ),
+        apiGet<ProjectNote[]>(
+          `/api/workspaces/${ws}/projects/${encodeURIComponent(id)}/notes`,
         ),
       ])
       const taskIds = new Set(tasks.map((t) => t.id))
@@ -174,10 +186,12 @@ export const projectRepo = {
         timeEntries,
         installments: installments.length,
         expenses: expenses.length,
+        links: links.length,
+        notes: notes.length,
       }
     }
 
-    const [tasks, allAttachments, allTimeEntries, installments, expenses] = await Promise.all([
+    const [tasks, allAttachments, allTimeEntries, installments, expenses, links, notes] = await Promise.all([
       db.tasks
         .where('[workspaceId+projectId]')
         .equals([project.workspaceId, id])
@@ -186,13 +200,15 @@ export const projectRepo = {
       db.timeEntries.where('workspaceId').equals(project.workspaceId).toArray(),
       db.projectInstallments.where('[workspaceId+projectId]').equals([project.workspaceId, id]).count(),
       db.projectExpenses.where('[workspaceId+projectId]').equals([project.workspaceId, id]).count(),
+      db.projectLinks.where('[workspaceId+projectId]').equals([project.workspaceId, id]).count(),
+      db.projectNotes.where('[workspaceId+projectId]').equals([project.workspaceId, id]).count(),
     ])
     const taskIds = tasks.map((t) => t.id)
     const attachments = allAttachments.filter(
       (a) => a.projectId === id || (a.taskId && taskIds.includes(a.taskId)),
     ).length
     const timeEntries = allTimeEntries.filter((e) => e.projectId === id).length
-    return { tasks: tasks.length, attachments, timeEntries, installments, expenses }
+    return { tasks: tasks.length, attachments, timeEntries, installments, expenses, links, notes }
   },
 
   /**
@@ -217,6 +233,8 @@ export const projectRepo = {
         db.projects,
         db.projectInstallments,
         db.projectExpenses,
+        db.projectLinks,
+        db.projectNotes,
         db.tasks,
         db.attachments,
         db.blobs,
@@ -311,6 +329,8 @@ export const projectRepo = {
 
         await db.projectInstallments.where('projectId').equals(id).delete()
         await db.projectExpenses.where('projectId').equals(id).delete()
+        await db.projectLinks.where('projectId').equals(id).delete()
+        await db.projectNotes.where('projectId').equals(id).delete()
 
         await db.projects.delete(id)
         await logActivity(

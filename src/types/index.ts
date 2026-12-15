@@ -48,6 +48,21 @@ export const EXPENSE_CATEGORIES = [
 ] as const
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number]
 
+export const PROJECT_LINK_ICONS = [
+  'github',
+  'figma',
+  'server',
+  'telegram',
+  'docs',
+  'drive',
+  'globe',
+  'other',
+] as const
+export type ProjectLinkIcon = (typeof PROJECT_LINK_ICONS)[number]
+
+export const PROJECT_NOTE_TYPES = ['normal', 'decision'] as const
+export type ProjectNoteType = (typeof PROJECT_NOTE_TYPES)[number]
+
 export const GOAL_STATUSES = ['active', 'achieved', 'paused', 'abandoned'] as const
 export type GoalStatus = (typeof GOAL_STATUSES)[number]
 
@@ -207,6 +222,32 @@ export interface ProjectExpense {
   date: ISODateTime
   description: string
   category: ExpenseCategory
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
+}
+
+export interface ProjectLink {
+  id: ID
+  workspaceId: ID
+  projectId: ID
+  title: string
+  url: string
+  icon: ProjectLinkIcon
+  order: number
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
+}
+
+export interface ProjectNote {
+  id: ID
+  workspaceId: ID
+  projectId: ID
+  title: string
+  content: string
+  noteType: ProjectNoteType
+  /** Date of note / decision / agreement as ISO-8601 string. */
+  noteDate: ISODateTime
+  pinned: boolean
   createdAt: ISODateTime
   updatedAt: ISODateTime
 }
@@ -500,6 +541,8 @@ export const ACTIVITY_TYPES = [
   'installment_added',
   'installment_received',
   'expense_added',
+  'project_note_added',
+  'project_link_added',
 ] as const
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 

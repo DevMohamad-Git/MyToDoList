@@ -172,6 +172,12 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
   const projectExpenses = db
     .prepare('SELECT id, projectId FROM projectExpenses WHERE workspaceId = ?')
     .all(workspaceId)
+  const projectLinks = db
+    .prepare('SELECT id, projectId FROM projectLinks WHERE workspaceId = ?')
+    .all(workspaceId)
+  const projectNotes = db
+    .prepare('SELECT id, projectId FROM projectNotes WHERE workspaceId = ?')
+    .all(workspaceId)
   const goals = db.prepare('SELECT id FROM goals WHERE workspaceId = ?').all(workspaceId)
   const habits = db.prepare('SELECT id FROM habits WHERE workspaceId = ?').all(workspaceId)
   const habitEntries = db.prepare('SELECT id, habitId FROM habitEntries WHERE workspaceId = ?').all(workspaceId)
@@ -313,6 +319,16 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
       orphanedFinanceRecordsCount += 1
     }
   }
+  for (const lnk of projectLinks) {
+    if (!projectIds.has(lnk.projectId)) {
+      orphanedFinanceRecordsCount += 1
+    }
+  }
+  for (const nt of projectNotes) {
+    if (!projectIds.has(nt.projectId)) {
+      orphanedFinanceRecordsCount += 1
+    }
+  }
 
   const oldActivityLogsCount = Number(
     db
@@ -339,6 +355,8 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
     projects.length +
     projectInstallments.length +
     projectExpenses.length +
+    projectLinks.length +
+    projectNotes.length +
     goals.length +
     habits.length +
     habitEntries.length +
@@ -358,6 +376,8 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
       projectsCount: projects.length,
       projectInstallmentsCount: projectInstallments.length,
       projectExpensesCount: projectExpenses.length,
+      projectLinksCount: projectLinks.length,
+      projectNotesCount: projectNotes.length,
       goalsCount: goals.length,
       habitsCount: habits.length,
       habitEntriesCount: habitEntries.length,
@@ -426,6 +446,12 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
       .all(workspaceId)
     const projectExpenses = db
       .prepare('SELECT id, projectId FROM projectExpenses WHERE workspaceId = ?')
+      .all(workspaceId)
+    const projectLinks = db
+      .prepare('SELECT id, projectId FROM projectLinks WHERE workspaceId = ?')
+      .all(workspaceId)
+    const projectNotes = db
+      .prepare('SELECT id, projectId FROM projectNotes WHERE workspaceId = ?')
       .all(workspaceId)
     const goals = db.prepare('SELECT id FROM goals WHERE workspaceId = ?').all(workspaceId)
     const habits = db.prepare('SELECT id FROM habits WHERE workspaceId = ?').all(workspaceId)
@@ -642,6 +668,18 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
           result.fixedFinanceRecords += 1
         }
       }
+      for (const lnk of projectLinks) {
+        if (!projectIds.has(lnk.projectId)) {
+          db.prepare('DELETE FROM projectLinks WHERE id = ?').run(lnk.id)
+          result.fixedFinanceRecords += 1
+        }
+      }
+      for (const nt of projectNotes) {
+        if (!projectIds.has(nt.projectId)) {
+          db.prepare('DELETE FROM projectNotes WHERE id = ?').run(nt.id)
+          result.fixedFinanceRecords += 1
+        }
+      }
     }
 
     db.prepare(
@@ -758,6 +796,8 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
   const projects = Array.isArray(bundle.projects) ? bundle.projects : []
   const projectInstallments = Array.isArray(bundle.projectInstallments) ? bundle.projectInstallments : []
   const projectExpenses = Array.isArray(bundle.projectExpenses) ? bundle.projectExpenses : []
+  const projectLinks = Array.isArray(bundle.projectLinks) ? bundle.projectLinks : []
+  const projectNotes = Array.isArray(bundle.projectNotes) ? bundle.projectNotes : []
   const goals = Array.isArray(bundle.goals) ? bundle.goals : []
   const habits = Array.isArray(bundle.habits) ? bundle.habits : []
   const tasks = Array.isArray(bundle.tasks) ? bundle.tasks : []
@@ -790,6 +830,8 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
     db.prepare('DELETE FROM goals WHERE workspaceId = ?').run(workspaceId)
     db.prepare('DELETE FROM projectInstallments WHERE workspaceId = ?').run(workspaceId)
     db.prepare('DELETE FROM projectExpenses WHERE workspaceId = ?').run(workspaceId)
+    db.prepare('DELETE FROM projectLinks WHERE workspaceId = ?').run(workspaceId)
+    db.prepare('DELETE FROM projectNotes WHERE workspaceId = ?').run(workspaceId)
     db.prepare('DELETE FROM projects WHERE workspaceId = ?').run(workspaceId)
 
     const ts = nowISO()
@@ -886,6 +928,62 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
         exp.category || 'commute_misc',
         exp.createdAt || ts,
         exp.updatedAt || ts,
+      )
+    }
+
+    const insertLink = db.prepare(
+      `INSERT INTO projectLinks (
+        id, workspaceId, projectId, title, url, icon, "order", createdAt, updatedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    for (const lnk of projectLinks) {
+      const pid = lnk.projectId ? idMap.get(lnk.projectId) : null
+      if (!pid || !knownProjectIds.has(pid)) continue
+      const rawUrl = String(lnk.url ?? '').trim()
+      if (!rawUrl) continue
+      let safeUrl = null
+      try {
+        const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUrl) ? rawUrl : `https://${rawUrl}`
+        const parsed = new URL(candidate)
+        if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname) {
+          safeUrl = parsed.href
+        }
+      } catch {
+        safeUrl = null
+      }
+      if (!safeUrl) continue
+      insertLink.run(
+        newId(),
+        workspaceId,
+        pid,
+        String(lnk.title ?? '').trim() || new URL(safeUrl).hostname,
+        safeUrl,
+        lnk.icon || 'globe',
+        Number(lnk.order ?? 0),
+        lnk.createdAt || ts,
+        lnk.updatedAt || ts,
+      )
+    }
+
+    const insertNote = db.prepare(
+      `INSERT INTO projectNotes (
+        id, workspaceId, projectId, title, content, noteType, noteDate, pinned, createdAt, updatedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    for (const nt of projectNotes) {
+      const pid = nt.projectId ? idMap.get(nt.projectId) : null
+      if (!pid || !knownProjectIds.has(pid)) continue
+      insertNote.run(
+        newId(),
+        workspaceId,
+        pid,
+        String(nt.title ?? '').trim() || 'یادداشت',
+        typeof nt.content === 'string' ? nt.content : '',
+        nt.noteType === 'decision' ? 'decision' : 'normal',
+        nt.noteDate || ts,
+        nt.pinned ? 1 : 0,
+        nt.createdAt || ts,
+        nt.updatedAt || ts,
       )
     }
 

@@ -3,6 +3,8 @@ export const EXPECTED_TABLES = Object.freeze([
   'projects',
   'projectInstallments',
   'projectExpenses',
+  'projectLinks',
+  'projectNotes',
   'tasks',
   'attachments',
   'blobs',
@@ -96,6 +98,36 @@ CREATE TABLE IF NOT EXISTS projectExpenses (
 CREATE INDEX IF NOT EXISTS idx_proj_exp_workspace ON projectExpenses(workspaceId);
 CREATE INDEX IF NOT EXISTS idx_proj_exp_project ON projectExpenses(projectId);
 CREATE INDEX IF NOT EXISTS idx_proj_exp_proj_date ON projectExpenses(projectId, date);
+
+CREATE TABLE IF NOT EXISTS projectLinks (
+  id TEXT PRIMARY KEY,
+  workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  title TEXT NOT NULL,
+  url TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'globe',
+  "order" INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proj_links_workspace ON projectLinks(workspaceId);
+CREATE INDEX IF NOT EXISTS idx_proj_links_project ON projectLinks(projectId);
+
+CREATE TABLE IF NOT EXISTS projectNotes (
+  id TEXT PRIMARY KEY,
+  workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  noteType TEXT NOT NULL DEFAULT 'normal',
+  noteDate TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proj_notes_workspace ON projectNotes(workspaceId);
+CREATE INDEX IF NOT EXISTS idx_proj_notes_project ON projectNotes(projectId);
+CREATE INDEX IF NOT EXISTS idx_proj_notes_proj_type ON projectNotes(projectId, noteType);
 
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY,

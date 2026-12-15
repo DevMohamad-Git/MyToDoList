@@ -7,13 +7,13 @@ import {
   DownloadSimple,
   FileText,
   FolderOpen,
-  NotePencil,
   Plus,
   ShareNetwork,
   Target,
   Trash,
 } from '@phosphor-icons/react'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
+import { ProjectDocsTab } from '@/components/projects/ProjectDocsTab'
 import { ProjectFinanceTab } from '@/components/projects/ProjectFinanceTab'
 import { ProjectTasksTab } from '@/components/projects/ProjectTasksTab'
 import { ProjectTypeBadge, ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
@@ -365,15 +365,7 @@ export function ProjectDetailPage() {
       ) : null}
 
       {activeTab === 'docs' ? (
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={<NotePencil className="size-7" />}
-              title={t('projectTabPlaceholderTitle', { tab: t('projectTabDocs') })}
-              description={t('projectTabPlaceholderDesc')}
-            />
-          </CardBody>
-        </Card>
+        <ProjectDocsTab project={project} />
       ) : null}
 
       {activeTab === 'files' ? (

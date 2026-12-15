@@ -169,6 +169,8 @@ export const workspaceRepo = {
         db.projects,
         db.projectInstallments,
         db.projectExpenses,
+        db.projectLinks,
+        db.projectNotes,
         db.tasks,
         db.attachments,
         db.blobs,
@@ -187,6 +189,8 @@ export const workspaceRepo = {
         await db.projects.where('workspaceId').equals(id).delete()
         await db.projectInstallments.where('workspaceId').equals(id).delete()
         await db.projectExpenses.where('workspaceId').equals(id).delete()
+        await db.projectLinks.where('workspaceId').equals(id).delete()
+        await db.projectNotes.where('workspaceId').equals(id).delete()
         await db.tasks.where('workspaceId').equals(id).delete()
         await db.attachments.where('workspaceId').equals(id).delete()
         await db.blobs.where('workspaceId').equals(id).delete()
@@ -268,6 +272,8 @@ export const workspaceRepo = {
         db.projects,
         db.projectInstallments,
         db.projectExpenses,
+        db.projectLinks,
+        db.projectNotes,
         db.tasks,
         db.attachments,
         db.blobs,
@@ -286,6 +292,8 @@ export const workspaceRepo = {
         await db.projects.where('workspaceId').equals(id).delete()
         await db.projectInstallments.where('workspaceId').equals(id).delete()
         await db.projectExpenses.where('workspaceId').equals(id).delete()
+        await db.projectLinks.where('workspaceId').equals(id).delete()
+        await db.projectNotes.where('workspaceId').equals(id).delete()
         await db.tasks.where('workspaceId').equals(id).delete()
         await db.attachments.where('workspaceId').equals(id).delete()
         await db.blobs.where('workspaceId').equals(id).delete()

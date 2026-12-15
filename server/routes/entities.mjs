@@ -179,6 +179,31 @@ export function createEntitiesRouter(store, eventBus) {
           return true
         }
 
+        if (parts.length === 4 && resource === 'project-links' && method === 'GET') {
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          sendJson(
+            res,
+            200,
+            store.projectLinks.listByWorkspace(wsId, {
+              projectId: url.searchParams.get('projectId') || undefined,
+            }),
+          )
+          return true
+        }
+
+        if (parts.length === 4 && resource === 'project-notes' && method === 'GET') {
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          sendJson(
+            res,
+            200,
+            store.projectNotes.listByWorkspace(wsId, {
+              projectId: url.searchParams.get('projectId') || undefined,
+              noteType: url.searchParams.get('noteType') || undefined,
+            }),
+          )
+          return true
+        }
+
         if (parts.length === 6 && resource === 'projects' && parts[5] === 'installments') {
           const projectId = parts[4]
           if (!ensureWorkspaceExists(wsId, res)) return true
@@ -228,6 +253,56 @@ export function createEntitiesRouter(store, eventBus) {
             }
             const created = store.projectExpenses.create(wsId, projectId, body)
             notify('projectExpense', 'created', wsId, created.id)
+            sendJson(res, 201, created)
+            return true
+          }
+        }
+
+        if (parts.length === 6 && resource === 'projects' && parts[5] === 'links') {
+          const projectId = parts[4]
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          const proj = store.projects.get(projectId)
+          if (!proj || proj.workspaceId !== wsId) {
+            sendJson(res, 404, { ok: false, error: 'Project not found' })
+            return true
+          }
+          if (method === 'GET') {
+            sendJson(res, 200, store.projectLinks.listByProject(projectId))
+            return true
+          }
+          if (method === 'POST') {
+            const body = await readJsonBody(req)
+            if (!body.url || typeof body.url !== 'string' || !body.url.trim()) {
+              sendJson(res, 400, { ok: false, error: 'Link URL is required' })
+              return true
+            }
+            const created = store.projectLinks.create(wsId, projectId, body)
+            notify('projectLink', 'created', wsId, created.id)
+            sendJson(res, 201, created)
+            return true
+          }
+        }
+
+        if (parts.length === 6 && resource === 'projects' && parts[5] === 'notes') {
+          const projectId = parts[4]
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          const proj = store.projects.get(projectId)
+          if (!proj || proj.workspaceId !== wsId) {
+            sendJson(res, 404, { ok: false, error: 'Project not found' })
+            return true
+          }
+          if (method === 'GET') {
+            sendJson(res, 200, store.projectNotes.listByProject(projectId))
+            return true
+          }
+          if (method === 'POST') {
+            const body = await readJsonBody(req)
+            if (!body.title || typeof body.title !== 'string' || !body.title.trim()) {
+              sendJson(res, 400, { ok: false, error: 'Note title is required' })
+              return true
+            }
+            const created = store.projectNotes.create(wsId, projectId, body)
+            notify('projectNote', 'created', wsId, created.id)
             sendJson(res, 201, created)
             return true
           }
@@ -636,6 +711,58 @@ export function createEntitiesRouter(store, eventBus) {
         }
       }
 
+      if (parts.length === 3 && parts[1] === 'project-links') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectLinks.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Link not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          const updated = store.projectLinks.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Link not found' }), true
+          notify('projectLink', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectLinks.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Link not found' }), true
+          store.projectLinks.remove(id)
+          notify('projectLink', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'project-notes') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectNotes.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Note not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          const updated = store.projectNotes.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Note not found' }), true
+          notify('projectNote', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectNotes.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Note not found' }), true
+          store.projectNotes.remove(id)
+          notify('projectNote', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
+          return true
+        }
+      }
+
       if (parts.length === 3 && parts[1] === 'tasks') {
         const id = parts[2]
         if (method === 'GET') {
@@ -717,6 +844,58 @@ export function createEntitiesRouter(store, eventBus) {
           if (!before) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
           store.projectExpenses.remove(id)
           notify('projectExpense', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'project-links') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectLinks.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Link not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          const updated = store.projectLinks.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Link not found' }), true
+          notify('projectLink', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectLinks.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Link not found' }), true
+          store.projectLinks.remove(id)
+          notify('projectLink', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'project-notes') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectNotes.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Note not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          const updated = store.projectNotes.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Note not found' }), true
+          notify('projectNote', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectNotes.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Note not found' }), true
+          store.projectNotes.remove(id)
+          notify('projectNote', 'deleted', before.workspaceId, id)
           sendJson(res, 200, { ok: true, id })
           return true
         }

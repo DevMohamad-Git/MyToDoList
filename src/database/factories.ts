@@ -8,6 +8,8 @@ import {
   type Project,
   type ProjectExpense,
   type ProjectInstallment,
+  type ProjectLink,
+  type ProjectNote,
   type ProjectType,
   type Recurrence,
   type Task,
@@ -126,6 +128,47 @@ export function createProjectExpense(
     date: ts,
     description: '',
     category: 'commute_misc',
+    createdAt: ts,
+    updatedAt: ts,
+    ...input,
+  }
+}
+
+export function createProjectLink(
+  workspaceId: ID,
+  projectId: ID,
+  input: Partial<ProjectLink> = {},
+): ProjectLink {
+  const ts = nowISO()
+  return {
+    id: newId(),
+    workspaceId,
+    projectId,
+    title: '',
+    url: '',
+    icon: 'globe',
+    order: Date.now(),
+    createdAt: ts,
+    updatedAt: ts,
+    ...input,
+  }
+}
+
+export function createProjectNote(
+  workspaceId: ID,
+  projectId: ID,
+  input: Partial<ProjectNote> = {},
+): ProjectNote {
+  const ts = nowISO()
+  return {
+    id: newId(),
+    workspaceId,
+    projectId,
+    title: '',
+    content: '',
+    noteType: 'normal',
+    noteDate: ts,
+    pinned: false,
     createdAt: ts,
     updatedAt: ts,
     ...input,

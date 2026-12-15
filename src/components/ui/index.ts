@@ -58,4 +58,6 @@ export { JalaliTimePicker } from './JalaliTimePicker'
 export type { JalaliTimePickerProps } from './JalaliTimePicker'
 
 export { DEFAULT_TOMAN_QUICK_AMOUNTS, TomanInput } from './TomanInput'
+export { MarkdownPreview } from './MarkdownPreview'
+export type { MarkdownPreviewProps } from './MarkdownPreview'
 export type { TomanInputProps } from './TomanInput'

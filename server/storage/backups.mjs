@@ -131,6 +131,37 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
       updatedAt: r.updatedAt,
     }))
 
+  const projectLinks = db
+    .prepare('SELECT * FROM projectLinks WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC')
+    .all(workspaceId)
+    .map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      projectId: r.projectId,
+      title: r.title,
+      url: r.url,
+      icon: r.icon ?? 'globe',
+      order: Number(r.order ?? 0),
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }))
+
+  const projectNotes = db
+    .prepare('SELECT * FROM projectNotes WHERE workspaceId = ? ORDER BY pinned DESC, noteDate DESC, updatedAt DESC')
+    .all(workspaceId)
+    .map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      projectId: r.projectId,
+      title: r.title,
+      content: r.content ?? '',
+      noteType: r.noteType ?? 'normal',
+      noteDate: r.noteDate,
+      pinned: Boolean(r.pinned),
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }))
+
   const tasks = db
     .prepare('SELECT * FROM tasks WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC')
     .all(workspaceId)
@@ -369,6 +400,8 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
     projects,
     projectInstallments,
     projectExpenses,
+    projectLinks,
+    projectNotes,
     tasks,
     goals,
     habits,

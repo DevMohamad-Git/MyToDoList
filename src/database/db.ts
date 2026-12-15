@@ -15,6 +15,8 @@ import type {
   Project,
   ProjectExpense,
   ProjectInstallment,
+  ProjectLink,
+  ProjectNote,
   Task,
   TimeEntry,
   WeeklyReview,
@@ -48,6 +50,8 @@ export class MomentumDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   projectInstallments!: EntityTable<ProjectInstallment, 'id'>
   projectExpenses!: EntityTable<ProjectExpense, 'id'>
+  projectLinks!: EntityTable<ProjectLink, 'id'>
+  projectNotes!: EntityTable<ProjectNote, 'id'>
   tasks!: EntityTable<Task, 'id'>
   attachments!: EntityTable<Attachment, 'id'>
   blobs!: EntityTable<BlobRecord, 'key'>
@@ -124,6 +128,13 @@ export class MomentumDB extends Dexie {
             if (project.clientContact === undefined) project.clientContact = ''
           })
       })
+
+    // v4 — Project Hub Stage 3: projectLinks & projectNotes tables.
+    this.version(4).stores({
+      projectLinks: 'id, workspaceId, projectId, [workspaceId+projectId], order, createdAt',
+      projectNotes:
+        'id, workspaceId, projectId, [workspaceId+projectId], [projectId+noteType], noteDate, pinned, createdAt',
+    })
   }
 }
 

@@ -13,6 +13,7 @@ import { attachmentRepo } from '@/storage/attachmentRepo'
 import { isServerStorage } from '@/storage/driver'
 import { goalRepo } from '@/storage/goalRepo'
 import { habitRepo } from '@/storage/habitRepo'
+import { projectDocsRepo } from '@/storage/projectDocsRepo'
 import { projectFinanceRepo } from '@/storage/projectFinanceRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { achievementRepo, reviewRepo } from '@/storage/reviewRepo'
@@ -34,6 +35,8 @@ import type {
   Project,
   ProjectExpense,
   ProjectInstallment,
+  ProjectLink,
+  ProjectNote,
   Task,
   TimeEntry,
   WeeklyReview,
@@ -48,6 +51,8 @@ import {
   HABIT_FREQUENCIES,
   INSTALLMENT_STATUSES,
   PRIORITIES,
+  PROJECT_LINK_ICONS,
+  PROJECT_NOTE_TYPES,
   PROJECT_STATUSES,
   PROJECT_TYPES,
   SESSION_TYPES,
@@ -55,6 +60,7 @@ import {
 } from '@/types'
 import { nowISO, toDayKey } from '@/utils/date'
 import { newId } from '@/utils/id'
+import { normalizeSafeHttpUrl } from '@/utils/url'
 
 /**
  * Workspace import / export.
@@ -96,6 +102,8 @@ export interface ExportBundle {
   projects: Project[]
   projectInstallments?: ProjectInstallment[]
   projectExpenses?: ProjectExpense[]
+  projectLinks?: ProjectLink[]
+  projectNotes?: ProjectNote[]
   tasks: Task[]
   goals: Goal[]
   habits: Habit[]
@@ -234,6 +242,8 @@ export async function exportWorkspace(
     projects,
     projectInstallments,
     projectExpenses,
+    projectLinks,
+    projectNotes,
     tasks,
     goals,
     habits,
@@ -250,6 +260,8 @@ export async function exportWorkspace(
         projectRepo.list(workspaceId),
         projectFinanceRepo.listInstallmentsForWorkspace(workspaceId),
         projectFinanceRepo.listExpensesForWorkspace(workspaceId),
+        projectDocsRepo.listLinksForWorkspace(workspaceId),
+        projectDocsRepo.listNotesForWorkspace(workspaceId),
         taskRepo.allForWorkspace(workspaceId),
         goalRepo.list(workspaceId),
         habitRepo.list(workspaceId, true),
@@ -268,6 +280,8 @@ export async function exportWorkspace(
         db.projects.where('workspaceId').equals(workspaceId).toArray(),
         db.projectInstallments.where('workspaceId').equals(workspaceId).toArray(),
         db.projectExpenses.where('workspaceId').equals(workspaceId).toArray(),
+        db.projectLinks.where('workspaceId').equals(workspaceId).toArray(),
+        db.projectNotes.where('workspaceId').equals(workspaceId).toArray(),
         db.tasks.where('workspaceId').equals(workspaceId).toArray(),
         db.goals.where('workspaceId').equals(workspaceId).toArray(),
         db.habits.where('workspaceId').equals(workspaceId).toArray(),
@@ -318,6 +332,8 @@ export async function exportWorkspace(
     projects,
     projectInstallments,
     projectExpenses,
+    projectLinks,
+    projectNotes,
     tasks,
     goals,
     habits,
@@ -428,6 +444,8 @@ export function validateBundle(raw: unknown): ValidationResult {
   const projects = asArray(raw.projects)
   const projectInstallments = asArray(raw.projectInstallments)
   const projectExpenses = asArray(raw.projectExpenses)
+  const projectLinks = asArray(raw.projectLinks)
+  const projectNotes = asArray(raw.projectNotes)
   const goals = asArray(raw.goals)
   const habits = asArray(raw.habits)
   const attachments = asArray(raw.attachments)
@@ -490,6 +508,29 @@ export function validateBundle(raw: unknown): ValidationResult {
     }
   })
 
+  projectLinks.forEach((lnk, index) => {
+    if (!isRecord(lnk)) {
+      warn(`$.projectLinks[${index}]`, 'Entry is not an object and will be skipped.')
+      return
+    }
+    if (typeof lnk.projectId !== 'string' || !projectIds.has(lnk.projectId)) {
+      warn(`$.projectLinks[${index}].projectId`, 'References a missing project and will be skipped.')
+    }
+    if (typeof lnk.url !== 'string' || !normalizeSafeHttpUrl(lnk.url)) {
+      warn(`$.projectLinks[${index}].url`, 'Invalid or unsafe URL and will be skipped.')
+    }
+  })
+
+  projectNotes.forEach((nt, index) => {
+    if (!isRecord(nt)) {
+      warn(`$.projectNotes[${index}]`, 'Entry is not an object and will be skipped.')
+      return
+    }
+    if (typeof nt.projectId !== 'string' || !projectIds.has(nt.projectId)) {
+      warn(`$.projectNotes[${index}].projectId`, 'References a missing project and will be skipped.')
+    }
+  })
+
   goals.forEach((goal, index) => {
     if (isRecord(goal) && goal.status !== undefined && !GOAL_STATUSES.includes(goal.status as never))
       warn(`$.goals[${index}].status`, `Unknown status “${String(goal.status)}”; defaulting to active.`)
@@ -549,6 +590,8 @@ export function validateBundle(raw: unknown): ValidationResult {
     projects: projects.filter(isRecord) as unknown as Project[],
     projectInstallments: projectInstallments.filter(isRecord) as unknown as ProjectInstallment[],
     projectExpenses: projectExpenses.filter(isRecord) as unknown as ProjectExpense[],
+    projectLinks: projectLinks.filter(isRecord) as unknown as ProjectLink[],
+    projectNotes: projectNotes.filter(isRecord) as unknown as ProjectNote[],
     tasks: tasks.filter(isRecord) as unknown as Task[],
     goals: goals.filter(isRecord) as unknown as Goal[],
     habits: habits.filter(isRecord) as unknown as Habit[],
@@ -753,6 +796,46 @@ export async function importBundle(
       } satisfies ProjectExpense
     })
     .filter((x): x is ProjectExpense => x !== null)
+
+  const projectLinks: ProjectLink[] = (bundle.projectLinks ?? [])
+    .map((lnk) => {
+      const mappedProject = lnk.projectId ? idMap.get(lnk.projectId) : null
+      if (!mappedProject || !knownProjectIds.has(mappedProject)) return null
+      const safeUrl = typeof lnk.url === 'string' ? normalizeSafeHttpUrl(lnk.url) : null
+      if (!safeUrl) return null
+      const hostname = new URL(safeUrl).hostname
+      return {
+        id: newId(),
+        workspaceId,
+        projectId: mappedProject,
+        title: typeof lnk.title === 'string' && lnk.title.trim() ? lnk.title.trim() : hostname,
+        url: safeUrl,
+        icon: PROJECT_LINK_ICONS.includes(lnk.icon) ? lnk.icon : 'globe',
+        order: Number.isFinite(lnk.order) ? lnk.order : 0,
+        createdAt: typeof lnk.createdAt === 'string' ? lnk.createdAt : nowISO(),
+        updatedAt: typeof lnk.updatedAt === 'string' ? lnk.updatedAt : nowISO(),
+      } satisfies ProjectLink
+    })
+    .filter((x): x is ProjectLink => x !== null)
+
+  const projectNotes: ProjectNote[] = (bundle.projectNotes ?? [])
+    .map((nt) => {
+      const mappedProject = nt.projectId ? idMap.get(nt.projectId) : null
+      if (!mappedProject || !knownProjectIds.has(mappedProject)) return null
+      return {
+        id: newId(),
+        workspaceId,
+        projectId: mappedProject,
+        title: typeof nt.title === 'string' && nt.title.trim() ? nt.title.trim() : 'یادداشت',
+        content: typeof nt.content === 'string' ? nt.content : '',
+        noteType: PROJECT_NOTE_TYPES.includes(nt.noteType) ? nt.noteType : 'normal',
+        noteDate: typeof nt.noteDate === 'string' ? nt.noteDate : nowISO(),
+        pinned: Boolean(nt.pinned),
+        createdAt: typeof nt.createdAt === 'string' ? nt.createdAt : nowISO(),
+        updatedAt: typeof nt.updatedAt === 'string' ? nt.updatedAt : nowISO(),
+      } satisfies ProjectNote
+    })
+    .filter((x): x is ProjectNote => x !== null)
 
   const habits: Habit[] = bundle.habits.map((h) =>
     createHabit(workspaceId, {
@@ -1016,6 +1099,12 @@ export async function importBundle(
         ...projectExpenses.map((exp) => () =>
           apiPost(`/api/workspaces/${ws}/projects/${encodeURIComponent(exp.projectId)}/expenses`, exp),
         ),
+        ...projectLinks.map((lnk) => () =>
+          apiPost(`/api/workspaces/${ws}/projects/${encodeURIComponent(lnk.projectId)}/links`, lnk),
+        ),
+        ...projectNotes.map((nt) => () =>
+          apiPost(`/api/workspaces/${ws}/projects/${encodeURIComponent(nt.projectId)}/notes`, nt),
+        ),
       ],
       (fn) => fn(),
     )
@@ -1085,6 +1174,8 @@ export async function importBundle(
         db.projects,
         db.projectInstallments,
         db.projectExpenses,
+        db.projectLinks,
+        db.projectNotes,
         db.tasks,
         db.goals,
         db.habits,
@@ -1102,6 +1193,8 @@ export async function importBundle(
         if (projects.length) await db.projects.bulkAdd(projects)
         if (projectInstallments.length) await db.projectInstallments.bulkAdd(projectInstallments)
         if (projectExpenses.length) await db.projectExpenses.bulkAdd(projectExpenses)
+        if (projectLinks.length) await db.projectLinks.bulkAdd(projectLinks)
+        if (projectNotes.length) await db.projectNotes.bulkAdd(projectNotes)
         if (tasks.length) await db.tasks.bulkAdd(tasks)
         if (goals.length) await db.goals.bulkAdd(goals)
         if (habits.length) await db.habits.bulkAdd(habits)
@@ -1175,6 +1268,8 @@ export async function importBundle(
       projects: projects.length,
       projectInstallments: projectInstallments.length,
       projectExpenses: projectExpenses.length,
+      projectLinks: projectLinks.length,
+      projectNotes: projectNotes.length,
       tasks: tasks.length,
       goals: goals.length,
       habits: habits.length,

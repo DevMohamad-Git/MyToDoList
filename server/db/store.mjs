@@ -51,6 +51,42 @@ const EXPENSE_CATEGORIES_SET = new Set([
   'hardware_tools',
   'commute_misc',
 ])
+const PROJECT_LINK_ICONS_SET = new Set([
+  'github',
+  'figma',
+  'server',
+  'telegram',
+  'docs',
+  'drive',
+  'globe',
+  'other',
+])
+const PROJECT_NOTE_TYPES_SET = new Set(['normal', 'decision'])
+
+function normalizeSafeHttpUrl(raw) {
+  const trimmed = String(raw ?? '').trim()
+  if (!trimmed) {
+    const err = new Error('URL is required')
+    err.statusCode = 400
+    throw err
+  }
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+  const candidate = hasScheme ? trimmed : trimmed.startsWith('//') ? `https:${trimmed}` : `https://${trimmed}`
+  let parsed
+  try {
+    parsed = new URL(candidate)
+  } catch {
+    const err = new Error('Invalid URL')
+    err.statusCode = 400
+    throw err
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+    const err = new Error('Only http and https URLs are allowed')
+    err.statusCode = 400
+    throw err
+  }
+  return parsed.href
+}
 
 function assertNonNegativeInt(raw, fieldName = 'amount') {
   const num = Number(raw)
@@ -119,6 +155,37 @@ function mapProjectExpense(row) {
     date: row.date,
     description: row.description ?? '',
     category: EXPENSE_CATEGORIES_SET.has(row.category) ? row.category : 'commute_misc',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapProjectLink(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    title: row.title,
+    url: row.url,
+    icon: PROJECT_LINK_ICONS_SET.has(row.icon) ? row.icon : 'globe',
+    order: Number(row.order ?? 0),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapProjectNote(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    title: row.title,
+    content: row.content ?? '',
+    noteType: PROJECT_NOTE_TYPES_SET.has(row.noteType) ? row.noteType : 'normal',
+    noteDate: row.noteDate,
+    pinned: Boolean(row.pinned),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -702,7 +769,7 @@ export function createFlowStore(db, dataDir) {
       if (!project) return null
 
       let removedBlobs = []
-      let summary = { tasks: 0, attachments: 0, timeEntries: 0, installments: 0, expenses: 0 }
+      let summary = { tasks: 0, attachments: 0, timeEntries: 0, installments: 0, expenses: 0, links: 0, notes: 0 }
 
       runTransaction(db, () => {
         const projectTasks = db
@@ -797,6 +864,10 @@ export function createFlowStore(db, dataDir) {
         summary.installments = Number(delInst.changes ?? 0)
         const delExp = db.prepare('DELETE FROM projectExpenses WHERE projectId = ?').run(id)
         summary.expenses = Number(delExp.changes ?? 0)
+        const delLinks = db.prepare('DELETE FROM projectLinks WHERE projectId = ?').run(id)
+        summary.links = Number(delLinks.changes ?? 0)
+        const delNotes = db.prepare('DELETE FROM projectNotes WHERE projectId = ?').run(id)
+        summary.notes = Number(delNotes.changes ?? 0)
 
         db.prepare('DELETE FROM projects WHERE id = ?').run(id)
         insertActivity(
@@ -1110,6 +1181,269 @@ export function createFlowStore(db, dataDir) {
           before.projectId,
           `حذف هزینه «${before.description || before.category}»`,
           { expenseId: id },
+        )
+      })
+      return true
+    },
+  }
+
+  const projectLinks = {
+    listByWorkspace(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.projectId) {
+        clauses.push('projectId = ?')
+        params.push(filters.projectId)
+      }
+      return db
+        .prepare(`SELECT * FROM projectLinks WHERE ${clauses.join(' AND ')} ORDER BY "order" ASC, createdAt ASC`)
+        .all(...params)
+        .map(mapProjectLink)
+    },
+    listByProject(projectId) {
+      return db
+        .prepare('SELECT * FROM projectLinks WHERE projectId = ? ORDER BY "order" ASC, createdAt ASC')
+        .all(projectId)
+        .map(mapProjectLink)
+    },
+    get(id) {
+      return mapProjectLink(db.prepare('SELECT * FROM projectLinks WHERE id = ?').get(id))
+    },
+    create(workspaceId, projectId, input) {
+      const proj = projects.get(projectId)
+      if (!proj || proj.workspaceId !== workspaceId) {
+        const err = new Error('Project not found in workspace')
+        err.statusCode = 404
+        throw err
+      }
+      const now = nowISO()
+      const safeUrl = normalizeSafeHttpUrl(input.url)
+      const icon = PROJECT_LINK_ICONS_SET.has(input.icon) ? input.icon : 'globe'
+      const maxOrderRow = db
+        .prepare('SELECT COALESCE(MAX("order"), -1) AS m FROM projectLinks WHERE projectId = ?')
+        .get(projectId)
+      const record = {
+        id: input.id || newId(),
+        workspaceId,
+        projectId,
+        title: String(input.title ?? '').trim() || new URL(safeUrl).hostname,
+        url: safeUrl,
+        icon,
+        order: input.order !== undefined ? Number(input.order) : Number(maxOrderRow?.m ?? -1) + 1,
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO projectLinks (
+            id, workspaceId, projectId, title, url, icon, "order", createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          record.id,
+          record.workspaceId,
+          record.projectId,
+          record.title,
+          record.url,
+          record.icon,
+          record.order,
+          record.createdAt,
+          record.updatedAt,
+        )
+        insertActivity(
+          workspaceId,
+          'project_link_added',
+          'project',
+          projectId,
+          `افزودن لینک «${record.title}»`,
+          { linkId: record.id, title: record.title, icon: record.icon },
+        )
+      })
+      return record
+    },
+    update(id, patch) {
+      const before = projectLinks.get(id)
+      if (!before) return null
+      const url = patch.url !== undefined ? normalizeSafeHttpUrl(patch.url) : before.url
+      const icon = patch.icon !== undefined && PROJECT_LINK_ICONS_SET.has(patch.icon) ? patch.icon : before.icon
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        projectId: before.projectId,
+        title: patch.title !== undefined ? String(patch.title ?? '').trim() || before.title : before.title,
+        url,
+        icon,
+        order: patch.order !== undefined ? Number(patch.order) : before.order,
+        updatedAt: nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE projectLinks
+           SET title = ?, url = ?, icon = ?, "order" = ?, updatedAt = ?
+           WHERE id = ?`,
+        ).run(next.title, next.url, next.icon, next.order, next.updatedAt, id)
+        insertActivity(
+          next.workspaceId,
+          'project_updated',
+          'project',
+          next.projectId,
+          `به‌روزرسانی لینک «${next.title}»`,
+          { linkId: id },
+        )
+      })
+      return next
+    },
+    remove(id) {
+      const before = projectLinks.get(id)
+      if (!before) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM projectLinks WHERE id = ?').run(id)
+        insertActivity(
+          before.workspaceId,
+          'project_updated',
+          'project',
+          before.projectId,
+          `حذف لینک «${before.title}»`,
+          { linkId: id },
+        )
+      })
+      return true
+    },
+  }
+
+  const projectNotes = {
+    listByWorkspace(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.projectId) {
+        clauses.push('projectId = ?')
+        params.push(filters.projectId)
+      }
+      if (filters.noteType && PROJECT_NOTE_TYPES_SET.has(filters.noteType)) {
+        clauses.push('noteType = ?')
+        params.push(filters.noteType)
+      }
+      return db
+        .prepare(`SELECT * FROM projectNotes WHERE ${clauses.join(' AND ')} ORDER BY pinned DESC, noteDate DESC, updatedAt DESC`)
+        .all(...params)
+        .map(mapProjectNote)
+    },
+    listByProject(projectId) {
+      return db
+        .prepare('SELECT * FROM projectNotes WHERE projectId = ? ORDER BY pinned DESC, noteDate DESC, updatedAt DESC')
+        .all(projectId)
+        .map(mapProjectNote)
+    },
+    get(id) {
+      return mapProjectNote(db.prepare('SELECT * FROM projectNotes WHERE id = ?').get(id))
+    },
+    create(workspaceId, projectId, input) {
+      const proj = projects.get(projectId)
+      if (!proj || proj.workspaceId !== workspaceId) {
+        const err = new Error('Project not found in workspace')
+        err.statusCode = 404
+        throw err
+      }
+      const now = nowISO()
+      const noteType = PROJECT_NOTE_TYPES_SET.has(input.noteType) ? input.noteType : 'normal'
+      const record = {
+        id: input.id || newId(),
+        workspaceId,
+        projectId,
+        title: String(input.title ?? '').trim() || 'یادداشت',
+        content: typeof input.content === 'string' ? input.content : '',
+        noteType,
+        noteDate: input.noteDate || now,
+        pinned: Boolean(input.pinned),
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO projectNotes (
+            id, workspaceId, projectId, title, content, noteType, noteDate, pinned, createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          record.id,
+          record.workspaceId,
+          record.projectId,
+          record.title,
+          record.content,
+          record.noteType,
+          record.noteDate,
+          record.pinned ? 1 : 0,
+          record.createdAt,
+          record.updatedAt,
+        )
+        insertActivity(
+          workspaceId,
+          'project_note_added',
+          'project',
+          projectId,
+          `ثبت ${record.noteType === 'decision' ? 'تصمیم و توافق' : 'یادداشت'} «${record.title}»`,
+          { noteId: record.id, noteType: record.noteType },
+        )
+      })
+      return record
+    },
+    update(id, patch) {
+      const before = projectNotes.get(id)
+      if (!before) return null
+      const noteType =
+        patch.noteType !== undefined && PROJECT_NOTE_TYPES_SET.has(patch.noteType)
+          ? patch.noteType
+          : before.noteType
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        projectId: before.projectId,
+        title: patch.title !== undefined ? String(patch.title ?? '').trim() || before.title : before.title,
+        content: patch.content !== undefined ? String(patch.content ?? '') : before.content,
+        noteType,
+        noteDate: patch.noteDate !== undefined ? patch.noteDate : before.noteDate,
+        pinned: patch.pinned !== undefined ? Boolean(patch.pinned) : before.pinned,
+        updatedAt: nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE projectNotes
+           SET title = ?, content = ?, noteType = ?, noteDate = ?, pinned = ?, updatedAt = ?
+           WHERE id = ?`,
+        ).run(
+          next.title,
+          next.content,
+          next.noteType,
+          next.noteDate,
+          next.pinned ? 1 : 0,
+          next.updatedAt,
+          id,
+        )
+        insertActivity(
+          next.workspaceId,
+          'project_updated',
+          'project',
+          next.projectId,
+          `به‌روزرسانی یادداشت «${next.title}»`,
+          { noteId: id, noteType: next.noteType },
+        )
+      })
+      return next
+    },
+    remove(id) {
+      const before = projectNotes.get(id)
+      if (!before) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM projectNotes WHERE id = ?').run(id)
+        insertActivity(
+          before.workspaceId,
+          'project_updated',
+          'project',
+          before.projectId,
+          `حذف یادداشت «${before.title}»`,
+          { noteId: id },
         )
       })
       return true
@@ -2457,6 +2791,8 @@ export function createFlowStore(db, dataDir) {
       const projectList = Array.isArray(payload.projects) ? payload.projects : []
       const projectInstallmentList = Array.isArray(payload.projectInstallments) ? payload.projectInstallments : []
       const projectExpenseList = Array.isArray(payload.projectExpenses) ? payload.projectExpenses : []
+      const projectLinkList = Array.isArray(payload.projectLinks) ? payload.projectLinks : []
+      const projectNoteList = Array.isArray(payload.projectNotes) ? payload.projectNotes : []
       const goalList = Array.isArray(payload.goals) ? payload.goals : []
       const habitList = Array.isArray(payload.habits) ? payload.habits : []
       const taskList = Array.isArray(payload.tasks) ? payload.tasks : []
@@ -2578,6 +2914,59 @@ export function createFlowStore(db, dataDir) {
             EXPENSE_CATEGORIES_SET.has(exp.category) ? exp.category : 'commute_misc',
             exp.createdAt || ts,
             exp.updatedAt || ts,
+          )
+        }
+
+        const insertLink = db.prepare(
+          `INSERT OR IGNORE INTO projectLinks (
+            id, workspaceId, projectId, title, url, icon, "order", createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const lnk of projectLinkList) {
+          const pid = lnk.projectId ? (idMap.get(lnk.projectId) ?? lnk.projectId) : null
+          if (!pid || !projectIds.has(pid)) continue
+          let safeUrl
+          try {
+            safeUrl = normalizeSafeHttpUrl(lnk.url)
+          } catch {
+            continue
+          }
+          const lid = lnk.id || newId()
+          if (lnk.id) idMap.set(lnk.id, lid)
+          insertLink.run(
+            lid,
+            wsId,
+            pid,
+            String(lnk.title ?? '').trim() || new URL(safeUrl).hostname,
+            safeUrl,
+            PROJECT_LINK_ICONS_SET.has(lnk.icon) ? lnk.icon : 'globe',
+            Number(lnk.order ?? 0),
+            lnk.createdAt || ts,
+            lnk.updatedAt || ts,
+          )
+        }
+
+        const insertNote = db.prepare(
+          `INSERT OR IGNORE INTO projectNotes (
+            id, workspaceId, projectId, title, content, noteType, noteDate, pinned, createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const nt of projectNoteList) {
+          const pid = nt.projectId ? (idMap.get(nt.projectId) ?? nt.projectId) : null
+          if (!pid || !projectIds.has(pid)) continue
+          const nid = nt.id || newId()
+          if (nt.id) idMap.set(nt.id, nid)
+          insertNote.run(
+            nid,
+            wsId,
+            pid,
+            String(nt.title ?? '').trim() || 'یادداشت',
+            typeof nt.content === 'string' ? nt.content : '',
+            PROJECT_NOTE_TYPES_SET.has(nt.noteType) ? nt.noteType : 'normal',
+            nt.noteDate || ts,
+            nt.pinned ? 1 : 0,
+            nt.createdAt || ts,
+            nt.updatedAt || ts,
           )
         }
 
@@ -3013,6 +3402,8 @@ export function createFlowStore(db, dataDir) {
     projects,
     projectInstallments,
     projectExpenses,
+    projectLinks,
+    projectNotes,
     tasks,
     attachments,
     timeEntries,

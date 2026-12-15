@@ -34,6 +34,8 @@ export function DeleteProjectDialog({
     timeEntries: number
     installments: number
     expenses: number
+    links: number
+    notes: number
   } | null>(null)
 
   // Always reset checkbox state and load impact when the dialog opens or closes.
@@ -91,6 +93,12 @@ export function DeleteProjectDialog({
   }
   if (impact && impact.expenses > 0) {
     impactParts.push(t('projectsDeleteImpactExpenses', { n: impact.expenses }))
+  }
+  if (impact && impact.links > 0) {
+    impactParts.push(t('projectsDeleteImpactLinks', { n: impact.links }))
+  }
+  if (impact && impact.notes > 0) {
+    impactParts.push(t('projectsDeleteImpactNotes', { n: impact.notes }))
   }
   if (impact && impact.attachments > 0) {
     impactParts.push(t('projectsDeleteImpactAttachments', { n: impact.attachments }))
