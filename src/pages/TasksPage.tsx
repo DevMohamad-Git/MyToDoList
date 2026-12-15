@@ -1,28 +1,22 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   ArrowCounterClockwise,
-  CaretDown,
   FunnelSimple,
-  List,
   MagnifyingGlass,
   Plus,
   ShieldWarning,
   SlidersHorizontal,
   Sparkle,
   Stack,
-  Table,
   Tray,
   X,
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskBatchBar } from '@/components/tasks/TaskBatchBar'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
-import { TaskNestedSubtasks } from '@/components/tasks/TaskNestedSubtasks'
-import { TaskRow } from '@/components/tasks/TaskRow'
 import { TaskTableView } from '@/components/tasks/TaskTableView'
-import { VirtualTaskList } from '@/components/tasks/VirtualTaskList'
 import {
   groupTaskList,
   sortTaskList,
@@ -75,18 +69,6 @@ import { cn } from '@/utils/cn'
  */
 
 type StatusView = 'open' | 'today' | 'overdue' | 'inbox' | 'blocked' | 'completed' | 'all'
-type TaskViewMode = 'list' | 'table'
-
-const TASKS_VIEW_MODE_STORAGE_KEY = 'flowos.tasks.viewMode'
-
-function readTaskViewMode(): TaskViewMode {
-  if (typeof window === 'undefined') return 'list'
-  try {
-    return localStorage.getItem(TASKS_VIEW_MODE_STORAGE_KEY) === 'table' ? 'table' : 'list'
-  } catch {
-    return 'list'
-  }
-}
 
 const STATUS_VIEW_KEY: Record<StatusView, TranslationKey> = {
   open: 'filterOpen',
@@ -102,12 +84,10 @@ export function TasksPage() {
   const t = useT()
   const workspaceId = useWorkspaceId()
   const today = useCurrentDay()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  // Primary filter & view mode state
-  const [viewMode, setViewMode] = useState<TaskViewMode>(readTaskViewMode)
+  // Primary filter state
   const [statusView, setStatusView] = useState<StatusView>('open')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounce(
@@ -122,7 +102,6 @@ export function TasksPage() {
   const [groupBy, setGroupBy] = useState<GroupByMode>('none')
   const [sortBy, setSortBy] = useState<SortByMode>('order')
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
-  const [expandedSubtasks, setExpandedSubtasks] = useState<Set<ID>>(new Set())
 
   // Multi-selection state for Phase 3 Batch Actions
   const [selectedIds, setSelectedIds] = useState<Set<ID>>(new Set())
@@ -359,20 +338,6 @@ export function TasksPage() {
     await taskRepo.update(task.id, { priority: nextPriority })
   }
 
-  function handleChangeViewMode(nextMode: TaskViewMode) {
-    setViewMode(nextMode)
-    try {
-      localStorage.setItem(TASKS_VIEW_MODE_STORAGE_KEY, nextMode)
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  async function duplicate(task: Task) {
-    await taskRepo.duplicate(task.id)
-    toast.success(t('toastTaskDuplicated'))
-  }
-
   // Delete task with Undo support (Phase 1)
   async function confirmDelete() {
     if (!deleting) return
@@ -477,15 +442,6 @@ export function TasksPage() {
     })
     setSelectedIds(new Set())
     setBulkDeleting(null)
-  }
-
-  function toggleExpandSubtasks(taskId: ID) {
-    setExpandedSubtasks((prev) => {
-      const next = new Set(prev)
-      if (next.has(taskId)) next.delete(taskId)
-      else next.add(taskId)
-      return next
-    })
   }
 
   function toggleGroupCollapse(groupKey: string) {
@@ -690,7 +646,7 @@ export function TasksPage() {
       {/* Main Single-Row Filter & Control Toolbar */}
       <Card className="mb-4 p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Start: Status views Segmented Control + List/Table View Switcher */}
+          {/* Start: Status views Segmented Control */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="no-scrollbar overflow-x-auto">
               <SegmentedControl
@@ -701,41 +657,6 @@ export function TasksPage() {
                 }))}
                 onChange={setStatusView}
               />
-            </div>
-
-            <div
-              role="group"
-              aria-label={t('tasksViewModeAria')}
-              className="flex items-center rounded-lg border border-border bg-card p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === 'list'}
-                onClick={() => handleChangeViewMode('list')}
-                className={cn(
-                  'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  viewMode === 'list'
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <List className="size-3.5" />
-                <span>{t('tasksViewList')}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === 'table'}
-                onClick={() => handleChangeViewMode('table')}
-                className={cn(
-                  'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  viewMode === 'table'
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Table className="size-3.5" />
-                <span>{t('tasksViewTable')}</span>
-              </button>
             </div>
           </div>
 
@@ -860,7 +781,7 @@ export function TasksPage() {
               </Button>
             }
           />
-        ) : viewMode === 'table' ? (
+        ) : (
           <TaskTableView
             groups={groupedTasks}
             collapsedGroups={collapsedGroups}
@@ -876,130 +797,6 @@ export function TasksPage() {
             onOpen={(task) => setEditingId(task.id)}
             onDelete={setDeleting}
           />
-        ) : (
-          <div className="divide-y divide-border/40">
-            {groupedTasks.map((group) => {
-              const isGroupCollapsed = collapsedGroups.has(group.key)
-              return (
-                <div key={group.key}>
-                  {group.label ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleGroupCollapse(group.key)}
-                      className="flex w-full items-center justify-between bg-muted/40 px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        {group.color ? (
-                          <span
-                            className="size-2 rounded-full"
-                            style={{ backgroundColor: group.color }}
-                          />
-                        ) : null}
-                        <span>{group.label}</span>
-                        <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground">
-                          {group.count}
-                        </span>
-                      </div>
-                      <CaretDown
-                        className={cn(
-                          'size-3.5 text-muted-foreground transition-transform',
-                          isGroupCollapsed ? '-rotate-90' : '',
-                        )}
-                      />
-                    </button>
-                  ) : null}
-
-                  {!isGroupCollapsed ? (
-                    <VirtualTaskList
-                      items={group.tasks}
-                      getItemKey={(task) => task.id}
-                      enabled={TASKS_PAGE_CONFIG.phase2Performance}
-                      renderItem={(task) => {
-                        const subInfo = metadataCounts?.subtasks.get(task.id)
-                        const attCount = metadataCounts?.attachments.get(task.id)
-                        const isExpanded = expandedSubtasks.has(task.id)
-
-                        return (
-                          <div key={task.id}>
-                            <TaskRow
-                              task={task}
-                              project={
-                                task.projectId
-                                  ? (projectById.get(task.projectId) ?? null)
-                                  : null
-                              }
-                              subtaskCount={subInfo?.total}
-                              completedSubtasks={subInfo?.completed}
-                              attachmentCount={attCount}
-                              selected={
-                                TASKS_PAGE_CONFIG.phase3PowerFeatures
-                                  ? selectedIds.has(task.id)
-                                  : undefined
-                              }
-                              hasAnySelection={selectedIds.size > 0}
-                              onSelectChange={
-                                TASKS_PAGE_CONFIG.phase3PowerFeatures
-                                  ? handleSelectTask
-                                  : undefined
-                              }
-                              onToggle={toggle}
-                              onOpen={(t) => setEditingId(t.id)}
-                              onEdit={(t) => setEditingId(t.id)}
-                              onDuplicate={duplicate}
-                              onDelete={setDeleting}
-                              onStartFocus={(t) => navigate(`/focus?task=${t.id}`)}
-                              extra={
-                                (subInfo?.total ?? 0) > 0 &&
-                                TASKS_PAGE_CONFIG.phase3PowerFeatures ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      toggleExpandSubtasks(task.id)
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/10 transition-colors cursor-pointer"
-                                    title={
-                                      isExpanded
-                                        ? t('tasksCollapseSubtasks')
-                                        : t('tasksExpandSubtasks')
-                                    }
-                                  >
-                                    <CaretDown
-                                      className={cn(
-                                        'size-3 transition-transform',
-                                        isExpanded ? 'rotate-180' : '',
-                                      )}
-                                    />
-                                    <span>
-                                      {isExpanded
-                                        ? t('tasksCollapseSubtasks')
-                                        : t('tasksExpandSubtasks')}
-                                    </span>
-                                  </button>
-                                ) : null
-                              }
-                            />
-
-                            {/* Phase 3: Nested collapsible subtasks */}
-                            {isExpanded && TASKS_PAGE_CONFIG.phase3PowerFeatures ? (
-                              <TaskNestedSubtasks
-                                parentTaskId={task.id}
-                                workspaceId={workspaceId}
-                                onToggle={toggle}
-                                onOpen={(t) => setEditingId(t.id)}
-                                onDelete={setDeleting}
-                                onStartFocus={(t) => navigate(`/focus?task=${t.id}`)}
-                              />
-                            ) : null}
-                          </div>
-                        )
-                      }}
-                    />
-                  ) : null}
-                </div>
-              )
-            })}
-          </div>
         )}
       </Card>
 

@@ -1617,49 +1617,78 @@ function GoalTasksModal({
           </div>
         )}
 
-        {/* Task List */}
+        {/* Task Table */}
         {tasks.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
             {t('goalsTasksModalEmpty')}
           </p>
         ) : (
-          <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-            {tasks.map((task) => (
-              <div key={task.id} className="flex items-center gap-2.5 px-3 py-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => void taskRepo.toggleComplete(task.id)}
-                  className="shrink-0 text-muted-foreground transition-colors hover:text-accent"
-                >
-                  {task.status === 'completed' ? (
-                    <CheckCircle className="size-4 text-emerald-400" />
-                  ) : (
-                    <Circle className="size-4" />
-                  )}
-                </button>
-                <span
-                  className={cn(
-                    'min-w-0 flex-1 truncate font-medium',
-                    task.status === 'completed' && 'text-muted-foreground line-through',
-                  )}
-                >
-                  {task.title}
-                </span>
-                <Badge className="text-[10px]">{priorityLabel(task.priority)}</Badge>
-                {task.dueDate ? (
-                  <span className="text-[10px] text-muted-foreground">
-                    {formatDate(task.dueDate)}
-                  </span>
-                ) : null}
-                <IconButton
-                  label={t('goalsTasksModalDetach')}
-                  onClick={() => void handleUnlinkTask(task.id)}
-                  className="text-muted-foreground hover:text-rose-400"
-                >
-                  <X className="size-3" />
-                </IconButton>
-              </div>
-            ))}
+          <div className="max-h-72 overflow-auto rounded-lg border border-border">
+            <table className="w-full border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="w-10 border-e border-border/60 px-2 py-2 text-center font-semibold">
+                    {t('tasksTableColDone')}
+                  </th>
+                  <th className="min-w-[160px] border-e border-border/60 px-3 py-2 text-start font-semibold">
+                    {t('tasksTableColTitle')}
+                  </th>
+                  <th className="w-24 border-e border-border/60 px-2.5 py-2 text-start font-semibold">
+                    {t('tasksTableColPriority')}
+                  </th>
+                  <th className="w-24 border-e border-border/60 px-2.5 py-2 text-start font-semibold">
+                    {t('tasksTableColDueDate')}
+                  </th>
+                  <th className="w-12 px-2 py-2 text-center font-semibold">
+                    {t('tasksTableColActions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {tasks.map((task) => (
+                  <tr key={task.id} className="transition-colors hover:bg-muted/30">
+                    <td className="border-e border-border/50 px-2 py-1.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => void taskRepo.toggleComplete(task.id)}
+                        className="inline-flex cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-accent"
+                      >
+                        {task.status === 'completed' ? (
+                          <CheckCircle className="size-4 text-emerald-400" />
+                        ) : (
+                          <Circle className="size-4" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="border-e border-border/50 px-3 py-1.5">
+                      <span
+                        className={cn(
+                          'block truncate font-medium',
+                          task.status === 'completed' && 'text-muted-foreground line-through',
+                        )}
+                      >
+                        {task.title}
+                      </span>
+                    </td>
+                    <td className="border-e border-border/50 px-2.5 py-1.5 whitespace-nowrap">
+                      <Badge className="text-[10px]">{priorityLabel(task.priority)}</Badge>
+                    </td>
+                    <td className="border-e border-border/50 px-2.5 py-1.5 whitespace-nowrap tabular-nums text-muted-foreground">
+                      {task.dueDate ? formatDate(task.dueDate) : '—'}
+                    </td>
+                    <td className="px-2 py-1.5 text-center">
+                      <IconButton
+                        label={t('goalsTasksModalDetach')}
+                        onClick={() => void handleUnlinkTask(task.id)}
+                        className="text-muted-foreground hover:text-rose-400"
+                      >
+                        <X className="size-3" />
+                      </IconButton>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

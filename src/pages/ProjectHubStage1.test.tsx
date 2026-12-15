@@ -250,4 +250,46 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
       expect(screen.getByTestId('loc-search').textContent).toBe('?tab=overview')
     })
   })
+
+  it('renders ProjectTasksTab tasks in Excel table without duplicate Project column and supports quick toggle and inline status change', async () => {
+    const proj = await projectRepo.create('ws_hub_s1', {
+      name: 'Excel Tab Project',
+      projectType: 'personal',
+      hasFinance: false,
+    })
+    const task = await taskRepo.create('ws_hub_s1', {
+      title: 'طراحی جدول پروژه',
+      projectId: proj.id,
+      status: 'planned',
+      priority: 'medium',
+    })
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${proj.id}?tab=tasks`]}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+        </Routes>
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByRole('button', { name: 'طراحی جدول پروژه' })).toBeInTheDocument()
+    // Duplicate Project column must be hidden inside ProjectTasksTab
+    expect(within(table).queryByRole('columnheader', { name: t('tasksTableColProject') })).toBeNull()
+
+    // Inline status change
+    const statusSelect = within(table).getByLabelText(/تغییر وضعیت.*طراحی جدول پروژه/)
+    fireEvent.change(statusSelect, { target: { value: 'in_progress' } })
+    await waitFor(async () => {
+      expect((await taskRepo.get(task.id))?.status).toBe('in_progress')
+    })
+
+    // Quick completion toggle
+    const checkbox = within(table).getByRole('checkbox', { name: /^انجام.*طراحی جدول پروژه/ })
+    fireEvent.click(checkbox)
+    await waitFor(async () => {
+      expect((await taskRepo.get(task.id))?.status).toBe('completed')
+    })
+  })
 })

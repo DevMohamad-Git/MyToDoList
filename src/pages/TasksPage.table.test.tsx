@@ -26,7 +26,7 @@ const mockStorage = {
 Object.defineProperty(window, 'localStorage', { value: mockStorage, configurable: true, writable: true })
 Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true, writable: true })
 
-describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
+describe('Phase 4-3: TasksPage Table View (unified Excel table without list switcher)', () => {
   let db: typeof import('@/database/db').db
   let driverMod: typeof import('@/storage/driver')
   let createWorkspace: typeof import('@/database/factories').createWorkspace
@@ -78,32 +78,9 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
     })
   })
 
-  it('switches between List and Table views, persists choice in localStorage, and restores it on remount', async () => {
+  it('renders tasks directly in the Excel table without a List/Table view switcher', async () => {
     await taskRepo.create('ws_tbl', { title: 'کار تستی اول', status: 'planned' })
 
-    const { unmount } = render(
-      <MemoryRouter>
-        <TasksPage />
-        <Toaster />
-      </MemoryRouter>,
-    )
-
-    const listBtn = await screen.findByRole('button', { name: 'لیست' })
-    const tableBtn = screen.getByRole('button', { name: 'جدول' })
-    expect(listBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(tableBtn).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
-
-    // Switch to Table view
-    fireEvent.click(tableBtn)
-    await waitFor(() => {
-      expect(screen.getByRole('table')).toBeInTheDocument()
-    })
-    expect(tableBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(mockStorage.getItem('flowos.tasks.viewMode')).toBe('table')
-
-    // Remount and verify Table view is restored
-    unmount()
     render(
       <MemoryRouter>
         <TasksPage />
@@ -113,8 +90,13 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('table')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'جدول' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: 'کار تستی اول' })).toBeInTheDocument()
     })
+
+    // List/Table view switcher must not exist
+    expect(screen.queryByRole('group', { name: 'حالت نمایش' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'لیست' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'جدول' })).not.toBeInTheDocument()
   })
 
   it('renders task metadata columns, toggles completion, and edits status/priority inline via taskRepo', async () => {
@@ -138,8 +120,6 @@ describe('Phase 4-3: TasksPage Table View & persistent view switcher', () => {
       parentTaskId: parent.id,
       status: 'planned',
     })
-
-    mockStorage.setItem('flowos.tasks.viewMode', 'table')
 
     render(
       <MemoryRouter>

@@ -33,8 +33,8 @@ export interface TaskTableGroup {
 
 export interface TaskTableViewProps {
   groups: TaskTableGroup[]
-  collapsedGroups: Set<string>
-  onToggleGroupCollapse: (key: string) => void
+  collapsedGroups?: Set<string>
+  onToggleGroupCollapse?: (key: string) => void
   projectById: Map<ID, Project>
   metadataCounts?: {
     subtasks: Map<ID, { total: number; completed: number }>
@@ -43,11 +43,13 @@ export interface TaskTableViewProps {
   subtasksByParent?: Map<ID, Task[]>
   selectedIds?: Set<ID>
   onSelectChange?: (task: Task, selected: boolean) => void
+  hideProjectColumn?: boolean
+  compact?: boolean
   onToggle: (task: Task) => void
   onStatusChange: (task: Task, status: TaskStatus) => void
   onPriorityChange: (task: Task, priority: Priority) => void
   onOpen: (task: Task) => void
-  onDelete: (task: Task) => void
+  onDelete?: (task: Task) => void
 }
 
 type FlatTableRow =
@@ -68,6 +70,8 @@ export function TaskTableView({
   subtasksByParent,
   selectedIds,
   onSelectChange,
+  hideProjectColumn = false,
+  compact = false,
   onToggle,
   onStatusChange,
   onPriorityChange,
@@ -76,8 +80,34 @@ export function TaskTableView({
 }: TaskTableViewProps) {
   const t = useT()
   const language = useI18n((s) => s.language)
+  const [internalCollapsedGroups, setInternalCollapsedGroups] = useState<Set<string>>(new Set())
+  const effectiveCollapsedGroups = collapsedGroups ?? internalCollapsedGroups
+  const handleToggleGroupCollapse = useCallback(
+    (key: string) => {
+      if (onToggleGroupCollapse) {
+        onToggleGroupCollapse(key)
+        return
+      }
+      setInternalCollapsedGroups((prev) => {
+        const next = new Set(prev)
+        if (next.has(key)) next.delete(key)
+        else next.add(key)
+        return next
+      })
+    },
+    [onToggleGroupCollapse],
+  )
+
   const showBulkSelect = Boolean(onSelectChange)
-  const colCount = showBulkSelect ? 11 : 10
+  const showSubtasksColumn = !compact
+  const showProjectColumn = !hideProjectColumn
+  const showTagsColumn = !compact
+  const colCount =
+    7 +
+    (showBulkSelect ? 1 : 0) +
+    (showSubtasksColumn ? 1 : 0) +
+    (showProjectColumn ? 1 : 0) +
+    (showTagsColumn ? 1 : 0)
   const [expandedSubtaskCells, setExpandedSubtaskCells] = useState<Set<ID>>(new Set())
 
   const toggleSubtaskCell = useCallback((taskId: ID) => {
@@ -101,7 +131,7 @@ export function TaskTableView({
   const flatRows = useMemo<FlatTableRow[]>(() => {
     const rows: FlatTableRow[] = []
     for (const group of groups) {
-      const isCollapsed = collapsedGroups.has(group.key)
+      const isCollapsed = effectiveCollapsedGroups.has(group.key)
       if (group.label) {
         rows.push({
           kind: 'group',
@@ -121,7 +151,7 @@ export function TaskTableView({
       }
     }
     return rows
-  }, [groups, collapsedGroups])
+  }, [groups, effectiveCollapsedGroups])
 
   const isVirtualized = flatRows.length >= TABLE_VIRTUALIZE_THRESHOLD
 
@@ -269,7 +299,7 @@ export function TaskTableView({
         <td colSpan={colCount} className="p-0">
           <button
             type="button"
-            onClick={() => onToggleGroupCollapse(group.key)}
+            onClick={() => handleToggleGroupCollapse(group.key)}
             className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70 cursor-pointer"
           >
             <div className="flex items-center gap-2">
@@ -381,49 +411,51 @@ export function TaskTableView({
         </td>
 
         {/* Subtasks list (without numeric counter) */}
-        <td className="border-e border-border/50 px-3 py-2 align-middle">
-          {subtaskList.length > 0 ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <div className="flex flex-col gap-0.5">
-                {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
-                  const subDone = sub.status === 'completed'
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => onOpen(sub)}
-                      dir="auto"
-                      title={sub.title}
-                      className={cn(
-                        'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
-                        subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
-                      )}
-                    >
-                      <span
+        {showSubtasksColumn ? (
+          <td className="border-e border-border/50 px-3 py-2 align-middle">
+            {subtaskList.length > 0 ? (
+              <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex flex-col gap-0.5">
+                  {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
+                    const subDone = sub.status === 'completed'
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => onOpen(sub)}
+                        dir="auto"
+                        title={sub.title}
                         className={cn(
-                          'size-1.5 shrink-0 rounded-full',
-                          subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
+                          'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
+                          subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
                         )}
-                      />
-                      <span className="truncate">{sub.title}</span>
-                    </button>
-                  )
-                })}
+                      >
+                        <span
+                          className={cn(
+                            'size-1.5 shrink-0 rounded-full',
+                            subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
+                          )}
+                        />
+                        <span className="truncate">{sub.title}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                {subtaskList.length > 3 ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleSubtaskCell(task.id)}
+                    className="w-fit cursor-pointer text-[10px] font-medium text-accent hover:underline"
+                  >
+                    {isSubtasksExpanded ? t('tasksCollapseSubtasks') : t('tasksExpandSubtasks')}
+                  </button>
+                ) : null}
               </div>
-              {subtaskList.length > 3 ? (
-                <button
-                  type="button"
-                  onClick={() => toggleSubtaskCell(task.id)}
-                  className="w-fit cursor-pointer text-[10px] font-medium text-accent hover:underline"
-                >
-                  {isSubtasksExpanded ? t('tasksCollapseSubtasks') : t('tasksExpandSubtasks')}
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
-        </td>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </td>
+        ) : null}
 
         {/* Inline Status Selector */}
         <td className="border-e border-border/50 px-2 py-1.5">
@@ -469,21 +501,23 @@ export function TaskTableView({
         </td>
 
         {/* Project */}
-        <td className="border-e border-border/50 px-3 py-2">
-          {project ? (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: project.color }}
-              />
-              <span className="truncate text-foreground" title={project.name}>
-                {project.name}
-              </span>
-            </div>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
-        </td>
+        {showProjectColumn ? (
+          <td className="border-e border-border/50 px-3 py-2">
+            {project ? (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: project.color }}
+                />
+                <span className="truncate text-foreground" title={project.name}>
+                  {project.name}
+                </span>
+              </div>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </td>
+        ) : null}
 
         {/* Due Date (Jalali in fa, Gregorian in en) */}
         <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums">
@@ -504,20 +538,22 @@ export function TaskTableView({
         </td>
 
         {/* Tags */}
-        <td className="border-e border-border/50 px-3 py-2">
-          {task.tags.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1">
-              {task.tags.slice(0, 2).map((tag) => (
-                <TagBadge key={tag} tag={tag} />
-              ))}
-              {task.tags.length > 2 ? (
-                <Badge>+{task.tags.length - 2}</Badge>
-              ) : null}
-            </div>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
-        </td>
+        {showTagsColumn ? (
+          <td className="border-e border-border/50 px-3 py-2">
+            {task.tags.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1">
+                {task.tags.slice(0, 2).map((tag) => (
+                  <TagBadge key={tag} tag={tag} />
+                ))}
+                {task.tags.length > 2 ? (
+                  <Badge>+{task.tags.length - 2}</Badge>
+                ) : null}
+              </div>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </td>
+        ) : null}
 
         {/* Estimated Duration */}
         <td className="border-e border-border/50 px-3 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
@@ -539,12 +575,14 @@ export function TaskTableView({
             >
               <PencilSimple className="size-3.5" />
             </IconButton>
-            <IconButton
-              label={t('cDelete')}
-              onClick={() => onDelete(task)}
-            >
-              <Trash className="size-3.5 text-rose-400" />
-            </IconButton>
+            {onDelete ? (
+              <IconButton
+                label={t('cDelete')}
+                onClick={() => onDelete(task)}
+              >
+                <Trash className="size-3.5 text-rose-400" />
+              </IconButton>
+            ) : null}
           </div>
         </td>
       </tr>
@@ -586,8 +624,22 @@ export function TaskTableView({
   }
 
   return (
-    <div ref={scrollContainerRef} className="relative max-h-[72vh] overflow-auto">
-      <table className="w-full min-w-[1080px] border-collapse text-xs">
+    <div
+      ref={scrollContainerRef}
+      className={cn('relative overflow-auto', compact ? 'max-h-80' : 'max-h-[72vh]')}
+    >
+      <table
+        className={cn(
+          'w-full border-collapse text-xs',
+          compact
+            ? hideProjectColumn
+              ? 'min-w-[600px]'
+              : 'min-w-[720px]'
+            : hideProjectColumn
+              ? 'min-w-[940px]'
+              : 'min-w-[1080px]',
+        )}
+      >
         <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
           <tr className="border-b border-border text-muted-foreground">
             {showBulkSelect ? (
@@ -601,24 +653,30 @@ export function TaskTableView({
             <th className="min-w-[220px] border-e border-border/60 px-3 py-2.5 text-start font-semibold">
               {t('tasksTableColTitle')}
             </th>
-            <th className="min-w-[180px] w-48 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
-              {t('tasksTableColSubtasks')}
-            </th>
+            {showSubtasksColumn ? (
+              <th className="min-w-[180px] w-48 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+                {t('tasksTableColSubtasks')}
+              </th>
+            ) : null}
             <th className="w-34 border-e border-border/60 px-2.5 py-2.5 text-start font-semibold">
               {t('tasksTableColStatus')}
             </th>
             <th className="w-32 border-e border-border/60 px-2.5 py-2.5 text-start font-semibold">
               {t('tasksTableColPriority')}
             </th>
-            <th className="w-36 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
-              {t('tasksTableColProject')}
-            </th>
+            {showProjectColumn ? (
+              <th className="w-36 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+                {t('tasksTableColProject')}
+              </th>
+            ) : null}
             <th className="w-28 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
               {t('tasksTableColDueDate')}
             </th>
-            <th className="w-36 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
-              {t('tasksTableColTags')}
-            </th>
+            {showTagsColumn ? (
+              <th className="w-36 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
+                {t('tasksTableColTags')}
+              </th>
+            ) : null}
             <th className="w-24 border-e border-border/60 px-3 py-2.5 text-start font-semibold">
               {t('tasksTableColEstimate')}
             </th>

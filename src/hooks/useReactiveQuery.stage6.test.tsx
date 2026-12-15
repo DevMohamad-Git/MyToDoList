@@ -400,17 +400,15 @@ describe('Stage 6-1: Live sync optimization, query deduplication, and consolidat
     // Single read of /tasks on mount (previously 4 separate reads!)
     expect(taskListFetches).toHaveLength(1)
 
-    // Filter interactions (status tab, search, table view) trigger zero extra /tasks HTTP requests
+    // Filter interactions (status tab, search) trigger zero extra /tasks HTTP requests, and tasks render in table view directly
+    expect(screen.getByRole('table')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'صندوق ورودی' }))
     await waitFor(() => {
       expect(screen.getByText('کار فعال نمونه')).toBeInTheDocument()
       expect(screen.queryByText('کار مسدود')).not.toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'جدول' }))
-    await waitFor(() => {
-      expect(screen.getByRole('table')).toBeInTheDocument()
-    })
+    expect(screen.getByRole('table')).toBeInTheDocument()
     expect(taskListFetches).toHaveLength(1)
   })
 

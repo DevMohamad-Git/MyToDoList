@@ -10,7 +10,7 @@ import {
 } from '@phosphor-icons/react'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
-import { TaskRow } from '@/components/tasks/TaskRow'
+import { TaskTableView } from '@/components/tasks/TaskTableView'
 import {
   Button,
   Card,
@@ -29,7 +29,7 @@ import { useT } from '@/i18n'
 import type { ProjectStats } from '@/services/progress'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
-import type { ID, Project, Task } from '@/types'
+import type { ID, Priority, Project, Task, TaskStatus } from '@/types'
 import { formatDate } from '@/utils/date'
 import { newId } from '@/utils/id'
 
@@ -75,9 +75,34 @@ export function ProjectTasksTab({
     return list
   }, [tasks, taskView, taskSearch])
 
+  const projectById = useMemo(() => new Map([[project.id, project]]), [project])
+
+  const subtasksByParent = useMemo(() => {
+    const map = new Map<ID, Task[]>()
+    for (const item of tasks) {
+      if (item.parentTaskId) {
+        const list = map.get(item.parentTaskId)
+        if (list) list.push(item)
+        else map.set(item.parentTaskId, [item])
+      }
+    }
+    return map
+  }, [tasks])
+
   async function toggle(task: Task) {
     const next = await taskRepo.toggleComplete(task.id)
     if (next?.status === 'completed') toast.success(t('toastCompleted', { title: next.title }))
+  }
+
+  async function handleStatusChange(task: Task, nextStatus: TaskStatus) {
+    if (task.status === nextStatus) return
+    const updated = await taskRepo.setStatus(task.id, nextStatus)
+    if (updated?.status === 'completed') toast.success(t('toastCompleted', { title: updated.title }))
+  }
+
+  async function handlePriorityChange(task: Task, nextPriority: Priority) {
+    if (task.priority === nextPriority) return
+    await taskRepo.update(task.id, { priority: nextPriority })
   }
 
   async function confirmDelete() {
@@ -190,19 +215,17 @@ export function ProjectTasksTab({
               />
             </CardBody>
           ) : (
-            <div>
-              {visibleTasks.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  project={project}
-                  onToggle={toggle}
-                  onOpen={(item) => setEditingId(item.id)}
-                  onEdit={(item) => setEditingId(item.id)}
-                  onDelete={setDeleting}
-                />
-              ))}
-            </div>
+            <TaskTableView
+              groups={[{ key: 'all', label: '', count: visibleTasks.length, tasks: visibleTasks }]}
+              projectById={projectById}
+              subtasksByParent={subtasksByParent}
+              hideProjectColumn
+              onToggle={toggle}
+              onStatusChange={handleStatusChange}
+              onPriorityChange={handlePriorityChange}
+              onOpen={(item) => setEditingId(item.id)}
+              onDelete={setDeleting}
+            />
           )}
         </Card>
 

@@ -27,7 +27,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { QuickAddDialog } from '@/components/tasks/QuickAddDialog'
 import { TaskEditorModal } from '@/components/tasks/TaskEditorModal'
-import { TaskRow } from '@/components/tasks/TaskRow'
+import { TaskTableView } from '@/components/tasks/TaskTableView'
 import {
   Button,
   Card,
@@ -57,7 +57,7 @@ import { habitRepo } from '@/storage/habitRepo'
 import { taskRepo } from '@/storage/taskRepo'
 import { getPhaseMinutes, useFocusStore } from '@/stores/focusStore'
 import { useWorkspace } from '@/stores/workspace'
-import type { ID, Task, WorkspaceSettings } from '@/types'
+import type { ID, Priority, Task, TaskStatus, WorkspaceSettings } from '@/types'
 import { cn } from '@/utils/cn'
 import {
   dayKeysBetween,
@@ -254,6 +254,22 @@ export function DashboardPage() {
   )
 
   const openEditor = useCallback((task: Task) => setEditingId(task.id), [])
+
+  const handleStatusChange = useCallback(
+    async (task: Task, nextStatus: TaskStatus) => {
+      if (task.status === nextStatus) return
+      const updated = await taskRepo.setStatus(task.id, nextStatus)
+      if (updated?.status === 'completed') {
+        toast.success(t('toastCompleted', { title: updated.title }))
+      }
+    },
+    [t],
+  )
+
+  const handlePriorityChange = useCallback(async (task: Task, nextPriority: Priority) => {
+    if (task.priority === nextPriority) return
+    await taskRepo.update(task.id, { priority: nextPriority })
+  }, [])
 
   // Memoized heavy analytics derivation — runs ONLY when snapshot changes
   const memoizedData = useMemo(() => {
@@ -1216,46 +1232,32 @@ export function DashboardPage() {
                 <p className="text-xs text-muted-foreground">{t('dashNothingScheduled')}</p>
               </CardBody>
             ) : (
-              <div className="max-h-80 divide-y divide-border/50 overflow-y-auto">
-                {displayedUpcomingGroups.map((group) => (
-                  <div key={group.key}>
-                    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border/40 bg-muted/45 px-4 py-2 text-xs font-semibold text-muted-foreground backdrop-blur-xs">
-                      <div className="flex items-center gap-2">
-                        <CalendarDots weight="duotone" className="size-3.5 text-[#8499C6]" />
-                        <span className="text-foreground">
-                          {language === 'fa'
-                            ? formatJalali(group.date, 'EEEE d MMMM')
-                            : group.date.toLocaleDateString(intlLocale(), {
-                                weekday: 'long',
-                                day: 'numeric',
-                                month: 'long',
-                              })}
-                        </span>
-                        {group.isTomorrow ? (
-                          <span className="rounded-full bg-[#E8D595]/30 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200">
-                            {t('dTomorrow')}
-                          </span>
-                        ) : null}
-                      </div>
-                      <span className="rounded-full bg-muted/80 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                        {formatNum(group.count)}
-                      </span>
-                    </div>
-                    <div className="divide-y divide-border/40">
-                      {group.tasks.map((task) => (
-                        <TaskRow
-                          key={task.id}
-                          task={task}
-                          project={task.projectId ? projectById.get(task.projectId) : null}
-                          onToggle={toggle}
-                          onOpen={openEditor}
-                          onEdit={openEditor}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <TaskTableView
+                groups={displayedUpcomingGroups
+                  .filter((g) => g.tasks.length > 0)
+                  .map((group) => {
+                    const dayTitle =
+                      language === 'fa'
+                        ? formatJalali(group.date, 'EEEE d MMMM')
+                        : group.date.toLocaleDateString(intlLocale(), {
+                            weekday: 'long',
+                            day: 'numeric',
+                            month: 'long',
+                          })
+                    return {
+                      key: group.key,
+                      label: group.isTomorrow ? `${dayTitle} (${t('dTomorrow')})` : dayTitle,
+                      count: group.count,
+                      tasks: group.tasks,
+                    }
+                  })}
+                projectById={projectById}
+                compact
+                onToggle={toggle}
+                onStatusChange={handleStatusChange}
+                onPriorityChange={handlePriorityChange}
+                onOpen={openEditor}
+              />
             )}
           </div>
         ) : null}
