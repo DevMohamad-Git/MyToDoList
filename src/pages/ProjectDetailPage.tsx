@@ -6,7 +6,6 @@ import {
   Copy,
   DownloadSimple,
   FileText,
-  FolderOpen,
   Plus,
   ShareNetwork,
   Target,
@@ -14,6 +13,7 @@ import {
 } from '@phosphor-icons/react'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
 import { ProjectDocsTab } from '@/components/projects/ProjectDocsTab'
+import { ProjectFilesTab } from '@/components/projects/ProjectFilesTab'
 import { ProjectFinanceTab } from '@/components/projects/ProjectFinanceTab'
 import { ProjectTasksTab } from '@/components/projects/ProjectTasksTab'
 import { ProjectTypeBadge, ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
@@ -47,6 +47,7 @@ import {
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import { priorityLabel, projectStatusLabel, projectTypeLabel, useT } from '@/i18n'
 import { projectStats } from '@/services/progress'
+import { attachmentRepo } from '@/storage/attachmentRepo'
 import { goalRepo } from '@/storage/goalRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { taskRepo } from '@/storage/taskRepo'
@@ -116,6 +117,14 @@ export function ProjectDetailPage() {
       { entities: ['goal'], workspaceId },
     ) ?? []
 
+  const projectAttachments =
+    useReactiveQuery(
+      () => (projectId ? attachmentRepo.forProject(projectId) : Promise.resolve([])),
+      [projectId],
+      undefined,
+      { entities: ['attachment'], workspaceId },
+    ) ?? []
+
   const linkedGoals = useMemo(
     () =>
       projectId
@@ -161,11 +170,11 @@ export function ProjectDetailPage() {
     }
     list.push(
       { value: 'docs', label: t('projectTabDocs') },
-      { value: 'files', label: t('projectTabFiles') },
+      { value: 'files', label: t('projectTabFiles'), count: projectAttachments.length },
       { value: 'report', label: t('projectTabReport') },
     )
     return list
-  }, [t, tasks.length, financeEnabled])
+  }, [t, tasks.length, financeEnabled, projectAttachments.length])
 
   if (!projectId) return null
   if (project === undefined) return <LoadingState label={t('projectDetailLoading')} />
@@ -369,15 +378,7 @@ export function ProjectDetailPage() {
       ) : null}
 
       {activeTab === 'files' ? (
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={<FolderOpen className="size-7" />}
-              title={t('projectTabPlaceholderTitle', { tab: t('projectTabFiles') })}
-              description={t('projectTabPlaceholderDesc')}
-            />
-          </CardBody>
-        </Card>
+        <ProjectFilesTab project={project} tasks={tasks} />
       ) : null}
 
       {activeTab === 'report' ? (

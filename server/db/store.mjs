@@ -1842,6 +1842,22 @@ export function createFlowStore(db, dataDir) {
       if (!blob) return null
       return { attachment: att, ...blob }
     },
+    update(id, patch = {}) {
+      const existing = attachments.get(id)
+      if (!existing) return null
+      const nextFilename =
+        typeof patch.filename === 'string' && patch.filename.trim().length > 0
+          ? patch.filename.trim()
+          : existing.filename
+      const nextClientVisible =
+        typeof patch.clientVisible === 'boolean' ? patch.clientVisible : Boolean(existing.clientVisible)
+      db.prepare('UPDATE attachments SET filename = ?, clientVisible = ? WHERE id = ?').run(
+        nextFilename,
+        nextClientVisible ? 1 : 0,
+        id,
+      )
+      return attachments.get(id)
+    },
     remove(id) {
       const att = attachments.get(id)
       if (!att) return false

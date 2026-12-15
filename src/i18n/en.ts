@@ -1725,6 +1725,33 @@ export const en = {
   projectDocsNoteDeleteMsg: 'Are you sure you want to delete the note “{title}”?',
   projectDocsNoteSaveError: 'Failed to save note.',
   projectDocsNoteSelectPrompt: 'Select a note from the list or create a new one.',
+  projectFilesTitle: 'Project Files',
+  projectFilesStorageHint:
+    'Files are stored securely on drive D: without consuming space on drive C:.',
+  projectFilesCountLabel: '{n} file(s)',
+  projectFilesTotalSizeLabel: 'Total size: {size}',
+  projectFilesUploadBtn: 'Upload files',
+  projectFilesDropTitle: 'Drag & drop files here',
+  projectFilesDropDesc: 'Or click “Upload files” (max {max} per file)',
+  projectFilesUploading: 'Uploading…',
+  projectFilesEmptyTitle: 'No files uploaded to this project yet',
+  projectFilesEmptyDesc:
+    'Drag and drop files here or use the “Upload files” button to attach project files.',
+  projectFilesClientVisibleLabel: 'Visible to client',
+  projectFilesClientVisibleBadge: 'Client',
+  projectFilesClientVisibleUpdated: 'Client visibility updated.',
+  projectFilesUpdateError: 'Failed to update file.',
+  projectFilesPreviewBtn: 'Preview',
+  projectFilesDownloadBtn: 'Download',
+  projectFilesDeleteBtn: 'Delete',
+  projectFilesDeleteTitle: 'Delete file',
+  projectFilesDeleteMsg:
+    'Are you sure you want to delete “{name}”? This permanently removes the file from disk and the database. (Never delete files manually from the blobs folder.)',
+  projectFilesTaskAttachmentsTitle: 'Task attachments in this project ({count} file(s) · {size})',
+  projectFilesTaskAttachmentsHint: 'Read-only · managed from each task',
+  projectFilesTaskLabel: 'Task: {title}',
+  projectFilesUnknownTask: 'Unknown task',
+  projectFilesPreviewClose: 'Close',
 } as const
 
 export type TranslationKey = keyof typeof en

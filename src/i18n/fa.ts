@@ -1723,5 +1723,32 @@ export const fa: Dictionary = {
   projectDocsNoteDeleteMsg: 'آیا از حذف یادداشت «{title}» مطمئن هستید؟',
   projectDocsNoteSaveError: 'خطا در ذخیره یادداشت.',
   projectDocsNoteSelectPrompt: 'یک یادداشت را از لیست انتخاب کنید یا یادداشت جدید بسازید.',
+  projectFilesTitle: 'فایل‌های پروژه',
+  projectFilesStorageHint:
+    'فایل‌ها به‌صورت امن روی درایو D: ذخیره می‌شوند و فضایی از درایو C: اشغال نمی‌کنند.',
+  projectFilesCountLabel: '{n} فایل',
+  projectFilesTotalSizeLabel: 'حجم کل: {size}',
+  projectFilesUploadBtn: 'آپلود فایل',
+  projectFilesDropTitle: 'فایل‌ها را اینجا بکشید و رها کنید',
+  projectFilesDropDesc: 'یا روی دکمه «آپلود فایل» کلیک کنید (حداکثر {max} برای هر فایل)',
+  projectFilesUploading: 'در حال آپلود…',
+  projectFilesEmptyTitle: 'هنوز فایلی برای این پروژه آپلود نشده است',
+  projectFilesEmptyDesc:
+    'می‌توانید فایل‌ها را بکشید و اینجا رها کنید یا از دکمه «آپلود فایل» استفاده کنید.',
+  projectFilesClientVisibleLabel: 'قابل نمایش برای کارفرما',
+  projectFilesClientVisibleBadge: 'کارفرما',
+  projectFilesClientVisibleUpdated: 'وضعیت نمایش برای کارفرما به‌روز شد.',
+  projectFilesUpdateError: 'خطا در به‌روزرسانی فایل.',
+  projectFilesPreviewBtn: 'پیش‌نمایش',
+  projectFilesDownloadBtn: 'دانلود',
+  projectFilesDeleteBtn: 'حذف',
+  projectFilesDeleteTitle: 'حذف فایل',
+  projectFilesDeleteMsg:
+    'آیا از حذف فایل «{name}» مطمئن هستید؟ این فایل از روی دیسک و دیتابیس به‌صورت دائمی پاک می‌شود. (هرگز فایل‌ها را به‌صورت دستی از پوشه blobs حذف نکنید.)',
+  projectFilesTaskAttachmentsTitle: 'پیوست‌های تسک‌های این پروژه ({count} فایل · {size})',
+  projectFilesTaskAttachmentsHint: 'فقط‌خواندنی · از داخل تسک‌های پروژه مدیریت می‌شود',
+  projectFilesTaskLabel: 'تسک: {title}',
+  projectFilesUnknownTask: 'تسک نامشخص',
+  projectFilesPreviewClose: 'بستن',
 }
 

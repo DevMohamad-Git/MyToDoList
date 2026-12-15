@@ -417,6 +417,7 @@ export interface UploadAttachmentParams {
   id?: ID
   taskId?: ID | null
   projectId?: ID | null
+  clientVisible?: boolean
   filename: string
   mimeType?: string
   data: Blob | ArrayBuffer | Uint8Array
@@ -444,6 +445,9 @@ export async function uploadAttachment(
   if (params.id) query.set('id', params.id)
   if (params.taskId) query.set('taskId', params.taskId)
   if (params.projectId) query.set('projectId', params.projectId)
+  if (params.clientVisible !== undefined) {
+    query.set('clientVisible', params.clientVisible ? 'true' : 'false')
+  }
 
   const bodyBytes =
     params.data instanceof Blob

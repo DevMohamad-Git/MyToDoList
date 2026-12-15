@@ -986,6 +986,29 @@ export function createEntitiesRouter(store, eventBus) {
           sendJson(res, 200, item)
           return true
         }
+        if (parts.length === 3 && method === 'PATCH') {
+          const body = await readJsonBody(req)
+          if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }), true
+          }
+          if (body.clientVisible !== undefined && typeof body.clientVisible !== 'boolean') {
+            return sendJson(res, 400, { ok: false, error: 'clientVisible must be a boolean' }), true
+          }
+          if (
+            body.filename !== undefined &&
+            (typeof body.filename !== 'string' || body.filename.trim().length === 0)
+          ) {
+            return sendJson(res, 400, { ok: false, error: 'filename must be a non-empty string' }), true
+          }
+          const updated = store.attachments.update(id, {
+            ...(body.clientVisible !== undefined ? { clientVisible: body.clientVisible } : {}),
+            ...(body.filename !== undefined ? { filename: body.filename } : {}),
+          })
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Attachment not found' }), true
+          notify('attachment', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
         if (parts.length === 3 && method === 'DELETE') {
           const before = store.attachments.get(id)
           if (!before) return sendJson(res, 404, { ok: false, error: 'Attachment not found' }), true

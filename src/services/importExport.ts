@@ -1049,6 +1049,7 @@ export async function importBundle(
           storage: 'indexeddb',
           blobKey,
           filePath: null,
+          clientVisible: Boolean(a.clientVisible),
           createdAt: a.createdAt || nowISO(),
         })
         restoredBytes += blob.size
@@ -1069,6 +1070,7 @@ export async function importBundle(
       storage: a.storage === 'filesystem' ? 'filesystem' : 'indexeddb',
       blobKey: null,
       filePath: a.filePath ?? null,
+      clientVisible: Boolean(a.clientVisible),
       createdAt: a.createdAt || nowISO(),
     })
   }
@@ -1160,6 +1162,7 @@ export async function importBundle(
           id: att.id,
           taskId: att.taskId,
           projectId: att.projectId,
+          clientVisible: att.clientVisible,
           filename: att.filename,
           mimeType: att.mimeType,
           data: blobRow.blob,

@@ -2,6 +2,7 @@ import {
   apiDelete,
   apiGet,
   apiGetOptional,
+  apiPatch,
   downloadAttachmentBlob,
   runBatched,
   uploadAttachment,
@@ -9,7 +10,7 @@ import {
 import { db } from '@/database/db'
 import { MAX_INLINE_ATTACHMENT_BYTES } from '@/config/constants'
 import { logActivity } from '@/storage/activityRepo'
-import { isServerStorage } from '@/storage/driver'
+import { isServerStorage, notifyDataChanged } from '@/storage/driver'
 import {
   deleteFileFromFolder,
   getLinkedFolder,
@@ -96,6 +97,13 @@ export const attachmentRepo = {
     return db.attachments.where('workspaceId').equals(workspaceId).toArray()
   },
 
+  async forTasks(workspaceId: ID, taskIds: readonly ID[]): Promise<Attachment[]> {
+    if (taskIds.length === 0) return []
+    const idSet = new Set(taskIds)
+    const all = await attachmentRepo.forWorkspace(workspaceId)
+    return all.filter((a) => a.taskId != null && idSet.has(a.taskId))
+  },
+
   async get(id: ID): Promise<Attachment | undefined> {
     if (isServerStorage()) {
       return apiGetOptional<Attachment>(`/api/attachments/${encodeURIComponent(id)}`)
@@ -106,7 +114,7 @@ export const attachmentRepo = {
   /** Store a file against a task (or project). Prefers the linked folder in browser mode. */
   async add(
     workspaceId: ID,
-    target: { taskId?: ID | null; projectId?: ID | null },
+    target: { taskId?: ID | null; projectId?: ID | null; clientVisible?: boolean },
     file: File,
   ): Promise<AttachResult> {
     if (file.size > MAX_INLINE_ATTACHMENT_BYTES) {
@@ -118,12 +126,15 @@ export const attachmentRepo = {
       }
     }
 
+    const clientVisible = Boolean(target.clientVisible)
+
     if (isServerStorage()) {
       try {
         const attachment = await uploadAttachment(workspaceId, {
           id: newId(),
           taskId: target.taskId ?? null,
           projectId: target.projectId ?? null,
+          clientVisible,
           filename: file.name,
           mimeType: file.type || 'application/octet-stream',
           data: file,
@@ -143,6 +154,7 @@ export const attachmentRepo = {
       filename: file.name,
       mimeType: file.type || 'application/octet-stream',
       size: file.size,
+      clientVisible,
       createdAt: nowISO(),
     }
 
@@ -191,7 +203,7 @@ export const attachmentRepo = {
 
   async addMany(
     workspaceId: ID,
-    target: { taskId?: ID | null; projectId?: ID | null },
+    target: { taskId?: ID | null; projectId?: ID | null; clientVisible?: boolean },
     files: File[],
   ): Promise<{ added: Attachment[]; errors: string[] }> {
     const added: Attachment[] = []
@@ -258,6 +270,35 @@ export const attachmentRepo = {
     return { ok: true, url: URL.createObjectURL(typed) }
   },
 
+  async update(
+    id: ID,
+    patch: { clientVisible?: boolean; filename?: string },
+  ): Promise<Attachment | undefined> {
+    const cleanPatch: { clientVisible?: boolean; filename?: string } = {}
+    if (typeof patch.clientVisible === 'boolean') {
+      cleanPatch.clientVisible = patch.clientVisible
+    }
+    if (typeof patch.filename === 'string' && patch.filename.trim().length > 0) {
+      cleanPatch.filename = patch.filename.trim()
+    }
+
+    if (isServerStorage()) {
+      return apiPatch<Attachment>(`/api/attachments/${encodeURIComponent(id)}`, cleanPatch)
+    }
+
+    const existing = await db.attachments.get(id)
+    if (!existing) return undefined
+    await db.attachments.update(id, cleanPatch)
+    const updated = await db.attachments.get(id)
+    notifyDataChanged({
+      entity: 'attachment',
+      action: 'updated',
+      workspaceId: existing.workspaceId,
+      id,
+    })
+    return updated
+  },
+
   async remove(id: ID): Promise<{ ok: true } | { ok: false; error: string }> {
     if (isServerStorage()) {
       await apiDelete(`/api/attachments/${encodeURIComponent(id)}`)
@@ -317,6 +358,7 @@ export const attachmentRepo = {
           id: attachment.id,
           taskId: attachment.taskId,
           projectId: attachment.projectId,
+          clientVisible: attachment.clientVisible,
           filename: attachment.filename,
           mimeType: attachment.mimeType,
           data: blob,

@@ -196,7 +196,10 @@ export async function readAttachmentUpload(req, url) {
     taskId: url.searchParams.get('taskId') || null,
     projectId: url.searchParams.get('projectId') || null,
     clientVisible:
-      url.searchParams.get('clientVisible') === 'true' || url.searchParams.get('clientVisible') === '1',
+      url.searchParams.get('clientVisible') === 'true' ||
+      url.searchParams.get('clientVisible') === '1' ||
+      req.headers['x-client-visible'] === 'true' ||
+      req.headers['x-client-visible'] === '1',
     id: url.searchParams.get('id') || undefined,
   }
 }
