@@ -56,3 +56,6 @@ export type { JalaliDateTimePickerProps } from './JalaliDateTimePicker'
 
 export { JalaliTimePicker } from './JalaliTimePicker'
 export type { JalaliTimePickerProps } from './JalaliTimePicker'
+
+export { DEFAULT_TOMAN_QUICK_AMOUNTS, TomanInput } from './TomanInput'
+export type { TomanInputProps } from './TomanInput'

@@ -16,6 +16,7 @@ import { activityStreak, habitStreak } from '@/services/streaks'
 import { isServerStorage } from '@/storage/driver'
 import { goalRepo } from '@/storage/goalRepo'
 import { habitRepo } from '@/storage/habitRepo'
+import { projectFinanceRepo } from '@/storage/projectFinanceRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { reviewRepo } from '@/storage/reviewRepo'
 import { taskRepo } from '@/storage/taskRepo'
@@ -29,6 +30,7 @@ import type {
   HabitEntry,
   ID,
   Project,
+  ProjectInstallment,
   Task,
   TimeEntry,
   WeekDay,
@@ -53,6 +55,7 @@ export interface WorkspaceSnapshot {
   settings: WorkspaceSettings
   tasks: Task[]
   projects: Project[]
+  projectInstallments?: ProjectInstallment[]
   goals: Goal[]
   habits: Habit[]
   habitEntries: HabitEntry[]
@@ -65,22 +68,33 @@ export interface WorkspaceSnapshot {
 export async function loadSnapshot(workspace: Workspace): Promise<WorkspaceSnapshot> {
   const id = workspace.id
   if (isServerStorage()) {
-    const [tasks, projects, goals, habits, habitEntries, timeEntries, focusSessions, dailyReviews] =
-      await Promise.all([
-        taskRepo.allForWorkspace(id),
-        projectRepo.list(id),
-        goalRepo.list(id),
-        habitRepo.list(id, true),
-        habitRepo.entries(id),
-        timeRepo.forWorkspace(id),
-        focusRepo.forWorkspace(id),
-        reviewRepo.allDaily(id),
-      ])
+    const [
+      tasks,
+      projects,
+      projectInstallments,
+      goals,
+      habits,
+      habitEntries,
+      timeEntries,
+      focusSessions,
+      dailyReviews,
+    ] = await Promise.all([
+      taskRepo.allForWorkspace(id),
+      projectRepo.list(id),
+      projectFinanceRepo.listInstallmentsForWorkspace(id),
+      goalRepo.list(id),
+      habitRepo.list(id, true),
+      habitRepo.entries(id),
+      timeRepo.forWorkspace(id),
+      focusRepo.forWorkspace(id),
+      reviewRepo.allDaily(id),
+    ])
     return {
       workspaceId: id,
       settings: workspace.settings,
       tasks,
       projects,
+      projectInstallments,
       goals,
       habits,
       habitEntries,
@@ -91,22 +105,33 @@ export async function loadSnapshot(workspace: Workspace): Promise<WorkspaceSnaps
     }
   }
 
-  const [tasks, projects, goals, habits, habitEntries, timeEntries, focusSessions, dailyReviews] =
-    await Promise.all([
-      db.tasks.where('workspaceId').equals(id).toArray(),
-      db.projects.where('workspaceId').equals(id).toArray(),
-      db.goals.where('workspaceId').equals(id).toArray(),
-      db.habits.where('workspaceId').equals(id).toArray(),
-      db.habitEntries.where('workspaceId').equals(id).toArray(),
-      db.timeEntries.where('workspaceId').equals(id).toArray(),
-      db.focusSessions.where('workspaceId').equals(id).toArray(),
-      db.dailyReviews.where('workspaceId').equals(id).toArray(),
-    ])
+  const [
+    tasks,
+    projects,
+    projectInstallments,
+    goals,
+    habits,
+    habitEntries,
+    timeEntries,
+    focusSessions,
+    dailyReviews,
+  ] = await Promise.all([
+    db.tasks.where('workspaceId').equals(id).toArray(),
+    db.projects.where('workspaceId').equals(id).toArray(),
+    db.projectInstallments.where('workspaceId').equals(id).toArray(),
+    db.goals.where('workspaceId').equals(id).toArray(),
+    db.habits.where('workspaceId').equals(id).toArray(),
+    db.habitEntries.where('workspaceId').equals(id).toArray(),
+    db.timeEntries.where('workspaceId').equals(id).toArray(),
+    db.focusSessions.where('workspaceId').equals(id).toArray(),
+    db.dailyReviews.where('workspaceId').equals(id).toArray(),
+  ])
   return {
     workspaceId: id,
     settings: workspace.settings,
     tasks,
     projects,
+    projectInstallments,
     goals,
     habits,
     habitEntries,

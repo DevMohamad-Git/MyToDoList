@@ -9,6 +9,8 @@ import type { Project } from '@/types'
  *
  * When the project has attached tasks, offers an opt-in (default-off) checkbox
  * to delete those tasks along with the project instead of detaching them.
+ * Also reports associated finance records and project attachments that will
+ * be removed atomically.
  */
 export function DeleteProjectDialog({
   project,
@@ -26,12 +28,35 @@ export function DeleteProjectDialog({
   const t = useT()
   const [deleteTasks, setDeleteTasks] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [impact, setImpact] = useState<{
+    tasks: number
+    attachments: number
+    timeEntries: number
+    installments: number
+    expenses: number
+  } | null>(null)
 
-  // Always reset checkbox state when the dialog opens or closes.
+  // Always reset checkbox state and load impact when the dialog opens or closes.
   useEffect(() => {
     setDeleteTasks(false)
-    if (!open) setBusy(false)
-  }, [open, project?.id])
+    if (!open || !project) {
+      setBusy(false)
+      setImpact(null)
+      return
+    }
+    let cancelled = false
+    void projectRepo
+      .deletionImpact(project.id)
+      .then((res) => {
+        if (!cancelled) setImpact(res)
+      })
+      .catch(() => {
+        if (!cancelled) setImpact(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, project])
 
   function handleClose() {
     if (busy) return
@@ -60,24 +85,48 @@ export function DeleteProjectDialog({
     }
   }
 
-  const message = !project ? null : taskCount > 0 ? (
+  const impactParts: string[] = []
+  if (impact && impact.installments > 0) {
+    impactParts.push(t('projectsDeleteImpactInstallments', { n: impact.installments }))
+  }
+  if (impact && impact.expenses > 0) {
+    impactParts.push(t('projectsDeleteImpactExpenses', { n: impact.expenses }))
+  }
+  if (impact && impact.attachments > 0) {
+    impactParts.push(t('projectsDeleteImpactAttachments', { n: impact.attachments }))
+  }
+
+  const hasExtraImpact = impactParts.length > 0
+
+  const message = !project ? null : taskCount > 0 || hasExtraImpact ? (
     <div className="space-y-3">
-      <p>{t('projectsDeleteConfirmBaseMsg', { name: project.name })}</p>
-      <div className="rounded-lg border border-border bg-muted/40 p-3">
-        <Checkbox
-          checked={deleteTasks}
-          disabled={busy}
-          onChange={(e) => setDeleteTasks(e.target.checked)}
-          label={
-            <span className="font-medium text-foreground">
-              {t('projectsDeleteTasksCheckbox', { count: taskCount })}
-            </span>
-          }
-        />
-        <p className="mt-1.5 ps-6 text-xs leading-relaxed text-muted-foreground">
-          {t('projectsDeleteTasksHint')}
+      <p>
+        {taskCount > 0
+          ? t('projectsDeleteConfirmBaseMsg', { name: project.name })
+          : t('projectsDeleteConfirmMsg', { name: project.name })}
+      </p>
+      {hasExtraImpact ? (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          {t('projectsDeleteImpactSummary', { items: impactParts.join('، ') })}
         </p>
-      </div>
+      ) : null}
+      {taskCount > 0 ? (
+        <div className="rounded-lg border border-border bg-muted/40 p-3">
+          <Checkbox
+            checked={deleteTasks}
+            disabled={busy}
+            onChange={(e) => setDeleteTasks(e.target.checked)}
+            label={
+              <span className="font-medium text-foreground">
+                {t('projectsDeleteTasksCheckbox', { count: taskCount })}
+              </span>
+            }
+          />
+          <p className="mt-1.5 ps-6 text-xs leading-relaxed text-muted-foreground">
+            {t('projectsDeleteTasksHint')}
+          </p>
+        </div>
+      ) : null}
     </div>
   ) : (
     t('projectsDeleteConfirmMsg', { name: project.name })

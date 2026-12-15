@@ -5,6 +5,7 @@ import { useWorkspace } from '@/stores/workspace'
 const SNAPSHOT_ENTITIES = [
   'task',
   'project',
+  'projectInstallment',
   'goal',
   'habit',
   'habitEntry',

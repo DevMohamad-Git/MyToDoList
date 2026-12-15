@@ -167,6 +167,8 @@ export const workspaceRepo = {
       [
         db.workspaces,
         db.projects,
+        db.projectInstallments,
+        db.projectExpenses,
         db.tasks,
         db.attachments,
         db.blobs,
@@ -183,6 +185,8 @@ export const workspaceRepo = {
       ],
       async () => {
         await db.projects.where('workspaceId').equals(id).delete()
+        await db.projectInstallments.where('workspaceId').equals(id).delete()
+        await db.projectExpenses.where('workspaceId').equals(id).delete()
         await db.tasks.where('workspaceId').equals(id).delete()
         await db.attachments.where('workspaceId').equals(id).delete()
         await db.blobs.where('workspaceId').equals(id).delete()
@@ -262,6 +266,8 @@ export const workspaceRepo = {
       'rw',
       [
         db.projects,
+        db.projectInstallments,
+        db.projectExpenses,
         db.tasks,
         db.attachments,
         db.blobs,
@@ -278,6 +284,8 @@ export const workspaceRepo = {
       ],
       async () => {
         await db.projects.where('workspaceId').equals(id).delete()
+        await db.projectInstallments.where('workspaceId').equals(id).delete()
+        await db.projectExpenses.where('workspaceId').equals(id).delete()
         await db.tasks.where('workspaceId').equals(id).delete()
         await db.attachments.where('workspaceId').equals(id).delete()
         await db.blobs.where('workspaceId').equals(id).delete()

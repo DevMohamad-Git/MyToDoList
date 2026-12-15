@@ -16,7 +16,9 @@ import {
   type DayComputeContext,
   type WorkspaceSnapshot,
 } from '@/services/analytics'
+import { summarizeWorkspaceInstallments } from '@/services/projectFinance'
 import type { DayKey } from '@/types'
+import { formatToman } from '@/utils/currency'
 import { formatDuration, toDayKey } from '@/utils/date'
 import { sum } from '@/utils/math'
 
@@ -256,6 +258,60 @@ export function buildRecommendations(
         rem: formatDuration(stats.remainingEstimateMinutes),
       }),
       action: { label: t('recOpenProject'), to: `/projects/${project.id}` },
+    })
+  }
+
+  /* -------------------------------------------------- project installments -- */
+  const installmentSummary = summarizeWorkspaceInstallments(
+    snapshot.projects,
+    snapshot.projectInstallments ?? [],
+    now,
+  )
+  for (const item of installmentSummary.overdue) {
+    const daysLate = Math.abs(item.diffDays)
+    out.push({
+      id: `installment_overdue_${item.installment.id}`,
+      severity: 'critical',
+      title: t('recInstallmentOverdueTitle', { project: item.project.name }),
+      detail: t('recInstallmentOverdueDetail', {
+        title: item.installment.title,
+        amount: formatToman(item.installment.amount, { withUnit: true }),
+        n: daysLate,
+      }),
+      evidence: t('recInstallmentOverdueEvidence', {
+        count: installmentSummary.overdue.length,
+        total: formatToman(
+          sum(installmentSummary.overdue.map((x) => x.installment.amount)),
+          { withUnit: true },
+        ),
+      }),
+      action: { label: t('recOpenProjectFinance'), to: `/projects/${item.project.id}?tab=finance` },
+    })
+  }
+  for (const item of installmentSummary.upcoming) {
+    const when =
+      item.diffDays === 0
+        ? t('dashInstallmentsDueToday')
+        : item.diffDays === 1
+          ? t('dashInstallmentsDueTomorrow')
+          : t('dashInstallmentsDueInDays', { n: item.diffDays })
+    out.push({
+      id: `installment_upcoming_${item.installment.id}`,
+      severity: 'info',
+      title: t('recInstallmentUpcomingTitle', { project: item.project.name }),
+      detail: t('recInstallmentUpcomingDetail', {
+        title: item.installment.title,
+        amount: formatToman(item.installment.amount, { withUnit: true }),
+        when,
+      }),
+      evidence: t('recInstallmentUpcomingEvidence', {
+        count: installmentSummary.upcoming.length,
+        total: formatToman(
+          sum(installmentSummary.upcoming.map((x) => x.installment.amount)),
+          { withUnit: true },
+        ),
+      }),
+      action: { label: t('recOpenProjectFinance'), to: `/projects/${item.project.id}?tab=finance` },
     })
   }
 

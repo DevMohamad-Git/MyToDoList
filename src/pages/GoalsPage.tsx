@@ -25,6 +25,7 @@ import {
   Card,
   CardBody,
   ConfirmDialog,
+  DEFAULT_TOMAN_QUICK_AMOUNTS,
   EmptyState,
   Field,
   IconButton,
@@ -40,8 +41,10 @@ import {
   Select,
   StatTile,
   Textarea,
+  TomanInput,
   toast,
 } from '@/components/ui'
+import { parseTomanAmount } from '@/utils/currency'
 import { ENTITY_COLORS } from '@/config/constants'
 import { useGoalsData } from '@/hooks/useGoalsData'
 import { goalStatusLabel, priorityLabel, useT } from '@/i18n'
@@ -1689,8 +1692,8 @@ function GoalTransactionModal({
   const current = goal.currentAmount ?? 0
 
   async function handleSubmit() {
-    const cleanNum = Number(amount.replace(/,/g, ''))
-    if (!cleanNum || cleanNum <= 0) {
+    const cleanNum = parseTomanAmount(amount)
+    if (!Number.isFinite(cleanNum) || cleanNum <= 0) {
       toast.error('لطفاً مبلغ معتبری وارد کنید.')
       return
     }
@@ -1715,8 +1718,6 @@ function GoalTransactionModal({
       setBusy(false)
     }
   }
-
-  const quickAmounts = [1_000_000, 5_000_000, 10_000_000, 25_000_000, 50_000_000]
 
   return (
     <Modal
@@ -1779,33 +1780,16 @@ function GoalTransactionModal({
 
         {/* Amount Input */}
         <Field label={`${t('goalsTransactionAmount')} (${unit})`} required>
-          <Input
+          <TomanInput
             autoFocus
-            type="text"
-            dir="ltr"
             value={amount}
-            onChange={(e) => {
-              const raw = e.target.value.replace(/[^0-9]/g, '')
-              setAmount(raw ? Number(raw).toLocaleString() : '')
-            }}
+            onValueChange={setAmount}
+            quickAmounts={DEFAULT_TOMAN_QUICK_AMOUNTS}
+            quickAmountMode="set"
             placeholder="مثلاً: ۳۰,۰۰۰,۰۰۰"
-            className="h-9 font-mono text-sm font-semibold tabular-nums"
+            className="h-9 text-sm"
           />
         </Field>
-
-        {/* Quick Amount Buttons */}
-        <div className="flex flex-wrap gap-1.5">
-          {quickAmounts.map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => setAmount(q.toLocaleString())}
-              className="rounded-md border border-border bg-muted/30 px-2 py-1 text-[11px] font-mono text-muted-foreground hover:border-accent hover:text-foreground"
-            >
-              +{(q / 1_000_000).toLocaleString()} میلیون
-            </button>
-          ))}
-        </div>
 
         {/* Note Input */}
         <Field label={t('goalsTransactionNote')}>
@@ -1824,16 +1808,6 @@ function GoalTransactionModal({
 /* -------------------------------------------------------------------------- */
 /* Goal Financial History Modal                                               */
 /* -------------------------------------------------------------------------- */
-
-function parseFinancialAmount(raw: string): number {
-  const normalized = raw
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[,\s٬،]/g, '')
-    .trim()
-  if (!normalized) return Number.NaN
-  return Number(normalized)
-}
 
 export function GoalHistoryModal({
   goal,
@@ -1874,7 +1848,7 @@ export function GoalHistoryModal({
 
   async function saveEdit(tx: FinancialTransaction) {
     if (!goal) return
-    const parsedAmount = parseFinancialAmount(editAmount)
+    const parsedAmount = parseTomanAmount(editAmount)
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       toast.error(t('goalsTransactionInvalidAmountToast'))
       return

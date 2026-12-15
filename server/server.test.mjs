@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startFlowOSServer } from './app.mjs'
 import { resolveDataDir } from './config.mjs'
+import { EXPECTED_TABLES } from './db/schema.mjs'
 import { resolveProxyTarget } from './proxy.mjs'
 
 describe('FlowOS local server (Stage 1 core)', () => {
@@ -69,7 +70,7 @@ describe('FlowOS local server (Stage 1 core)', () => {
     expect(health.database.ok).toBe(true)
     expect(health.database.journalMode).toBe('wal')
     expect(health.database.foreignKeys).toBe(true)
-    expect(health.database.tablesCount).toBe(16)
+    expect(health.database.tablesCount).toBe(EXPECTED_TABLES.length)
 
     const missingApiRes = await fetch(`${baseUrl}/api/unknown`)
     expect(missingApiRes.status).toBe(404)

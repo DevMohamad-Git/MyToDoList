@@ -43,6 +43,24 @@ function mapWorkspace(row) {
 }
 
 const PROJECT_TYPES_SET = new Set(['university', 'personal', 'client'])
+const INSTALLMENT_STATUSES_SET = new Set(['pending', 'received'])
+const EXPENSE_CATEGORIES_SET = new Set([
+  'server_domain',
+  'software_license',
+  'outsourcing',
+  'hardware_tools',
+  'commute_misc',
+])
+
+function assertNonNegativeInt(raw, fieldName = 'amount') {
+  const num = Number(raw)
+  if (!Number.isSafeInteger(num) || num < 0) {
+    const err = new Error(`${fieldName} must be a non-negative integer`)
+    err.statusCode = 400
+    throw err
+  }
+  return num
+}
 
 function mapProject(row) {
   if (!row) return null
@@ -69,6 +87,40 @@ function mapProject(row) {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     completedAt: row.completedAt ?? null,
+  }
+}
+
+function mapProjectInstallment(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    title: row.title,
+    amount: Number(row.amount ?? 0),
+    dueDate: row.dueDate ?? null,
+    status: INSTALLMENT_STATUSES_SET.has(row.status) ? row.status : 'pending',
+    receivedAt: row.receivedAt ?? null,
+    milestoneId: row.milestoneId ?? null,
+    note: row.note ?? '',
+    order: Number(row.order ?? 0),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+function mapProjectExpense(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    amount: Number(row.amount ?? 0),
+    date: row.date,
+    description: row.description ?? '',
+    category: EXPENSE_CATEGORIES_SET.has(row.category) ? row.category : 'commute_misc',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   }
 }
 
@@ -610,6 +662,20 @@ export function createFlowStore(db, dataDir) {
           next.completedAt,
           id,
         )
+        if (Array.isArray(patch.milestones)) {
+          const nextMilestoneIds = new Set(
+            (Array.isArray(next.milestones) ? next.milestones : []).map((m) => m?.id).filter(Boolean),
+          )
+          const instRows = db
+            .prepare('SELECT id, milestoneId FROM projectInstallments WHERE projectId = ? AND milestoneId IS NOT NULL')
+            .all(id)
+          const clearStmt = db.prepare('UPDATE projectInstallments SET milestoneId = NULL, updatedAt = ? WHERE id = ?')
+          for (const ir of instRows) {
+            if (!nextMilestoneIds.has(ir.milestoneId)) {
+              clearStmt.run(next.updatedAt, ir.id)
+            }
+          }
+        }
         insertActivity(
           next.workspaceId,
           completing ? 'project_completed' : 'project_updated',
@@ -636,7 +702,7 @@ export function createFlowStore(db, dataDir) {
       if (!project) return null
 
       let removedBlobs = []
-      let summary = { tasks: 0, attachments: 0, timeEntries: 0 }
+      let summary = { tasks: 0, attachments: 0, timeEntries: 0, installments: 0, expenses: 0 }
 
       runTransaction(db, () => {
         const projectTasks = db
@@ -727,6 +793,11 @@ export function createFlowStore(db, dataDir) {
           }
         }
 
+        const delInst = db.prepare('DELETE FROM projectInstallments WHERE projectId = ?').run(id)
+        summary.installments = Number(delInst.changes ?? 0)
+        const delExp = db.prepare('DELETE FROM projectExpenses WHERE projectId = ?').run(id)
+        summary.expenses = Number(delExp.changes ?? 0)
+
         db.prepare('DELETE FROM projects WHERE id = ?').run(id)
         insertActivity(
           project.workspaceId,
@@ -741,6 +812,307 @@ export function createFlowStore(db, dataDir) {
         deleteBlob(dataDir, blob.workspaceId, blob.id)
       }
       return summary
+    },
+  }
+
+  const projectInstallments = {
+    listByWorkspace(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.status && INSTALLMENT_STATUSES_SET.has(filters.status)) {
+        clauses.push('status = ?')
+        params.push(filters.status)
+      }
+      if (filters.projectId) {
+        clauses.push('projectId = ?')
+        params.push(filters.projectId)
+      }
+      return db
+        .prepare(
+          `SELECT * FROM projectInstallments WHERE ${clauses.join(' AND ')} ORDER BY "order" ASC, createdAt ASC`,
+        )
+        .all(...params)
+        .map(mapProjectInstallment)
+    },
+    listByProject(projectId) {
+      return db
+        .prepare('SELECT * FROM projectInstallments WHERE projectId = ? ORDER BY "order" ASC, createdAt ASC')
+        .all(projectId)
+        .map(mapProjectInstallment)
+    },
+    get(id) {
+      return mapProjectInstallment(db.prepare('SELECT * FROM projectInstallments WHERE id = ?').get(id))
+    },
+    create(workspaceId, projectId, input) {
+      const proj = projects.get(projectId)
+      if (!proj || proj.workspaceId !== workspaceId) {
+        const err = new Error('Project not found in workspace')
+        err.statusCode = 404
+        throw err
+      }
+      const now = nowISO()
+      const amount = assertNonNegativeInt(input.amount ?? 0, 'amount')
+      const status = INSTALLMENT_STATUSES_SET.has(input.status) ? input.status : 'pending'
+      const receivedAt =
+        status === 'received' ? (input.receivedAt ?? now) : (input.receivedAt ?? null)
+      const validMilestoneIds = new Set((proj.milestones ?? []).map((m) => m.id))
+      const milestoneId =
+        input.milestoneId && validMilestoneIds.has(input.milestoneId) ? input.milestoneId : null
+      const record = {
+        id: input.id || newId(),
+        workspaceId,
+        projectId,
+        title: String(input.title || '').trim(),
+        amount,
+        dueDate: input.dueDate ?? null,
+        status,
+        receivedAt,
+        milestoneId,
+        note: typeof input.note === 'string' ? input.note : '',
+        order: Number(input.order ?? 0),
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO projectInstallments (
+            id, workspaceId, projectId, title, amount, dueDate, status, receivedAt, milestoneId, note, "order", createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          record.id,
+          record.workspaceId,
+          record.projectId,
+          record.title,
+          record.amount,
+          record.dueDate,
+          record.status,
+          record.receivedAt,
+          record.milestoneId,
+          record.note,
+          record.order,
+          record.createdAt,
+          record.updatedAt,
+        )
+        insertActivity(
+          workspaceId,
+          record.status === 'received' ? 'installment_received' : 'installment_added',
+          'project',
+          projectId,
+          `ثبت قسط «${record.title}» (${record.amount})`,
+          { installmentId: record.id, amount: record.amount, status: record.status },
+        )
+      })
+      return record
+    },
+    update(id, patch) {
+      const before = projectInstallments.get(id)
+      if (!before) return null
+      const amount =
+        patch.amount !== undefined ? assertNonNegativeInt(patch.amount, 'amount') : before.amount
+      const status =
+        patch.status !== undefined && INSTALLMENT_STATUSES_SET.has(patch.status)
+          ? patch.status
+          : before.status
+      let receivedAt = patch.receivedAt !== undefined ? patch.receivedAt : before.receivedAt
+      if (status === 'received' && before.status !== 'received' && patch.receivedAt === undefined) {
+        receivedAt = nowISO()
+      } else if (status === 'pending' && patch.receivedAt === undefined) {
+        receivedAt = null
+      }
+      let milestoneId = patch.milestoneId !== undefined ? (patch.milestoneId || null) : before.milestoneId
+      if (milestoneId) {
+        const proj = projects.get(before.projectId)
+        const validMilestoneIds = new Set((proj?.milestones ?? []).map((m) => m.id))
+        if (!validMilestoneIds.has(milestoneId)) milestoneId = null
+      }
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        projectId: before.projectId,
+        title: patch.title !== undefined ? String(patch.title).trim() : before.title,
+        amount,
+        dueDate: patch.dueDate !== undefined ? patch.dueDate : before.dueDate,
+        status,
+        receivedAt,
+        milestoneId,
+        note: patch.note !== undefined ? String(patch.note ?? '') : before.note,
+        order: patch.order !== undefined ? Number(patch.order) : before.order,
+        updatedAt: nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE projectInstallments
+           SET title = ?, amount = ?, dueDate = ?, status = ?, receivedAt = ?, milestoneId = ?, note = ?, "order" = ?, updatedAt = ?
+           WHERE id = ?`,
+        ).run(
+          next.title,
+          next.amount,
+          next.dueDate,
+          next.status,
+          next.receivedAt,
+          next.milestoneId,
+          next.note,
+          next.order,
+          next.updatedAt,
+          id,
+        )
+        const becomingReceived = before.status !== 'received' && next.status === 'received'
+        insertActivity(
+          next.workspaceId,
+          becomingReceived ? 'installment_received' : 'project_updated',
+          'project',
+          next.projectId,
+          becomingReceived
+            ? `دریافت قسط «${next.title}» (${next.amount})`
+            : `به‌روزرسانی قسط «${next.title}»`,
+          { installmentId: id, amount: next.amount, status: next.status },
+        )
+      })
+      return next
+    },
+    remove(id) {
+      const before = projectInstallments.get(id)
+      if (!before) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM projectInstallments WHERE id = ?').run(id)
+        insertActivity(
+          before.workspaceId,
+          'project_updated',
+          'project',
+          before.projectId,
+          `حذف قسط «${before.title}»`,
+          { installmentId: id },
+        )
+      })
+      return true
+    },
+  }
+
+  const projectExpenses = {
+    listByWorkspace(workspaceId, filters = {}) {
+      const clauses = ['workspaceId = ?']
+      const params = [workspaceId]
+      if (filters.projectId) {
+        clauses.push('projectId = ?')
+        params.push(filters.projectId)
+      }
+      return db
+        .prepare(`SELECT * FROM projectExpenses WHERE ${clauses.join(' AND ')} ORDER BY date DESC, createdAt DESC`)
+        .all(...params)
+        .map(mapProjectExpense)
+    },
+    listByProject(projectId) {
+      return db
+        .prepare('SELECT * FROM projectExpenses WHERE projectId = ? ORDER BY date DESC, createdAt DESC')
+        .all(projectId)
+        .map(mapProjectExpense)
+    },
+    get(id) {
+      return mapProjectExpense(db.prepare('SELECT * FROM projectExpenses WHERE id = ?').get(id))
+    },
+    create(workspaceId, projectId, input) {
+      const proj = projects.get(projectId)
+      if (!proj || proj.workspaceId !== workspaceId) {
+        const err = new Error('Project not found in workspace')
+        err.statusCode = 404
+        throw err
+      }
+      const now = nowISO()
+      const amount = assertNonNegativeInt(input.amount ?? 0, 'amount')
+      const category = EXPENSE_CATEGORIES_SET.has(input.category) ? input.category : 'commute_misc'
+      const record = {
+        id: input.id || newId(),
+        workspaceId,
+        projectId,
+        amount,
+        date: input.date || now,
+        description: typeof input.description === 'string' ? input.description : '',
+        category,
+        createdAt: input.createdAt || now,
+        updatedAt: input.updatedAt || now,
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `INSERT INTO projectExpenses (
+            id, workspaceId, projectId, amount, date, description, category, createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          record.id,
+          record.workspaceId,
+          record.projectId,
+          record.amount,
+          record.date,
+          record.description,
+          record.category,
+          record.createdAt,
+          record.updatedAt,
+        )
+        insertActivity(
+          workspaceId,
+          'expense_added',
+          'project',
+          projectId,
+          `ثبت هزینه «${record.description || record.category}» (${record.amount})`,
+          { expenseId: record.id, amount: record.amount, category: record.category },
+        )
+      })
+      return record
+    },
+    update(id, patch) {
+      const before = projectExpenses.get(id)
+      if (!before) return null
+      const amount =
+        patch.amount !== undefined ? assertNonNegativeInt(patch.amount, 'amount') : before.amount
+      const category =
+        patch.category !== undefined && EXPENSE_CATEGORIES_SET.has(patch.category)
+          ? patch.category
+          : before.category
+      const next = {
+        ...before,
+        ...patch,
+        id: before.id,
+        workspaceId: before.workspaceId,
+        projectId: before.projectId,
+        amount,
+        date: patch.date !== undefined ? patch.date : before.date,
+        description: patch.description !== undefined ? String(patch.description ?? '') : before.description,
+        category,
+        updatedAt: nowISO(),
+      }
+      runTransaction(db, () => {
+        db.prepare(
+          `UPDATE projectExpenses
+           SET amount = ?, date = ?, description = ?, category = ?, updatedAt = ?
+           WHERE id = ?`,
+        ).run(next.amount, next.date, next.description, next.category, next.updatedAt, id)
+        insertActivity(
+          next.workspaceId,
+          'project_updated',
+          'project',
+          next.projectId,
+          `به‌روزرسانی هزینه «${next.description || next.category}»`,
+          { expenseId: id, amount: next.amount },
+        )
+      })
+      return next
+    },
+    remove(id) {
+      const before = projectExpenses.get(id)
+      if (!before) return false
+      runTransaction(db, () => {
+        db.prepare('DELETE FROM projectExpenses WHERE id = ?').run(id)
+        insertActivity(
+          before.workspaceId,
+          'project_updated',
+          'project',
+          before.projectId,
+          `حذف هزینه «${before.description || before.category}»`,
+          { expenseId: id },
+        )
+      })
+      return true
     },
   }
 
@@ -2083,6 +2455,8 @@ export function createFlowStore(db, dataDir) {
       }
 
       const projectList = Array.isArray(payload.projects) ? payload.projects : []
+      const projectInstallmentList = Array.isArray(payload.projectInstallments) ? payload.projectInstallments : []
+      const projectExpenseList = Array.isArray(payload.projectExpenses) ? payload.projectExpenses : []
       const goalList = Array.isArray(payload.goals) ? payload.goals : []
       const habitList = Array.isArray(payload.habits) ? payload.habits : []
       const taskList = Array.isArray(payload.tasks) ? payload.tasks : []
@@ -2154,6 +2528,56 @@ export function createFlowStore(db, dataDir) {
             p.createdAt || ts,
             p.updatedAt || ts,
             p.completedAt ?? null,
+          )
+        }
+
+        const insertInst = db.prepare(
+          `INSERT OR IGNORE INTO projectInstallments (
+            id, workspaceId, projectId, title, amount, dueDate, status, receivedAt, milestoneId, note, "order", createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const inst of projectInstallmentList) {
+          const pid = inst.projectId ? (idMap.get(inst.projectId) ?? inst.projectId) : null
+          if (!pid || !projectIds.has(pid)) continue
+          const iid = inst.id || newId()
+          if (inst.id) idMap.set(inst.id, iid)
+          insertInst.run(
+            iid,
+            wsId,
+            pid,
+            inst.title || 'Installment',
+            Math.max(0, Math.round(Number(inst.amount ?? 0))),
+            inst.dueDate ?? null,
+            INSTALLMENT_STATUSES_SET.has(inst.status) ? inst.status : 'pending',
+            inst.receivedAt ?? null,
+            inst.milestoneId ? (idMap.get(inst.milestoneId) ?? inst.milestoneId) : null,
+            inst.note ?? '',
+            Number(inst.order ?? 0),
+            inst.createdAt || ts,
+            inst.updatedAt || ts,
+          )
+        }
+
+        const insertExp = db.prepare(
+          `INSERT OR IGNORE INTO projectExpenses (
+            id, workspaceId, projectId, amount, date, description, category, createdAt, updatedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        for (const exp of projectExpenseList) {
+          const pid = exp.projectId ? (idMap.get(exp.projectId) ?? exp.projectId) : null
+          if (!pid || !projectIds.has(pid)) continue
+          const eid = exp.id || newId()
+          if (exp.id) idMap.set(exp.id, eid)
+          insertExp.run(
+            eid,
+            wsId,
+            pid,
+            Math.max(0, Math.round(Number(exp.amount ?? 0))),
+            exp.date || ts,
+            exp.description ?? '',
+            EXPENSE_CATEGORIES_SET.has(exp.category) ? exp.category : 'commute_misc',
+            exp.createdAt || ts,
+            exp.updatedAt || ts,
           )
         }
 
@@ -2587,6 +3011,8 @@ export function createFlowStore(db, dataDir) {
   return {
     workspaces,
     projects,
+    projectInstallments,
+    projectExpenses,
     tasks,
     attachments,
     timeEntries,

@@ -97,6 +97,40 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
       completedAt: r.completedAt ?? null,
     }))
 
+  const projectInstallments = db
+    .prepare('SELECT * FROM projectInstallments WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC')
+    .all(workspaceId)
+    .map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      projectId: r.projectId,
+      title: r.title,
+      amount: Number(r.amount ?? 0),
+      dueDate: r.dueDate ?? null,
+      status: r.status ?? 'pending',
+      receivedAt: r.receivedAt ?? null,
+      milestoneId: r.milestoneId ?? null,
+      note: r.note ?? '',
+      order: Number(r.order ?? 0),
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }))
+
+  const projectExpenses = db
+    .prepare('SELECT * FROM projectExpenses WHERE workspaceId = ? ORDER BY date DESC, createdAt DESC')
+    .all(workspaceId)
+    .map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      projectId: r.projectId,
+      amount: Number(r.amount ?? 0),
+      date: r.date,
+      description: r.description ?? '',
+      category: r.category ?? 'commute_misc',
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }))
+
   const tasks = db
     .prepare('SELECT * FROM tasks WHERE workspaceId = ? ORDER BY "order" ASC, createdAt ASC')
     .all(workspaceId)
@@ -333,6 +367,8 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
     appName: 'FlowOS',
     workspace,
     projects,
+    projectInstallments,
+    projectExpenses,
     tasks,
     goals,
     habits,

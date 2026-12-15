@@ -165,7 +165,13 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
   }
 
   const tasks = db.prepare('SELECT id, parentTaskId, goalId, dependencies, actualDuration, status, archived, completedAt FROM tasks WHERE workspaceId = ?').all(workspaceId)
-  const projects = db.prepare('SELECT id FROM projects WHERE workspaceId = ?').all(workspaceId)
+  const projects = db.prepare('SELECT id, milestones FROM projects WHERE workspaceId = ?').all(workspaceId)
+  const projectInstallments = db
+    .prepare('SELECT id, projectId, milestoneId FROM projectInstallments WHERE workspaceId = ?')
+    .all(workspaceId)
+  const projectExpenses = db
+    .prepare('SELECT id, projectId FROM projectExpenses WHERE workspaceId = ?')
+    .all(workspaceId)
   const goals = db.prepare('SELECT id FROM goals WHERE workspaceId = ?').all(workspaceId)
   const habits = db.prepare('SELECT id FROM habits WHERE workspaceId = ?').all(workspaceId)
   const habitEntries = db.prepare('SELECT id, habitId FROM habitEntries WHERE workspaceId = ?').all(workspaceId)
@@ -189,6 +195,16 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
 
   const taskMap = new Map(tasks.map((t) => [t.id, t]))
   const projectIds = new Set(projects.map((p) => p.id))
+  const projectMilestoneMap = new Map(
+    projects.map((p) => [
+      p.id,
+      new Set(
+        (Array.isArray(parseJson(p.milestones, [])) ? parseJson(p.milestones, []) : [])
+          .map((m) => m?.id)
+          .filter(Boolean),
+      ),
+    ]),
+  )
   const goalIds = new Set(goals.map((g) => g.id))
   const habitIds = new Set(habits.map((h) => h.id))
   const attachmentIds = new Set(attachments.map((a) => a.id))
@@ -285,6 +301,19 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
     }
   }
 
+  let orphanedFinanceRecordsCount = 0
+  for (const inst of projectInstallments) {
+    const pMilestones = projectMilestoneMap.get(inst.projectId)
+    if (!projectIds.has(inst.projectId) || (inst.milestoneId && (!pMilestones || !pMilestones.has(inst.milestoneId)))) {
+      orphanedFinanceRecordsCount += 1
+    }
+  }
+  for (const exp of projectExpenses) {
+    if (!projectIds.has(exp.projectId)) {
+      orphanedFinanceRecordsCount += 1
+    }
+  }
+
   const oldActivityLogsCount = Number(
     db
       .prepare('SELECT COUNT(*) AS c FROM activity WHERE workspaceId = ? AND createdAt < ?')
@@ -300,6 +329,7 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
   penalty += desyncedDurationsCount * 2
   penalty += orphanedHabitEntriesCount * 2
   penalty += orphanedTimeEntriesCount * 2
+  penalty += orphanedFinanceRecordsCount * 2
   if (staleCompletedTasksCount > 50) penalty += 5
 
   const healthScore = Math.max(0, Math.min(100, Math.round(100 - penalty)))
@@ -307,6 +337,8 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
   const totalEntities =
     tasks.length +
     projects.length +
+    projectInstallments.length +
+    projectExpenses.length +
     goals.length +
     habits.length +
     habitEntries.length +
@@ -324,6 +356,8 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
     breakdown: {
       tasksCount: tasks.length,
       projectsCount: projects.length,
+      projectInstallmentsCount: projectInstallments.length,
+      projectExpensesCount: projectExpenses.length,
       goalsCount: goals.length,
       habitsCount: habits.length,
       habitEntriesCount: habitEntries.length,
@@ -344,6 +378,7 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
       desyncedDurationsCount,
       orphanedHabitEntriesCount,
       orphanedTimeEntriesCount,
+      orphanedFinanceRecordsCount,
       oldActivityLogsCount,
       staleCompletedTasksCount,
     },
@@ -374,6 +409,7 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
     resyncedDurations: 0,
     removedOrphanHabitEntries: 0,
     removedOrphanTimeEntries: 0,
+    fixedFinanceRecords: 0,
     prunedActivityLogs: 0,
     archivedCompletedTasks: 0,
   }
@@ -384,7 +420,13 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
 
   runTransaction(db, () => {
     const tasks = db.prepare('SELECT * FROM tasks WHERE workspaceId = ?').all(workspaceId)
-    const projects = db.prepare('SELECT id FROM projects WHERE workspaceId = ?').all(workspaceId)
+    const projects = db.prepare('SELECT id, milestones FROM projects WHERE workspaceId = ?').all(workspaceId)
+    const projectInstallments = db
+      .prepare('SELECT id, projectId, milestoneId FROM projectInstallments WHERE workspaceId = ?')
+      .all(workspaceId)
+    const projectExpenses = db
+      .prepare('SELECT id, projectId FROM projectExpenses WHERE workspaceId = ?')
+      .all(workspaceId)
     const goals = db.prepare('SELECT id FROM goals WHERE workspaceId = ?').all(workspaceId)
     const habits = db.prepare('SELECT id FROM habits WHERE workspaceId = ?').all(workspaceId)
     const habitEntries = db.prepare('SELECT id, habitId FROM habitEntries WHERE workspaceId = ?').all(workspaceId)
@@ -398,6 +440,16 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
 
     const taskMap = new Map(tasks.map((t) => [t.id, t]))
     const projectIds = new Set(projects.map((p) => p.id))
+    const projectMilestoneMap = new Map(
+      projects.map((p) => [
+        p.id,
+        new Set(
+          (Array.isArray(parseJson(p.milestones, [])) ? parseJson(p.milestones, []) : [])
+            .map((m) => m?.id)
+            .filter(Boolean),
+        ),
+      ]),
+    )
     const goalIds = new Set(goals.map((g) => g.id))
     const habitIds = new Set(habits.map((h) => h.id))
 
@@ -568,6 +620,30 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
       }
     }
 
+    if (fixDanglingReferences) {
+      for (const inst of projectInstallments) {
+        if (!projectIds.has(inst.projectId)) {
+          db.prepare('DELETE FROM projectInstallments WHERE id = ?').run(inst.id)
+          result.fixedFinanceRecords += 1
+        } else if (inst.milestoneId) {
+          const pMilestones = projectMilestoneMap.get(inst.projectId)
+          if (!pMilestones || !pMilestones.has(inst.milestoneId)) {
+            db.prepare('UPDATE projectInstallments SET milestoneId = NULL, updatedAt = ? WHERE id = ?').run(
+              now,
+              inst.id,
+            )
+            result.fixedFinanceRecords += 1
+          }
+        }
+      }
+      for (const exp of projectExpenses) {
+        if (!projectIds.has(exp.projectId)) {
+          db.prepare('DELETE FROM projectExpenses WHERE id = ?').run(exp.id)
+          result.fixedFinanceRecords += 1
+        }
+      }
+    }
+
     db.prepare(
       `INSERT INTO activity (id, workspaceId, type, entityKind, entityId, summary, meta, createdAt, day)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -680,6 +756,8 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
   }
 
   const projects = Array.isArray(bundle.projects) ? bundle.projects : []
+  const projectInstallments = Array.isArray(bundle.projectInstallments) ? bundle.projectInstallments : []
+  const projectExpenses = Array.isArray(bundle.projectExpenses) ? bundle.projectExpenses : []
   const goals = Array.isArray(bundle.goals) ? bundle.goals : []
   const habits = Array.isArray(bundle.habits) ? bundle.habits : []
   const tasks = Array.isArray(bundle.tasks) ? bundle.tasks : []
@@ -710,10 +788,13 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
     db.prepare('DELETE FROM activity WHERE workspaceId = ?').run(workspaceId)
     db.prepare('DELETE FROM tasks WHERE workspaceId = ?').run(workspaceId)
     db.prepare('DELETE FROM goals WHERE workspaceId = ?').run(workspaceId)
+    db.prepare('DELETE FROM projectInstallments WHERE workspaceId = ?').run(workspaceId)
+    db.prepare('DELETE FROM projectExpenses WHERE workspaceId = ?').run(workspaceId)
     db.prepare('DELETE FROM projects WHERE workspaceId = ?').run(workspaceId)
 
     const ts = nowISO()
     const knownProjectIds = new Set()
+    const milestoneIdMap = new Map()
     const insertProj = db.prepare(
       `INSERT INTO projects (
         id, workspaceId, name, description, color, icon, status, priority,
@@ -726,6 +807,13 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
       const pid = remap(p.id) ?? newId()
       knownProjectIds.add(pid)
       const pType = p.projectType === 'university' || p.projectType === 'client' ? p.projectType : 'personal'
+      const remappedMilestones = Array.isArray(p.milestones)
+        ? p.milestones.map((m) => {
+            const nextMid = newId()
+            if (m?.id) milestoneIdMap.set(`${pid}:${m.id}`, nextMid)
+            return { ...m, id: nextMid }
+          })
+        : []
       insertProj.run(
         pid,
         workspaceId,
@@ -739,10 +827,7 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
         p.deadline ?? null,
         p.manualProgress ?? null,
         stringifyJson(p.tags, []),
-        stringifyJson(
-          Array.isArray(p.milestones) ? p.milestones.map((m) => ({ ...m, id: newId() })) : [],
-          [],
-        ),
+        stringifyJson(remappedMilestones, []),
         pType,
         p.hasFinance ? 1 : 0,
         p.contractAmount !== undefined && p.contractAmount !== null
@@ -754,6 +839,53 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
         p.createdAt || ts,
         p.updatedAt || ts,
         p.completedAt ?? null,
+      )
+    }
+
+    const insertInst = db.prepare(
+      `INSERT INTO projectInstallments (
+        id, workspaceId, projectId, title, amount, dueDate, status, receivedAt, milestoneId, note, "order", createdAt, updatedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    for (const inst of projectInstallments) {
+      const pid = inst.projectId ? idMap.get(inst.projectId) : null
+      if (!pid || !knownProjectIds.has(pid)) continue
+      const mappedMilestoneId = inst.milestoneId ? (milestoneIdMap.get(`${pid}:${inst.milestoneId}`) ?? null) : null
+      insertInst.run(
+        newId(),
+        workspaceId,
+        pid,
+        inst.title || 'Installment',
+        Math.max(0, Math.round(Number(inst.amount ?? 0))),
+        inst.dueDate ?? null,
+        inst.status === 'received' ? 'received' : 'pending',
+        inst.receivedAt ?? null,
+        mappedMilestoneId,
+        inst.note ?? '',
+        Number(inst.order ?? 0),
+        inst.createdAt || ts,
+        inst.updatedAt || ts,
+      )
+    }
+
+    const insertExp = db.prepare(
+      `INSERT INTO projectExpenses (
+        id, workspaceId, projectId, amount, date, description, category, createdAt, updatedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    for (const exp of projectExpenses) {
+      const pid = exp.projectId ? idMap.get(exp.projectId) : null
+      if (!pid || !knownProjectIds.has(pid)) continue
+      insertExp.run(
+        newId(),
+        workspaceId,
+        pid,
+        Math.max(0, Math.round(Number(exp.amount ?? 0))),
+        exp.date || ts,
+        exp.description ?? '',
+        exp.category || 'commute_misc',
+        exp.createdAt || ts,
+        exp.updatedAt || ts,
       )
     }
 

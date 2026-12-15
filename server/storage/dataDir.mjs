@@ -285,7 +285,7 @@ export async function getStorageStatsAsync(dataDir, dbInfo = {}) {
       totalBytes: databaseTotalBytes,
       journalMode: dbInfo.journalMode ?? 'wal',
       foreignKeys: dbInfo.foreignKeys ?? true,
-      tablesCount: dbInfo.tablesCount ?? 16,
+      tablesCount: dbInfo.tablesCount ?? 18,
     },
     attachments: {
       dir: blobsDir,
@@ -335,7 +335,7 @@ export function getStorageStats(dataDir, dbInfo = {}) {
       totalBytes: databaseTotalBytes,
       journalMode: dbInfo.journalMode ?? 'wal',
       foreignKeys: dbInfo.foreignKeys ?? true,
-      tablesCount: dbInfo.tablesCount ?? 16,
+      tablesCount: dbInfo.tablesCount ?? 18,
     },
     attachments: {
       dir: blobsDir,

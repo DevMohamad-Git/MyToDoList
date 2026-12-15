@@ -16,6 +16,11 @@ function splitCsvParam(val) {
     .filter(Boolean)
 }
 
+function isValidTomanInt(val) {
+  const num = Number(val)
+  return Number.isSafeInteger(num) && num >= 0
+}
+
 function mapSqliteErrorStatus(err) {
   const msg = err instanceof Error ? err.message : String(err)
   if (msg.includes('UNIQUE constraint failed') || msg.includes('PRIMARY KEY')) {
@@ -147,6 +152,85 @@ export function createEntitiesRouter(store, eventBus) {
           notify('project', 'reordered', wsId, wsId)
           sendJson(res, 200, { ok: true })
           return true
+        }
+
+        if (parts.length === 4 && resource === 'installments' && method === 'GET') {
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          sendJson(
+            res,
+            200,
+            store.projectInstallments.listByWorkspace(wsId, {
+              status: url.searchParams.get('status') || undefined,
+              projectId: url.searchParams.get('projectId') || undefined,
+            }),
+          )
+          return true
+        }
+
+        if (parts.length === 4 && resource === 'expenses' && method === 'GET') {
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          sendJson(
+            res,
+            200,
+            store.projectExpenses.listByWorkspace(wsId, {
+              projectId: url.searchParams.get('projectId') || undefined,
+            }),
+          )
+          return true
+        }
+
+        if (parts.length === 6 && resource === 'projects' && parts[5] === 'installments') {
+          const projectId = parts[4]
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          const proj = store.projects.get(projectId)
+          if (!proj || proj.workspaceId !== wsId) {
+            sendJson(res, 404, { ok: false, error: 'Project not found' })
+            return true
+          }
+          if (method === 'GET') {
+            sendJson(res, 200, store.projectInstallments.listByProject(projectId))
+            return true
+          }
+          if (method === 'POST') {
+            const body = await readJsonBody(req)
+            if (!body.title || typeof body.title !== 'string' || !body.title.trim()) {
+              sendJson(res, 400, { ok: false, error: 'Installment title is required' })
+              return true
+            }
+            if (body.amount === undefined || !isValidTomanInt(body.amount)) {
+              sendJson(res, 400, { ok: false, error: 'Installment amount must be a non-negative integer' })
+              return true
+            }
+            const created = store.projectInstallments.create(wsId, projectId, body)
+            notify('projectInstallment', 'created', wsId, created.id)
+            sendJson(res, 201, created)
+            return true
+          }
+        }
+
+        if (parts.length === 6 && resource === 'projects' && parts[5] === 'expenses') {
+          const projectId = parts[4]
+          if (!ensureWorkspaceExists(wsId, res)) return true
+          const proj = store.projects.get(projectId)
+          if (!proj || proj.workspaceId !== wsId) {
+            sendJson(res, 404, { ok: false, error: 'Project not found' })
+            return true
+          }
+          if (method === 'GET') {
+            sendJson(res, 200, store.projectExpenses.listByProject(projectId))
+            return true
+          }
+          if (method === 'POST') {
+            const body = await readJsonBody(req)
+            if (body.amount === undefined || !isValidTomanInt(body.amount)) {
+              sendJson(res, 400, { ok: false, error: 'Expense amount must be a non-negative integer' })
+              return true
+            }
+            const created = store.projectExpenses.create(wsId, projectId, body)
+            notify('projectExpense', 'created', wsId, created.id)
+            sendJson(res, 201, created)
+            return true
+          }
         }
 
         if (parts.length === 4 && resource === 'tasks') {
@@ -468,6 +552,10 @@ export function createEntitiesRouter(store, eventBus) {
         }
         if (method === 'PATCH') {
           const body = await readJsonBody(req)
+          if (body.contractAmount !== undefined && body.contractAmount !== null && !isValidTomanInt(body.contractAmount)) {
+            sendJson(res, 400, { ok: false, error: 'contractAmount must be a non-negative integer' })
+            return true
+          }
           const updated = store.projects.update(id, body)
           if (!updated) return sendJson(res, 404, { ok: false, error: 'Project not found' }), true
           notify('project', 'updated', updated.workspaceId, id)
@@ -484,6 +572,66 @@ export function createEntitiesRouter(store, eventBus) {
           const summary = store.projects.remove(id, { deleteTasks })
           notify('project', 'deleted', before.workspaceId, id)
           sendJson(res, 200, { ok: true, id, ...summary })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'installments') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectInstallments.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Installment not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          if (body.amount !== undefined && !isValidTomanInt(body.amount)) {
+            sendJson(res, 400, { ok: false, error: 'Installment amount must be a non-negative integer' })
+            return true
+          }
+          const updated = store.projectInstallments.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Installment not found' }), true
+          notify('projectInstallment', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectInstallments.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Installment not found' }), true
+          store.projectInstallments.remove(id)
+          notify('projectInstallment', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'expenses') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectExpenses.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          if (body.amount !== undefined && !isValidTomanInt(body.amount)) {
+            sendJson(res, 400, { ok: false, error: 'Expense amount must be a non-negative integer' })
+            return true
+          }
+          const updated = store.projectExpenses.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
+          notify('projectExpense', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectExpenses.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
+          store.projectExpenses.remove(id)
+          notify('projectExpense', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
           return true
         }
       }
@@ -510,6 +658,66 @@ export function createEntitiesRouter(store, eventBus) {
           const summary = store.tasks.remove(id)
           notify('task', 'deleted', before.workspaceId, id)
           sendJson(res, 200, { ok: true, id, ...summary })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'installments') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectInstallments.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Installment not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          if (body.amount !== undefined && !isValidTomanInt(body.amount)) {
+            sendJson(res, 400, { ok: false, error: 'Installment amount must be a non-negative integer' })
+            return true
+          }
+          const updated = store.projectInstallments.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Installment not found' }), true
+          notify('projectInstallment', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectInstallments.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Installment not found' }), true
+          store.projectInstallments.remove(id)
+          notify('projectInstallment', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
+          return true
+        }
+      }
+
+      if (parts.length === 3 && parts[1] === 'expenses') {
+        const id = parts[2]
+        if (method === 'GET') {
+          const item = store.projectExpenses.get(id)
+          if (!item) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
+          sendJson(res, 200, item)
+          return true
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req)
+          if (body.amount !== undefined && !isValidTomanInt(body.amount)) {
+            sendJson(res, 400, { ok: false, error: 'Expense amount must be a non-negative integer' })
+            return true
+          }
+          const updated = store.projectExpenses.update(id, body)
+          if (!updated) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
+          notify('projectExpense', 'updated', updated.workspaceId, id)
+          sendJson(res, 200, updated)
+          return true
+        }
+        if (method === 'DELETE') {
+          const before = store.projectExpenses.get(id)
+          if (!before) return sendJson(res, 404, { ok: false, error: 'Expense not found' }), true
+          store.projectExpenses.remove(id)
+          notify('projectExpense', 'deleted', before.workspaceId, id)
+          sendJson(res, 200, { ok: true, id })
           return true
         }
       }

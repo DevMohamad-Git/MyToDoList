@@ -50,6 +50,7 @@ import { intlLocale, priorityLabel, ratingLabel, useI18n, useT } from '@/i18n'
 import { CreateGoalModal } from '@/pages/GoalsPage'
 import { HabitModal } from '@/pages/HabitsPage'
 import { CreateProjectModal } from '@/pages/ProjectsPage'
+import { DashboardInstallmentsCard } from '@/components/projects/DashboardInstallmentsCard'
 import { buildAnalyticsIndex, buildDashboardSummary, dayScoreSeries, scoreTrend } from '@/services/analytics'
 import { SEVERITY_CLASS, SEVERITY_TEXT, buildRecommendations } from '@/services/recommendations'
 import { habitRepo } from '@/storage/habitRepo'
@@ -1329,7 +1330,14 @@ export function DashboardPage() {
         )}
       </Card>
 
-      {/* -------------------------------------- 6. Row 4: Daily Scratchpad -- */}
+      {/* -------------------------------------- 6. Row 4: Project Installments (conditional) -- */}
+      <DashboardInstallmentsCard
+        projects={snapshot.projects}
+        installments={snapshot.projectInstallments ?? []}
+        now={now}
+      />
+
+      {/* -------------------------------------- 7. Row 5: Daily Scratchpad -- */}
       <Card className="mb-4">
         <CardHeader
           title={t('dashQuickNotes')}

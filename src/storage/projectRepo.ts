@@ -5,7 +5,16 @@ import { logActivity } from '@/storage/activityRepo'
 import { attachmentRepo } from '@/storage/attachmentRepo'
 import { isServerStorage } from '@/storage/driver'
 import { deleteFileFromFolder, getLinkedFolder } from '@/storage/fileSystem'
-import type { ID, Milestone, Project, ProjectStatus, Task, TimeEntry } from '@/types'
+import type {
+  ID,
+  Milestone,
+  Project,
+  ProjectExpense,
+  ProjectInstallment,
+  ProjectStatus,
+  Task,
+  TimeEntry,
+} from '@/types'
 import { nowISO } from '@/utils/date'
 import { byOrderThenCreated } from '@/utils/math'
 
@@ -93,7 +102,23 @@ export const projectRepo = {
       await apiPatchOptional<Project>(`/api/projects/${encodeURIComponent(id)}`, { milestones })
       return
     }
-    await db.projects.update(id, { milestones, updatedAt: nowISO() })
+    const nextIds = new Set(milestones.map((m) => m.id))
+    await db.transaction('rw', [db.projects, db.projectInstallments], async () => {
+      const project = await db.projects.get(id)
+      const now = nowISO()
+      await db.projects.update(id, { milestones, updatedAt: now })
+      if (project) {
+        const linkedInstallments = await db.projectInstallments
+          .where('projectId')
+          .equals(id)
+          .toArray()
+        for (const inst of linkedInstallments) {
+          if (inst.milestoneId && !nextIds.has(inst.milestoneId)) {
+            await db.projectInstallments.update(inst.id, { milestoneId: null, updatedAt: now })
+          }
+        }
+      }
+    })
   },
 
   async toggleMilestone(id: ID, milestoneId: ID): Promise<void> {
@@ -115,37 +140,59 @@ export const projectRepo = {
    * Report what deleting a project would take with it, so the confirm dialog can
    * state real numbers instead of a generic warning.
    */
-  async deletionImpact(id: ID): Promise<{ tasks: number; attachments: number; timeEntries: number }> {
+  async deletionImpact(id: ID): Promise<{
+    tasks: number
+    attachments: number
+    timeEntries: number
+    installments: number
+    expenses: number
+  }> {
     const project = await projectRepo.get(id)
-    if (!project) return { tasks: 0, attachments: 0, timeEntries: 0 }
+    if (!project) return { tasks: 0, attachments: 0, timeEntries: 0, installments: 0, expenses: 0 }
 
     if (isServerStorage()) {
       const ws = encodeURIComponent(project.workspaceId)
-      const [tasks, allAttachments, allTimeEntries] = await Promise.all([
+      const [tasks, allAttachments, allTimeEntries, installments, expenses] = await Promise.all([
         apiGet<Task[]>(`/api/workspaces/${ws}/tasks?projectId=${encodeURIComponent(id)}`),
         attachmentRepo.forWorkspace(project.workspaceId),
         apiGet<TimeEntry[]>(`/api/workspaces/${ws}/time-entries`),
+        apiGet<ProjectInstallment[]>(
+          `/api/workspaces/${ws}/projects/${encodeURIComponent(id)}/installments`,
+        ),
+        apiGet<ProjectExpense[]>(
+          `/api/workspaces/${ws}/projects/${encodeURIComponent(id)}/expenses`,
+        ),
       ])
       const taskIds = new Set(tasks.map((t) => t.id))
       const attachments = allAttachments.filter(
         (a) => a.projectId === id || (a.taskId && taskIds.has(a.taskId)),
       ).length
       const timeEntries = allTimeEntries.filter((e) => e.projectId === id).length
-      return { tasks: tasks.length, attachments, timeEntries }
+      return {
+        tasks: tasks.length,
+        attachments,
+        timeEntries,
+        installments: installments.length,
+        expenses: expenses.length,
+      }
     }
 
-    const tasks = await db.tasks
-      .where('[workspaceId+projectId]')
-      .equals([project.workspaceId, id])
-      .toArray()
+    const [tasks, allAttachments, allTimeEntries, installments, expenses] = await Promise.all([
+      db.tasks
+        .where('[workspaceId+projectId]')
+        .equals([project.workspaceId, id])
+        .toArray(),
+      attachmentRepo.forWorkspace(project.workspaceId),
+      db.timeEntries.where('workspaceId').equals(project.workspaceId).toArray(),
+      db.projectInstallments.where('[workspaceId+projectId]').equals([project.workspaceId, id]).count(),
+      db.projectExpenses.where('[workspaceId+projectId]').equals([project.workspaceId, id]).count(),
+    ])
     const taskIds = tasks.map((t) => t.id)
-    const attachments = (await attachmentRepo.forWorkspace(project.workspaceId)).filter(
+    const attachments = allAttachments.filter(
       (a) => a.projectId === id || (a.taskId && taskIds.includes(a.taskId)),
     ).length
-    const timeEntries = (await db.timeEntries.where('workspaceId').equals(project.workspaceId).toArray()).filter(
-      (e) => e.projectId === id,
-    ).length
-    return { tasks: tasks.length, attachments, timeEntries }
+    const timeEntries = allTimeEntries.filter((e) => e.projectId === id).length
+    return { tasks: tasks.length, attachments, timeEntries, installments, expenses }
   },
 
   /**
@@ -166,7 +213,18 @@ export const projectRepo = {
 
     await db.transaction(
       'rw',
-      [db.projects, db.tasks, db.attachments, db.blobs, db.timeEntries, db.focusSessions, db.goals, db.activity],
+      [
+        db.projects,
+        db.projectInstallments,
+        db.projectExpenses,
+        db.tasks,
+        db.attachments,
+        db.blobs,
+        db.timeEntries,
+        db.focusSessions,
+        db.goals,
+        db.activity,
+      ],
       async () => {
         const project = await db.projects.get(id)
         if (!project) return
@@ -250,6 +308,9 @@ export const projectRepo = {
             })
           }
         }
+
+        await db.projectInstallments.where('projectId').equals(id).delete()
+        await db.projectExpenses.where('projectId').equals(id).delete()
 
         await db.projects.delete(id)
         await logActivity(

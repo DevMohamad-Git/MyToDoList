@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   CalendarDots,
   Copy,
-  CurrencyDollar,
   DownloadSimple,
   FileText,
   FolderOpen,
@@ -15,6 +14,7 @@ import {
   Trash,
 } from '@phosphor-icons/react'
 import { DeleteProjectDialog } from '@/components/projects/DeleteProjectDialog'
+import { ProjectFinanceTab } from '@/components/projects/ProjectFinanceTab'
 import { ProjectTasksTab } from '@/components/projects/ProjectTasksTab'
 import { ProjectTypeBadge, ProjectTypeIcon } from '@/components/projects/ProjectTypeBadge'
 import {
@@ -361,15 +361,7 @@ export function ProjectDetailPage() {
       ) : null}
 
       {activeTab === 'finance' && financeEnabled ? (
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={<CurrencyDollar className="size-7" />}
-              title={t('projectTabPlaceholderTitle', { tab: t('projectTabFinance') })}
-              description={t('projectTabPlaceholderDesc')}
-            />
-          </CardBody>
-        </Card>
+        <ProjectFinanceTab project={project} />
       ) : null}
 
       {activeTab === 'docs' ? (

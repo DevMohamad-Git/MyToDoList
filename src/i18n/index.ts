@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { GoalStatus, Priority, ProjectStatus, ProjectType, TaskStatus } from '@/types'
+import type { ExpenseCategory, GoalStatus, Priority, ProjectStatus, ProjectType, TaskStatus } from '@/types'
 import type { Rating } from '@/services/scoring'
 import { en, type Dictionary, type TranslationKey } from './en'
 import { fa } from './fa'
@@ -135,6 +135,17 @@ export function projectTypeLabel(projectType: ProjectType): string {
     client: 'projectTypeClient',
   }
   return t(map[projectType] ?? 'projectTypePersonal')
+}
+
+export function expenseCategoryLabel(category: ExpenseCategory): string {
+  const map: Record<ExpenseCategory, TranslationKey> = {
+    server_domain: 'expCatServerDomain',
+    software_license: 'expCatSoftwareLicense',
+    outsourcing: 'expCatOutsourcing',
+    hardware_tools: 'expCatHardwareTools',
+    commute_misc: 'expCatCommuteMisc',
+  }
+  return t(map[category] ?? 'expCatCommuteMisc')
 }
 
 export function goalStatusLabel(status: GoalStatus): string {

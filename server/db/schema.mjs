@@ -1,6 +1,8 @@
 export const EXPECTED_TABLES = Object.freeze([
   'workspaces',
   'projects',
+  'projectInstallments',
+  'projectExpenses',
   'tasks',
   'attachments',
   'blobs',
@@ -60,6 +62,40 @@ CREATE INDEX IF NOT EXISTS idx_projects_workspace ON projects(workspaceId);
 CREATE INDEX IF NOT EXISTS idx_projects_ws_status ON projects(workspaceId, status);
 CREATE INDEX IF NOT EXISTS idx_projects_ws_order ON projects(workspaceId, "order");
 CREATE INDEX IF NOT EXISTS idx_projects_deadline ON projects(deadline);
+
+CREATE TABLE IF NOT EXISTS projectInstallments (
+  id TEXT PRIMARY KEY,
+  workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  title TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  dueDate TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  receivedAt TEXT,
+  milestoneId TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  "order" INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proj_inst_workspace ON projectInstallments(workspaceId);
+CREATE INDEX IF NOT EXISTS idx_proj_inst_project ON projectInstallments(projectId);
+CREATE INDEX IF NOT EXISTS idx_proj_inst_ws_status_due ON projectInstallments(workspaceId, status, dueDate);
+
+CREATE TABLE IF NOT EXISTS projectExpenses (
+  id TEXT PRIMARY KEY,
+  workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  amount INTEGER NOT NULL DEFAULT 0,
+  date TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'commute_misc',
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proj_exp_workspace ON projectExpenses(workspaceId);
+CREATE INDEX IF NOT EXISTS idx_proj_exp_project ON projectExpenses(projectId);
+CREATE INDEX IF NOT EXISTS idx_proj_exp_proj_date ON projectExpenses(projectId, date);
 
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY,

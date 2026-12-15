@@ -44,6 +44,8 @@ function buildApiUrl(path: string): string {
 
 const RESOURCE_TO_ENTITY: Record<string, string> = {
   projects: 'project',
+  installments: 'projectInstallment',
+  expenses: 'projectExpense',
   tasks: 'task',
   attachments: 'attachment',
   'time-entries': 'timeEntry',
@@ -122,6 +124,14 @@ function inferChangeHint(
       }
       const resource = parts[3]
       const tail = parts[parts.length - 1]
+      if (parts.length === 6 && resource === 'projects' && RESOURCE_TO_ENTITY[parts[5]]) {
+        return {
+          entity: RESOURCE_TO_ENTITY[parts[5]],
+          action: inferAction(method),
+          workspaceId: wsId,
+          id: meta.id,
+        }
+      }
       if (resource === 'maintenance' && tail === 'optimize') {
         return { entity: '*', action: 'optimized', workspaceId: wsId }
       }

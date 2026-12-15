@@ -13,6 +13,7 @@ import { attachmentRepo } from '@/storage/attachmentRepo'
 import { isServerStorage } from '@/storage/driver'
 import { goalRepo } from '@/storage/goalRepo'
 import { habitRepo } from '@/storage/habitRepo'
+import { projectFinanceRepo } from '@/storage/projectFinanceRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import { achievementRepo, reviewRepo } from '@/storage/reviewRepo'
 import { taskRepo } from '@/storage/taskRepo'
@@ -31,6 +32,8 @@ import type {
   HabitEntry,
   ID,
   Project,
+  ProjectExpense,
+  ProjectInstallment,
   Task,
   TimeEntry,
   WeeklyReview,
@@ -38,12 +41,15 @@ import type {
 } from '@/types'
 import {
   ACTIVITY_TYPES,
+  EXPENSE_CATEGORIES,
   FOCUS_MODES,
   FOCUS_REFLECTIONS,
   GOAL_STATUSES,
   HABIT_FREQUENCIES,
+  INSTALLMENT_STATUSES,
   PRIORITIES,
   PROJECT_STATUSES,
+  PROJECT_TYPES,
   SESSION_TYPES,
   TASK_STATUSES,
 } from '@/types'
@@ -88,6 +94,8 @@ export interface ExportBundle {
   appName: string
   workspace: Workspace
   projects: Project[]
+  projectInstallments?: ProjectInstallment[]
+  projectExpenses?: ProjectExpense[]
   tasks: Task[]
   goals: Goal[]
   habits: Habit[]
@@ -224,6 +232,8 @@ export async function exportWorkspace(
 
   const [
     projects,
+    projectInstallments,
+    projectExpenses,
     tasks,
     goals,
     habits,
@@ -238,6 +248,8 @@ export async function exportWorkspace(
   ] = serverMode
     ? await Promise.all([
         projectRepo.list(workspaceId),
+        projectFinanceRepo.listInstallmentsForWorkspace(workspaceId),
+        projectFinanceRepo.listExpensesForWorkspace(workspaceId),
         taskRepo.allForWorkspace(workspaceId),
         goalRepo.list(workspaceId),
         habitRepo.list(workspaceId, true),
@@ -254,6 +266,8 @@ export async function exportWorkspace(
       ])
     : await Promise.all([
         db.projects.where('workspaceId').equals(workspaceId).toArray(),
+        db.projectInstallments.where('workspaceId').equals(workspaceId).toArray(),
+        db.projectExpenses.where('workspaceId').equals(workspaceId).toArray(),
         db.tasks.where('workspaceId').equals(workspaceId).toArray(),
         db.goals.where('workspaceId').equals(workspaceId).toArray(),
         db.habits.where('workspaceId').equals(workspaceId).toArray(),
@@ -302,6 +316,8 @@ export async function exportWorkspace(
     appName: 'FlowOS',
     workspace,
     projects,
+    projectInstallments,
+    projectExpenses,
     tasks,
     goals,
     habits,
@@ -410,6 +426,8 @@ export function validateBundle(raw: unknown): ValidationResult {
   const workspaceRaw = raw.workspace as Record<string, unknown>
   const tasks = asArray(raw.tasks)
   const projects = asArray(raw.projects)
+  const projectInstallments = asArray(raw.projectInstallments)
+  const projectExpenses = asArray(raw.projectExpenses)
   const goals = asArray(raw.goals)
   const habits = asArray(raw.habits)
   const attachments = asArray(raw.attachments)
@@ -445,6 +463,31 @@ export function validateBundle(raw: unknown): ValidationResult {
     }
     if (project.status !== undefined && !PROJECT_STATUSES.includes(project.status as never))
       warn(`$.projects[${index}].status`, `Unknown status “${String(project.status)}”; defaulting to active.`)
+    if (project.projectType !== undefined && !PROJECT_TYPES.includes(project.projectType as never))
+      warn(
+        `$.projects[${index}].projectType`,
+        `Unknown projectType “${String(project.projectType)}”; defaulting to personal.`,
+      )
+  })
+
+  projectInstallments.forEach((inst, index) => {
+    if (!isRecord(inst)) {
+      warn(`$.projectInstallments[${index}]`, 'Entry is not an object and will be skipped.')
+      return
+    }
+    if (typeof inst.projectId !== 'string' || !projectIds.has(inst.projectId)) {
+      warn(`$.projectInstallments[${index}].projectId`, 'References a missing project and will be skipped.')
+    }
+  })
+
+  projectExpenses.forEach((exp, index) => {
+    if (!isRecord(exp)) {
+      warn(`$.projectExpenses[${index}]`, 'Entry is not an object and will be skipped.')
+      return
+    }
+    if (typeof exp.projectId !== 'string' || !projectIds.has(exp.projectId)) {
+      warn(`$.projectExpenses[${index}].projectId`, 'References a missing project and will be skipped.')
+    }
   })
 
   goals.forEach((goal, index) => {
@@ -504,6 +547,8 @@ export function validateBundle(raw: unknown): ValidationResult {
     appName: typeof raw.appName === 'string' ? raw.appName : 'FlowOS',
     workspace: sanitizedWorkspace,
     projects: projects.filter(isRecord) as unknown as Project[],
+    projectInstallments: projectInstallments.filter(isRecord) as unknown as ProjectInstallment[],
+    projectExpenses: projectExpenses.filter(isRecord) as unknown as ProjectExpense[],
     tasks: tasks.filter(isRecord) as unknown as Task[],
     goals: goals.filter(isRecord) as unknown as Goal[],
     habits: habits.filter(isRecord) as unknown as Habit[],
@@ -638,17 +683,76 @@ export async function importBundle(
   for (const goal of bundle.goals) if (goal.id) remap(goal.id)
   for (const habit of bundle.habits) if (habit.id) remap(habit.id)
 
-  const projects: Project[] = bundle.projects.map((p) =>
-    createProject(workspaceId, {
+  const milestoneIdMap = new Map<string, ID>()
+  const projects: Project[] = bundle.projects.map((p) => {
+    const nextProjectId = remap(p.id) ?? newId()
+    const remappedMilestones = Array.isArray(p.milestones)
+      ? p.milestones.map((m) => {
+          const nextMid = newId()
+          if (m?.id) milestoneIdMap.set(`${nextProjectId}:${m.id}`, nextMid)
+          return { ...m, id: nextMid }
+        })
+      : []
+    const projectType = PROJECT_TYPES.includes(p.projectType) ? p.projectType : 'personal'
+    return createProject(workspaceId, {
       ...p,
-      id: remap(p.id) ?? newId(),
+      id: nextProjectId,
       workspaceId,
       status: PROJECT_STATUSES.includes(p.status) ? p.status : 'active',
       priority: PRIORITIES.includes(p.priority) ? p.priority : 'medium',
-      milestones: Array.isArray(p.milestones) ? p.milestones.map((m) => ({ ...m, id: newId() })) : [],
+      projectType,
+      hasFinance: p.hasFinance !== undefined ? Boolean(p.hasFinance) : false,
+      milestones: remappedMilestones,
       tags: Array.isArray(p.tags) ? p.tags : [],
-    }),
-  )
+    })
+  })
+
+  const knownProjectIds = new Set(projects.map((p) => p.id))
+
+  const projectInstallments: ProjectInstallment[] = (bundle.projectInstallments ?? [])
+    .map((inst) => {
+      const mappedProject = inst.projectId ? idMap.get(inst.projectId) : null
+      if (!mappedProject || !knownProjectIds.has(mappedProject)) return null
+      const mappedMilestone = inst.milestoneId
+        ? (milestoneIdMap.get(`${mappedProject}:${inst.milestoneId}`) ?? null)
+        : null
+      const amt = Math.max(0, Math.round(Number(inst.amount ?? 0)))
+      return {
+        id: newId(),
+        workspaceId,
+        projectId: mappedProject,
+        title: typeof inst.title === 'string' && inst.title.trim() ? inst.title.trim() : 'Installment',
+        amount: Number.isSafeInteger(amt) ? amt : 0,
+        dueDate: typeof inst.dueDate === 'string' ? inst.dueDate : null,
+        status: INSTALLMENT_STATUSES.includes(inst.status) ? inst.status : 'pending',
+        receivedAt: typeof inst.receivedAt === 'string' ? inst.receivedAt : null,
+        milestoneId: mappedMilestone,
+        note: typeof inst.note === 'string' ? inst.note : '',
+        order: Number.isFinite(inst.order) ? inst.order : 0,
+        createdAt: typeof inst.createdAt === 'string' ? inst.createdAt : nowISO(),
+        updatedAt: typeof inst.updatedAt === 'string' ? inst.updatedAt : nowISO(),
+      } satisfies ProjectInstallment
+    })
+    .filter((x): x is ProjectInstallment => x !== null)
+
+  const projectExpenses: ProjectExpense[] = (bundle.projectExpenses ?? [])
+    .map((exp) => {
+      const mappedProject = exp.projectId ? idMap.get(exp.projectId) : null
+      if (!mappedProject || !knownProjectIds.has(mappedProject)) return null
+      const amt = Math.max(0, Math.round(Number(exp.amount ?? 0)))
+      return {
+        id: newId(),
+        workspaceId,
+        projectId: mappedProject,
+        amount: Number.isSafeInteger(amt) ? amt : 0,
+        date: typeof exp.date === 'string' ? exp.date : nowISO(),
+        description: typeof exp.description === 'string' ? exp.description : '',
+        category: EXPENSE_CATEGORIES.includes(exp.category) ? exp.category : 'commute_misc',
+        createdAt: typeof exp.createdAt === 'string' ? exp.createdAt : nowISO(),
+        updatedAt: typeof exp.updatedAt === 'string' ? exp.updatedAt : nowISO(),
+      } satisfies ProjectExpense
+    })
+    .filter((x): x is ProjectExpense => x !== null)
 
   const habits: Habit[] = bundle.habits.map((h) =>
     createHabit(workspaceId, {
@@ -661,8 +765,6 @@ export async function importBundle(
     }),
   )
   const knownHabitIds = new Set(habits.map((h) => h.id))
-
-  const knownProjectIds = new Set(projects.map((p) => p.id))
   const goals: Goal[] = bundle.goals.map((g) =>
     createGoal(workspaceId, {
       ...g,
@@ -906,6 +1008,18 @@ export async function importBundle(
       (fn) => fn(),
     )
 
+    await runBatched(
+      [
+        ...projectInstallments.map((inst) => () =>
+          apiPost(`/api/workspaces/${ws}/projects/${encodeURIComponent(inst.projectId)}/installments`, inst),
+        ),
+        ...projectExpenses.map((exp) => () =>
+          apiPost(`/api/workspaces/${ws}/projects/${encodeURIComponent(exp.projectId)}/expenses`, exp),
+        ),
+      ],
+      (fn) => fn(),
+    )
+
     // Insert tasks in parent-before-child order to respect SQLite foreign keys.
     const taskDepth = new Map<ID, number>()
     const taskMap = new Map(tasks.map((t) => [t.id, t]))
@@ -969,6 +1083,8 @@ export async function importBundle(
       'rw',
       [
         db.projects,
+        db.projectInstallments,
+        db.projectExpenses,
         db.tasks,
         db.goals,
         db.habits,
@@ -984,6 +1100,8 @@ export async function importBundle(
       ],
       async () => {
         if (projects.length) await db.projects.bulkAdd(projects)
+        if (projectInstallments.length) await db.projectInstallments.bulkAdd(projectInstallments)
+        if (projectExpenses.length) await db.projectExpenses.bulkAdd(projectExpenses)
         if (tasks.length) await db.tasks.bulkAdd(tasks)
         if (goals.length) await db.goals.bulkAdd(goals)
         if (habits.length) await db.habits.bulkAdd(habits)
@@ -1055,6 +1173,8 @@ export async function importBundle(
     workspaceName,
     counts: {
       projects: projects.length,
+      projectInstallments: projectInstallments.length,
+      projectExpenses: projectExpenses.length,
       tasks: tasks.length,
       goals: goals.length,
       habits: habits.length,
