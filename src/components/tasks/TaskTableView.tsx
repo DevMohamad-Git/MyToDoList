@@ -1,5 +1,27 @@
-import { CalendarDots, CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { ArrowCounterClockwise, CalendarDots, CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
+import {
+  clearSavedColumnWidths,
+  clampColumnWidth,
+  computeColumnAutoFitWidth,
+  computeInitialColumnWidths,
+  loadSavedColumnWidths,
+  saveColumnWidths,
+  TASK_TABLE_COLUMN_SPECS,
+  type ColumnWidthMeasureContext,
+  type TaskTableColumnId,
+} from '@/components/tasks/taskTableColumns'
 import { Badge, IconButton, Select, TagBadge } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_CLASS, TASK_STATUS_CLASS } from '@/config/constants'
 import { priorityLabel, taskStatusLabel, useI18n, useT } from '@/i18n'
@@ -17,16 +39,16 @@ import { cn } from '@/utils/cn'
 import { formatDate, formatDuration } from '@/utils/date'
 import { toPersianDigits } from '@/utils/jalali'
 
-const TABLE_VIRTUALIZE_THRESHOLD = 50
-const ESTIMATED_GROUP_ROW_HEIGHT = 36
-const ESTIMATED_TASK_ROW_HEIGHT = 48
-const TABLE_OVERSCAN = 8
-const DEFAULT_VIEWPORT_HEIGHT = 560
 const EMPTY_SUBTASKS: Task[] = []
+const MAX_VISIBLE_SUBTASKS = 2
 
 function formatDueDate(iso: string, language: string) {
   const formatted = formatDate(iso, 'yyyy/MM/dd')
   return language === 'fa' ? toPersianDigits(formatted) : formatted
+}
+
+function formatCount(n: number, language: string): string {
+  return language === 'fa' ? toPersianDigits(n) : String(n)
 }
 
 export interface TaskTableGroup {
@@ -46,6 +68,8 @@ export interface TaskTableGroup {
 
 export interface TaskTableViewProps {
   groups: TaskTableGroup[]
+  storageKey?: string
+  toolbarStart?: ReactNode
   collapsedGroups?: Set<string>
   onToggleGroupCollapse?: (key: string) => void
   onDropTaskToGroup?: (taskId: ID, targetGroupKey: string) => void | Promise<void>
@@ -73,12 +97,14 @@ type FlatTableRow =
   | { kind: 'task'; key: string; groupKey: string; task: Task }
 
 /**
- * Excel-like tabular task view with sticky headers, hairline grid borders,
- * RTL/LTR logical spacing, Jalali/Gregorian due dates, direct inline
- * status & priority editing, and automatic windowing for large task lists.
+ * Unified Excel-like tabular task view with fixed-locked resizable columns,
+ * RTL-aware column dragging, double-click auto-fit, per-page localStorage persistence,
+ * sticky opaque header, single scroll flow, and milestone group headers with D&D.
  */
 export function TaskTableView({
   groups,
+  storageKey = 'default',
+  toolbarStart,
   collapsedGroups,
   onToggleGroupCollapse,
   onDropTaskToGroup,
@@ -120,13 +146,224 @@ export function TaskTableView({
   const showSubtasksColumn = !compact
   const showProjectColumn = !hideProjectColumn
   const showTagsColumn = !compact
-  const colCount =
-    7 +
-    (showBulkSelect ? 1 : 0) +
-    (showSubtasksColumn ? 1 : 0) +
-    (showProjectColumn ? 1 : 0) +
-    (showTagsColumn ? 1 : 0)
-  const [expandedSubtaskCells, setExpandedSubtaskCells] = useState<Set<ID>>(new Set())
+
+  const visibleColumns = useMemo<TaskTableColumnId[]>(() => {
+    const cols: TaskTableColumnId[] = []
+    if (showBulkSelect) cols.push('select')
+    cols.push('done', 'title')
+    if (showSubtasksColumn) cols.push('subtasks')
+    cols.push('status', 'priority')
+    if (showProjectColumn) cols.push('project')
+    cols.push('dueDate')
+    if (showTagsColumn) cols.push('tags')
+    cols.push('estimate', 'actions')
+    return cols
+  }, [showBulkSelect, showSubtasksColumn, showProjectColumn, showTagsColumn])
+
+  const colCount = visibleColumns.length
+
+  const headers = useMemo<Record<TaskTableColumnId, string>>(
+    () => ({
+      select: t('bulkSelectAll'),
+      done: t('tasksTableColDone'),
+      title: t('tasksTableColTitle'),
+      subtasks: t('tasksTableColSubtasks'),
+      status: t('tasksTableColStatus'),
+      priority: t('tasksTableColPriority'),
+      project: t('tasksTableColProject'),
+      dueDate: t('tasksTableColDueDate'),
+      tags: t('tasksTableColTags'),
+      estimate: t('tasksTableColEstimate'),
+      actions: t('tasksTableColActions'),
+    }),
+    [t],
+  )
+
+  const allGroupTasks = useMemo(() => {
+    const list: Task[] = []
+    for (const g of groups) {
+      for (const item of g.tasks) list.push(item)
+    }
+    return list
+  }, [groups])
+
+  const measureContext = useMemo<ColumnWidthMeasureContext>(
+    () => ({
+      headers,
+      tasks: allGroupTasks,
+      projectById,
+      subtasksByParent,
+      language,
+      hasDelete: Boolean(onDelete),
+      formatSubtasksMore: (n: number) =>
+        t('tasksSubtasksMore', { n: formatCount(n, language) }),
+    }),
+    [headers, allGroupTasks, projectById, subtasksByParent, language, onDelete, t],
+  )
+
+  const measureContextRef = useRef(measureContext)
+  measureContextRef.current = measureContext
+
+  const visibleColumnsRef = useRef(visibleColumns)
+  visibleColumnsRef.current = visibleColumns
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const [containerWidth, setContainerWidth] = useState(0)
+  const [resizingCol, setResizingCol] = useState<TaskTableColumnId | null>(null)
+  const resizeCleanupRef = useRef<(() => void) | null>(null)
+  const initialLockedRef = useRef(false)
+  const prevStorageKeyRef = useRef(storageKey)
+
+  const [columnWidths, setColumnWidths] = useState<Record<TaskTableColumnId, number>>(() => {
+    const computed = computeInitialColumnWidths(visibleColumns, measureContext, 0)
+    const saved = loadSavedColumnWidths(storageKey)
+    if (saved) {
+      initialLockedRef.current = true
+      return { ...computed, ...saved }
+    }
+    return computed
+  })
+
+  const columnWidthsRef = useRef(columnWidths)
+  columnWidthsRef.current = columnWidths
+
+  // Sync when storageKey changes
+  useEffect(() => {
+    if (prevStorageKeyRef.current === storageKey) return
+    prevStorageKeyRef.current = storageKey
+    const saved = loadSavedColumnWidths(storageKey)
+    if (saved) {
+      initialLockedRef.current = true
+      setColumnWidths((prev) => ({ ...prev, ...saved }))
+    } else {
+      initialLockedRef.current = false
+      const width = scrollContainerRef.current?.clientWidth ?? 0
+      const fresh = computeInitialColumnWidths(
+        visibleColumnsRef.current,
+        measureContextRef.current,
+        width,
+      )
+      setColumnWidths(fresh)
+      if (width > 0) initialLockedRef.current = true
+    }
+  }, [storageKey])
+
+  // Lock initial widths once container width is measurable (if no saved widths exist)
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current
+    if (!el) return
+    const width = el.clientWidth
+    if (width > 0) {
+      setContainerWidth(width)
+      if (!initialLockedRef.current) {
+        const saved = loadSavedColumnWidths(storageKey)
+        if (!saved) {
+          setColumnWidths(
+            computeInitialColumnWidths(visibleColumnsRef.current, measureContextRef.current, width),
+          )
+        }
+        initialLockedRef.current = true
+      }
+    }
+  }, [storageKey])
+
+  // Track container width changes for horizontal overflow detection without mutating locked column widths
+  useEffect(() => {
+    const el = scrollContainerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const nextW = Math.round(entry.contentRect.width || el.clientWidth)
+        setContainerWidth((prev) => (prev === nextW ? prev : nextW))
+      }
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Clean up any active column resize listeners if unmounted mid-drag
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.()
+    }
+  }, [])
+
+  const handleColumnResizeStart = useCallback(
+    (col: TaskTableColumnId, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+
+      resizeCleanupRef.current?.()
+
+      const startX = event.clientX
+      const startWidth = columnWidthsRef.current[col]
+      const containerEl = scrollContainerRef.current
+      const isRtl =
+        document.documentElement.dir === 'rtl' ||
+        (containerEl ? getComputedStyle(containerEl).direction === 'rtl' : false)
+
+      let latestWidths = columnWidthsRef.current
+      setResizingCol(col)
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        const delta = isRtl ? startX - moveEvent.clientX : moveEvent.clientX - startX
+        const nextWidth = clampColumnWidth(col, startWidth + delta)
+        if (latestWidths[col] === nextWidth) return
+        latestWidths = { ...latestWidths, [col]: nextWidth }
+        columnWidthsRef.current = latestWidths
+        setColumnWidths(latestWidths)
+      }
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onPointerMove)
+        window.removeEventListener('pointerup', onPointerUp)
+        window.removeEventListener('pointercancel', onPointerUp)
+        resizeCleanupRef.current = null
+        setResizingCol(null)
+      }
+
+      const onPointerUp = () => {
+        cleanup()
+        initialLockedRef.current = true
+        saveColumnWidths(storageKey, latestWidths)
+      }
+
+      resizeCleanupRef.current = cleanup
+      window.addEventListener('pointermove', onPointerMove)
+      window.addEventListener('pointerup', onPointerUp)
+      window.addEventListener('pointercancel', onPointerUp)
+    },
+    [storageKey],
+  )
+
+  const handleColumnAutoFit = useCallback(
+    (col: TaskTableColumnId, event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const fitted = computeColumnAutoFitWidth(col, measureContextRef.current)
+      const nextWidths = { ...columnWidthsRef.current, [col]: fitted }
+      columnWidthsRef.current = nextWidths
+      initialLockedRef.current = true
+      setColumnWidths(nextWidths)
+      saveColumnWidths(storageKey, nextWidths)
+    },
+    [storageKey],
+  )
+
+  const handleResetColumnWidths = useCallback(() => {
+    clearSavedColumnWidths(storageKey)
+    const width = scrollContainerRef.current?.clientWidth ?? 0
+    const fresh = computeInitialColumnWidths(
+      visibleColumnsRef.current,
+      measureContextRef.current,
+      width,
+    )
+    columnWidthsRef.current = fresh
+    initialLockedRef.current = true
+    setColumnWidths(fresh)
+  }, [storageKey])
+
   const draggingTaskIdRef = useRef<ID | null>(null)
   const [dragOverGroupKey, setDragOverGroupKey] = useState<string | null>(null)
   const dragEnabled = Boolean(onDropTaskToGroup)
@@ -174,24 +411,6 @@ export function TaskTableView({
     [onDropTaskToGroup],
   )
 
-  const toggleSubtaskCell = useCallback((taskId: ID) => {
-    setExpandedSubtaskCells((prev) => {
-      const next = new Set(prev)
-      if (next.has(taskId)) next.delete(taskId)
-      else next.add(taskId)
-      return next
-    })
-  }, [])
-
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
-  const rowObserverRef = useRef<ResizeObserver | null>(null)
-  const rowElementsRef = useRef<Map<string, HTMLTableRowElement>>(new Map())
-  const keyByElementRef = useRef<WeakMap<Element, string>>(new WeakMap())
-
-  const [scrollTop, setScrollTop] = useState(0)
-  const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT)
-  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({})
-
   const flatRows = useMemo<FlatTableRow[]>(() => {
     const rows: FlatTableRow[] = []
     for (const group of groups) {
@@ -215,7 +434,7 @@ export function TaskTableView({
           for (const task of group.tasks) {
             rows.push({
               kind: 'task',
-              key: `task:${task.id}`,
+              key: `task:${group.key}:${task.id}`,
               groupKey: group.key,
               task,
             })
@@ -226,320 +445,263 @@ export function TaskTableView({
     return rows
   }, [groups, effectiveCollapsedGroups])
 
-  const isVirtualized = flatRows.length >= TABLE_VIRTUALIZE_THRESHOLD
+  const totalTableWidth = useMemo(
+    () => visibleColumns.reduce((sum, col) => sum + columnWidths[col], 0),
+    [visibleColumns, columnWidths],
+  )
 
-  useEffect(() => {
-    if (!isVirtualized) {
-      setScrollTop(0)
-      rowObserverRef.current = null
-      return
-    }
-
-    const el = scrollContainerRef.current
-    if (!el) return
-
-    setViewportHeight(el.clientHeight || DEFAULT_VIEWPORT_HEIGHT)
-    setScrollTop(el.scrollTop)
-
-    let scrollRafId: number | null = null
-    const handleScroll = () => {
-      if (scrollRafId !== null) return
-      scrollRafId = requestAnimationFrame(() => {
-        scrollRafId = null
-        setScrollTop(el.scrollTop)
-      })
-    }
-
-    el.addEventListener('scroll', handleScroll, { passive: true })
-
-    let containerObserver: ResizeObserver | null = null
-    let rowObserver: ResizeObserver | null = null
-    let rafId: number | null = null
-    const pendingUpdates = new Map<string, number>()
-
-    const flushPendingHeights = () => {
-      rafId = null
-      if (pendingUpdates.size === 0) return
-      const snapshot = new Map(pendingUpdates)
-      pendingUpdates.clear()
-      setMeasuredHeights((prev) => {
-        let changed = false
-        const next = { ...prev }
-        for (const [k, h] of snapshot) {
-          if (Math.abs((prev[k] ?? 0) - h) > 0.5) {
-            next[k] = h
-            changed = true
-          }
-        }
-        return changed ? next : prev
-      })
-    }
-
-    if (typeof ResizeObserver !== 'undefined') {
-      containerObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          setViewportHeight(entry.contentRect.height || DEFAULT_VIEWPORT_HEIGHT)
-        }
-      })
-      containerObserver.observe(el)
-
-      rowObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const key = keyByElementRef.current.get(entry.target)
-          if (!key) continue
-          const targetEl = entry.target as HTMLElement
-          const h = Math.ceil(targetEl.offsetHeight || entry.contentRect.height)
-          if (h > 0) pendingUpdates.set(key, h)
-        }
-        if (pendingUpdates.size > 0 && rafId === null) {
-          rafId = requestAnimationFrame(flushPendingHeights)
-        }
-      })
-      rowObserverRef.current = rowObserver
-
-      for (const [key, node] of rowElementsRef.current) {
-        rowObserver.observe(node)
-        if (node.offsetHeight > 0) {
-          pendingUpdates.set(key, Math.ceil(node.offsetHeight))
-        }
-      }
-      if (pendingUpdates.size > 0 && rafId === null) {
-        rafId = requestAnimationFrame(flushPendingHeights)
-      }
-    }
-
-    return () => {
-      el.removeEventListener('scroll', handleScroll)
-      if (scrollRafId !== null) cancelAnimationFrame(scrollRafId)
-      containerObserver?.disconnect()
-      rowObserver?.disconnect()
-      rowObserverRef.current = null
-      if (rafId !== null) cancelAnimationFrame(rafId)
-    }
-  }, [isVirtualized])
-
-  // Prune stale measured heights when rows are filtered/removed
-  useEffect(() => {
-    const activeKeys = new Set(flatRows.map((r) => r.key))
-    setMeasuredHeights((prev) => {
-      let hasStale = false
-      for (const k of Object.keys(prev)) {
-        if (!activeKeys.has(k)) {
-          hasStale = true
-          break
-        }
-      }
-      if (!hasStale) return prev
-      const next: Record<string, number> = {}
-      for (const k of activeKeys) {
-        if (prev[k] !== undefined) next[k] = prev[k]
-      }
-      return next
-    })
-  }, [flatRows])
-
-  const setRowRef = useCallback((key: string, node: HTMLTableRowElement | null) => {
-    const prevNode = rowElementsRef.current.get(key)
-    if (prevNode && prevNode !== node) {
-      rowObserverRef.current?.unobserve(prevNode)
-      rowElementsRef.current.delete(key)
-    }
-    if (node) {
-      keyByElementRef.current.set(node, key)
-      rowElementsRef.current.set(key, node)
-      rowObserverRef.current?.observe(node)
-    }
-  }, [])
-
-  const { offsets, totalHeight } = useMemo(() => {
-    const off = new Float64Array(flatRows.length + 1)
-    for (let i = 0; i < flatRows.length; i++) {
-      const row = flatRows[i]
-      const fallback = row.kind === 'group' ? ESTIMATED_GROUP_ROW_HEIGHT : ESTIMATED_TASK_ROW_HEIGHT
-      const h = measuredHeights[row.key] ?? fallback
-      off[i + 1] = off[i] + h
-    }
-    return { offsets: off, totalHeight: off[flatRows.length] ?? 0 }
-  }, [flatRows, measuredHeights])
-
+  const isHorizontallyOverflowing = containerWidth > 0 && totalTableWidth > containerWidth + 1
   const cellPad = 'px-2 py-1.5'
 
-  let visibleRows = flatRows
-  let topSpacerHeight = 0
-  let bottomSpacerHeight = 0
-
-  if (isVirtualized && flatRows.length > 0) {
-    const totalCount = flatRows.length
-    const effectiveScrollTop = Math.min(scrollTop, Math.max(0, totalHeight - viewportHeight))
-
-    let lo = 0
-    let hi = totalCount - 1
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if (offsets[mid + 1] <= effectiveScrollTop) lo = mid + 1
-      else hi = mid
-    }
-    const rawStart = lo
-
-    let rawEnd = rawStart
-    const targetBottom = effectiveScrollTop + viewportHeight
-    while (rawEnd < totalCount && offsets[rawEnd] < targetBottom) {
-      rawEnd++
-    }
-
-    const startIndex = Math.max(0, rawStart - TABLE_OVERSCAN)
-    const endIndex = Math.min(totalCount, rawEnd + TABLE_OVERSCAN)
-
-    visibleRows = flatRows.slice(startIndex, endIndex)
-    topSpacerHeight = offsets[startIndex] ?? 0
-    bottomSpacerHeight = Math.max(0, totalHeight - (offsets[endIndex] ?? totalHeight))
+  const renderResizeHandle = (col: TaskTableColumnId) => {
+    const spec = TASK_TABLE_COLUMN_SPECS[col]
+    const active = resizingCol === col
+    return (
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('tasksTableResizeColAria', { column: headers[col] })}
+        aria-valuenow={columnWidths[col]}
+        aria-valuemin={spec.minWidth}
+        aria-valuemax={spec.maxWidth}
+        title={t('tasksTableResizeColHint')}
+        data-col-resizer={col}
+        onPointerDown={(e) => handleColumnResizeStart(col, e)}
+        onDoubleClick={(e) => handleColumnAutoFit(col, e)}
+        className={cn(
+          'group/resizer absolute inset-y-0 end-0 z-10 flex w-2 cursor-col-resize touch-none select-none items-center justify-center',
+        )}
+      >
+        <span
+          className={cn(
+            'h-4 w-0.5 rounded-full transition-colors',
+            active
+              ? 'bg-accent'
+              : 'bg-transparent group-hover/resizer:bg-accent/70',
+          )}
+        />
+      </div>
+    )
   }
 
+  const thStyle = (col: TaskTableColumnId) => ({
+    width: `${columnWidths[col]}px`,
+    minWidth: `${TASK_TABLE_COLUMN_SPECS[col].minWidth}px`,
+  })
+
   return (
-    <div
-      ref={scrollContainerRef}
-      className={cn(
-        'relative overflow-x-auto',
-        isVirtualized && (compact ? 'max-h-80 overflow-y-auto' : 'max-h-[72vh] overflow-y-auto'),
-      )}
-    >
-      <table className="min-w-max w-full border-collapse text-xs">
-        <thead className="sticky top-0 z-10 bg-muted">
-          <tr className="border-b border-border text-muted-foreground">
-            {showBulkSelect ? (
-              <th className={cn('w-[38px] border-e border-border/60 text-center font-semibold', cellPad)}>
-                <span className="sr-only">{t('bulkSelectAll')}</span>
-              </th>
-            ) : null}
-            <th className={cn('w-[38px] border-e border-border/60 text-center font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColDone')}
-            </th>
-            <th className={cn('min-w-[170px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColTitle')}
-            </th>
-            {showSubtasksColumn ? (
-              <th className={cn('min-w-[130px] max-w-[160px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-                {t('tasksTableColSubtasks')}
-              </th>
-            ) : null}
-            <th className={cn('w-[140px] min-w-[140px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColStatus')}
-            </th>
-            <th className={cn('w-[84px] min-w-[84px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColPriority')}
-            </th>
-            {showProjectColumn ? (
-              <th className={cn('min-w-[100px] max-w-[130px] truncate border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-                {t('tasksTableColProject')}
-              </th>
-            ) : null}
-            <th className={cn('min-w-[92px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColDueDate')}
-            </th>
-            {showTagsColumn ? (
-              <th className={cn('min-w-[96px] max-w-[130px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-                {t('tasksTableColTags')}
-              </th>
-            ) : null}
-            <th className={cn('min-w-[68px] border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColEstimate')}
-            </th>
-            <th className={cn('min-w-[64px] text-center font-semibold whitespace-nowrap', cellPad)}>
-              {t('tasksTableColActions')}
-            </th>
-          </tr>
-        </thead>
+    <div className={cn('w-full min-w-0', resizingCol && 'select-none')}>
+      {/* Compact Table Utility Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-3 py-1.5">
+        <div className="min-w-0 flex-1">{toolbarStart}</div>
+        <button
+          type="button"
+          onClick={handleResetColumnWidths}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+        >
+          <ArrowCounterClockwise className="size-3" />
+          <span>{t('tasksTableResetWidths')}</span>
+        </button>
+      </div>
 
-        <tbody className="divide-y divide-border/60">
-          {topSpacerHeight > 0 ? (
-            <tr aria-hidden="true" data-virtual-spacer="top" className="border-0 pointer-events-none">
-              <td colSpan={colCount} style={{ height: `${topSpacerHeight}px`, padding: 0, border: 0 }} />
-            </tr>
-          ) : null}
+      <div
+        ref={scrollContainerRef}
+        className={cn(
+          'relative w-full',
+          compact
+            ? 'max-h-80 overflow-auto'
+            : isHorizontallyOverflowing
+              ? 'overflow-x-auto'
+              : 'overflow-x-clip',
+        )}
+      >
+        <table
+          className="w-full table-fixed border-collapse text-xs"
+          style={{ width: `${totalTableWidth}px` }}
+        >
+          <colgroup>
+            {visibleColumns.map((col) => (
+              <col key={col} style={{ width: `${columnWidths[col]}px` }} />
+            ))}
+          </colgroup>
 
-          {visibleRows.map((row) =>
-            row.kind === 'group' ? (
-              <TaskGroupRow
-                key={row.key}
-                rowKey={row.key}
-                group={row.group}
-                isCollapsed={row.isCollapsed}
-                colCount={colCount}
-                language={language}
-                isVirtualized={isVirtualized}
-                dragEnabled={dragEnabled}
-                isDragOver={dragOverGroupKey === row.group.key}
-                setRowRef={setRowRef}
-                onToggleCollapse={handleToggleGroupCollapse}
-                onDragOverGroup={handleDragOverGroup}
-                onDragLeaveGroup={handleDragLeaveGroup}
-                onDropOnGroup={handleDropOnGroup}
-              />
-            ) : row.kind === 'empty' ? (
-              <tr
-                key={row.key}
-                ref={isVirtualized ? (node) => setRowRef(row.key, node) : undefined}
-                data-group-drop={row.group.key}
-                onDragOver={dragEnabled ? (e) => handleDragOverGroup(row.group.key, e) : undefined}
-                onDragLeave={dragEnabled ? (e) => handleDragLeaveGroup(row.group.key, e) : undefined}
-                onDrop={dragEnabled ? (e) => handleDropOnGroup(row.group.key, e) : undefined}
-                className={cn(
-                  'transition-colors',
-                  dragOverGroupKey === row.group.key ? 'bg-accent/10' : 'bg-transparent',
-                )}
+          <thead className="sticky top-0 z-20 bg-muted shadow-[0_1px_0_0_var(--color-border)]">
+            <tr className="border-b border-border text-muted-foreground">
+              {showBulkSelect ? (
+                <th
+                  aria-label={t('bulkSelectAll')}
+                  style={thStyle('select')}
+                  className={cn('relative overflow-hidden border-e border-border/60 text-center font-semibold', cellPad)}
+                >
+                  <span className="sr-only">{t('bulkSelectAll')}</span>
+                  {renderResizeHandle('select')}
+                </th>
+              ) : null}
+
+              <th
+                aria-label={headers.done}
+                style={thStyle('done')}
+                className={cn('relative overflow-hidden border-e border-border/60 text-center font-semibold whitespace-nowrap', cellPad)}
               >
-                <td colSpan={colCount} className="px-4 py-2.5 text-center text-[11px] text-muted-foreground">
-                  {emptyDropHint ?? '—'}
-                </td>
-              </tr>
-            ) : (
-              <TaskTableRow
-                key={row.key}
-                rowKey={row.key}
-                groupKey={row.groupKey}
-                task={row.task}
-                project={row.task.projectId ? projectById.get(row.task.projectId) : undefined}
-                subtaskList={subtasksByParent?.get(row.task.id) ?? EMPTY_SUBTASKS}
-                isSubtasksExpanded={expandedSubtaskCells.has(row.task.id)}
-                isSelected={Boolean(selectedIds?.has(row.task.id))}
-                showBulkSelect={showBulkSelect}
-                showSubtasksColumn={showSubtasksColumn}
-                showProjectColumn={showProjectColumn}
-                showTagsColumn={showTagsColumn}
-                cellPad={cellPad}
-                language={language}
-                isVirtualized={isVirtualized}
-                dragEnabled={dragEnabled}
-                setRowRef={setRowRef}
-                onDragStartTask={handleDragStartTask}
-                onDragEndTask={handleDragEndTask}
-                onDragOverGroup={handleDragOverGroup}
-                onDragLeaveGroup={handleDragLeaveGroup}
-                onDropOnGroup={handleDropOnGroup}
-                onToggleSubtaskCell={toggleSubtaskCell}
-                onSelectChange={onSelectChange}
-                onToggle={onToggle}
-                onStatusChange={onStatusChange}
-                onPriorityChange={onPriorityChange}
-                onOpen={onOpen}
-                onDelete={onDelete}
-              />
-            ),
-          )}
+                <span className="block truncate">{t('tasksTableColDone')}</span>
+                {renderResizeHandle('done')}
+              </th>
 
-          {bottomSpacerHeight > 0 ? (
-            <tr aria-hidden="true" data-virtual-spacer="bottom" className="border-0 pointer-events-none">
-              <td colSpan={colCount} style={{ height: `${bottomSpacerHeight}px`, padding: 0, border: 0 }} />
+              <th
+                aria-label={headers.title}
+                style={thStyle('title')}
+                className={cn('relative overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+              >
+                <span className="block truncate">{t('tasksTableColTitle')}</span>
+                {renderResizeHandle('title')}
+              </th>
+
+              {showSubtasksColumn ? (
+                <th
+                  aria-label={headers.subtasks}
+                  style={thStyle('subtasks')}
+                  className={cn('relative overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+                >
+                  <span className="block truncate">{t('tasksTableColSubtasks')}</span>
+                  {renderResizeHandle('subtasks')}
+                </th>
+              ) : null}
+
+              <th
+                aria-label={headers.status}
+                style={thStyle('status')}
+                className={cn('relative min-w-[148px] overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+              >
+                <span className="block truncate">{t('tasksTableColStatus')}</span>
+                {renderResizeHandle('status')}
+              </th>
+
+              <th
+                aria-label={headers.priority}
+                style={thStyle('priority')}
+                className={cn('relative min-w-[96px] overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+              >
+                <span className="block truncate">{t('tasksTableColPriority')}</span>
+                {renderResizeHandle('priority')}
+              </th>
+
+              {showProjectColumn ? (
+                <th
+                  aria-label={headers.project}
+                  style={thStyle('project')}
+                  className={cn('relative overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+                >
+                  <span className="block truncate">{t('tasksTableColProject')}</span>
+                  {renderResizeHandle('project')}
+                </th>
+              ) : null}
+
+              <th
+                aria-label={headers.dueDate}
+                style={thStyle('dueDate')}
+                className={cn('relative overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+              >
+                <span className="block truncate">{t('tasksTableColDueDate')}</span>
+                {renderResizeHandle('dueDate')}
+              </th>
+
+              {showTagsColumn ? (
+                <th
+                  aria-label={headers.tags}
+                  style={thStyle('tags')}
+                  className={cn('relative overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+                >
+                  <span className="block truncate">{t('tasksTableColTags')}</span>
+                  {renderResizeHandle('tags')}
+                </th>
+              ) : null}
+
+              <th
+                aria-label={headers.estimate}
+                style={thStyle('estimate')}
+                className={cn('relative overflow-hidden border-e border-border/60 text-start font-semibold whitespace-nowrap', cellPad)}
+              >
+                <span className="block truncate">{t('tasksTableColEstimate')}</span>
+                {renderResizeHandle('estimate')}
+              </th>
+
+              <th
+                aria-label={headers.actions}
+                style={thStyle('actions')}
+                className={cn('relative overflow-hidden text-center font-semibold whitespace-nowrap', cellPad)}
+              >
+                <span className="block truncate">{t('tasksTableColActions')}</span>
+                {renderResizeHandle('actions')}
+              </th>
             </tr>
-          ) : null}
-        </tbody>
-      </table>
+          </thead>
+
+          <tbody className="divide-y divide-border/60">
+            {flatRows.map((row) =>
+              row.kind === 'group' ? (
+                <TaskGroupRow
+                  key={row.key}
+                  group={row.group}
+                  isCollapsed={row.isCollapsed}
+                  colCount={colCount}
+                  language={language}
+                  dragEnabled={dragEnabled}
+                  isDragOver={dragOverGroupKey === row.group.key}
+                  onToggleCollapse={handleToggleGroupCollapse}
+                  onDragOverGroup={handleDragOverGroup}
+                  onDragLeaveGroup={handleDragLeaveGroup}
+                  onDropOnGroup={handleDropOnGroup}
+                />
+              ) : row.kind === 'empty' ? (
+                <tr
+                  key={row.key}
+                  data-group-drop={row.group.key}
+                  onDragOver={dragEnabled ? (e) => handleDragOverGroup(row.group.key, e) : undefined}
+                  onDragLeave={dragEnabled ? (e) => handleDragLeaveGroup(row.group.key, e) : undefined}
+                  onDrop={dragEnabled ? (e) => handleDropOnGroup(row.group.key, e) : undefined}
+                  className={cn(
+                    'transition-colors',
+                    dragOverGroupKey === row.group.key ? 'bg-accent/10' : 'bg-transparent',
+                  )}
+                >
+                  <td colSpan={colCount} className="px-4 py-2.5 text-center text-[11px] text-muted-foreground">
+                    {emptyDropHint ?? '—'}
+                  </td>
+                </tr>
+              ) : (
+                <TaskTableRow
+                  key={row.key}
+                  groupKey={row.groupKey}
+                  task={row.task}
+                  project={row.task.projectId ? projectById.get(row.task.projectId) : undefined}
+                  subtaskList={subtasksByParent?.get(row.task.id) ?? EMPTY_SUBTASKS}
+                  isSelected={Boolean(selectedIds?.has(row.task.id))}
+                  showBulkSelect={showBulkSelect}
+                  showSubtasksColumn={showSubtasksColumn}
+                  showProjectColumn={showProjectColumn}
+                  showTagsColumn={showTagsColumn}
+                  cellPad={cellPad}
+                  language={language}
+                  dragEnabled={dragEnabled}
+                  onDragStartTask={handleDragStartTask}
+                  onDragEndTask={handleDragEndTask}
+                  onDragOverGroup={handleDragOverGroup}
+                  onDragLeaveGroup={handleDragLeaveGroup}
+                  onDropOnGroup={handleDropOnGroup}
+                  onSelectChange={onSelectChange}
+                  onToggle={onToggle}
+                  onStatusChange={onStatusChange}
+                  onPriorityChange={onPriorityChange}
+                  onOpen={onOpen}
+                  onDelete={onDelete}
+                />
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
-}
-
-function formatCount(n: number, language: string): string {
-  return language === 'fa' ? toPersianDigits(n) : String(n)
 }
 
 function MiniProgressRing({
@@ -586,15 +748,12 @@ function MiniProgressRing({
 }
 
 interface TaskGroupRowProps {
-  rowKey: string
   group: TaskTableGroup
   isCollapsed: boolean
   colCount: number
   language: string
-  isVirtualized: boolean
   dragEnabled: boolean
   isDragOver: boolean
-  setRowRef: (key: string, node: HTMLTableRowElement | null) => void
   onToggleCollapse: (key: string) => void
   onDragOverGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
   onDragLeaveGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
@@ -602,15 +761,12 @@ interface TaskGroupRowProps {
 }
 
 const TaskGroupRow = memo(function TaskGroupRow({
-  rowKey,
   group,
   isCollapsed,
   colCount,
   language,
-  isVirtualized,
   dragEnabled,
   isDragOver,
-  setRowRef,
   onToggleCollapse,
   onDragOverGroup,
   onDragLeaveGroup,
@@ -625,7 +781,6 @@ const TaskGroupRow = memo(function TaskGroupRow({
 
   return (
     <tr
-      ref={isVirtualized ? (node) => setRowRef(rowKey, node) : undefined}
       data-group-header={group.key}
       onDragOver={dragEnabled ? (e) => onDragOverGroup(group.key, e) : undefined}
       onDragLeave={dragEnabled ? (e) => onDragLeaveGroup(group.key, e) : undefined}
@@ -725,12 +880,10 @@ const TaskGroupRow = memo(function TaskGroupRow({
 })
 
 interface TaskTableRowProps {
-  rowKey: string
   groupKey: string
   task: Task
   project?: Project
   subtaskList: Task[]
-  isSubtasksExpanded: boolean
   isSelected: boolean
   showBulkSelect: boolean
   showSubtasksColumn: boolean
@@ -738,15 +891,12 @@ interface TaskTableRowProps {
   showTagsColumn: boolean
   cellPad: string
   language: string
-  isVirtualized: boolean
   dragEnabled: boolean
-  setRowRef: (key: string, node: HTMLTableRowElement | null) => void
   onDragStartTask: (taskId: ID, e: DragEvent<HTMLTableRowElement>) => void
   onDragEndTask: () => void
   onDragOverGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
   onDragLeaveGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
   onDropOnGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
-  onToggleSubtaskCell: (taskId: ID) => void
   onSelectChange?: (task: Task, selected: boolean) => void
   onToggle: (task: Task) => void
   onStatusChange: (task: Task, status: TaskStatus) => void
@@ -756,12 +906,10 @@ interface TaskTableRowProps {
 }
 
 const TaskTableRow = memo(function TaskTableRow({
-  rowKey,
   groupKey,
   task,
   project,
   subtaskList,
-  isSubtasksExpanded,
   isSelected,
   showBulkSelect,
   showSubtasksColumn,
@@ -769,15 +917,12 @@ const TaskTableRow = memo(function TaskTableRow({
   showTagsColumn,
   cellPad,
   language,
-  isVirtualized,
   dragEnabled,
-  setRowRef,
   onDragStartTask,
   onDragEndTask,
   onDragOverGroup,
   onDragLeaveGroup,
   onDropOnGroup,
-  onToggleSubtaskCell,
   onSelectChange,
   onToggle,
   onStatusChange,
@@ -788,10 +933,10 @@ const TaskTableRow = memo(function TaskTableRow({
   const t = useT()
   const closed = CLOSED_TASK_STATUSES.includes(task.status)
   const overdue = isTaskOverdue(task)
+  const extraSubtasksCount = Math.max(0, subtaskList.length - MAX_VISIBLE_SUBTASKS)
 
   return (
     <tr
-      ref={isVirtualized ? (node) => setRowRef(rowKey, node) : undefined}
       draggable={dragEnabled}
       onDragStart={dragEnabled ? (e) => onDragStartTask(task.id, e) : undefined}
       onDragEnd={dragEnabled ? onDragEndTask : undefined}
@@ -806,7 +951,7 @@ const TaskTableRow = memo(function TaskTableRow({
       )}
     >
       {showBulkSelect ? (
-        <td className={cn('w-[38px] border-e border-border/50 text-center', cellPad)}>
+        <td className={cn('overflow-hidden border-e border-border/50 text-center', cellPad)}>
           <input
             type="checkbox"
             aria-label={t('taskSelect', { title: task.title })}
@@ -818,7 +963,7 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Done / Complete Checkbox */}
-      <td className={cn('w-[38px] border-e border-border/50 text-center', cellPad)}>
+      <td className={cn('overflow-hidden border-e border-border/50 text-center', cellPad)}>
         <div className="flex items-center justify-center">
           <button
             type="button"
@@ -853,7 +998,7 @@ const TaskTableRow = memo(function TaskTableRow({
       </td>
 
       {/* Title */}
-      <td className={cn('min-w-[170px] border-e border-border/50', cellPad)}>
+      <td className={cn('overflow-hidden border-e border-border/50', cellPad)}>
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -861,7 +1006,7 @@ const TaskTableRow = memo(function TaskTableRow({
             dir="auto"
             title={task.title}
             className={cn(
-              'truncate text-start text-xs font-medium transition-colors hover:text-accent cursor-pointer',
+              'min-w-0 max-w-full truncate text-start text-xs font-medium transition-colors hover:text-accent cursor-pointer',
               closed && 'line-through text-muted-foreground',
             )}
           >
@@ -870,44 +1015,42 @@ const TaskTableRow = memo(function TaskTableRow({
         </div>
       </td>
 
-      {/* Subtasks list (without numeric counter) */}
+      {/* Subtasks list (capped at 2 items + "+N more" indicator) */}
       {showSubtasksColumn ? (
-        <td className={cn('min-w-[130px] max-w-[160px] border-e border-border/50 align-middle', cellPad)}>
+        <td className={cn('overflow-hidden border-e border-border/50 align-middle', cellPad)}>
           {subtaskList.length > 0 ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <div className="flex flex-col gap-0.5">
-                {(isSubtasksExpanded ? subtaskList : subtaskList.slice(0, 3)).map((sub) => {
-                  const subDone = sub.status === 'completed'
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => onOpen(sub)}
-                      dir="auto"
-                      title={sub.title}
+            <div className="flex min-w-0 flex-col gap-0.5">
+              {subtaskList.slice(0, MAX_VISIBLE_SUBTASKS).map((sub) => {
+                const subDone = sub.status === 'completed'
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => onOpen(sub)}
+                    dir="auto"
+                    title={sub.title}
+                    className={cn(
+                      'flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
+                      subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
+                    )}
+                  >
+                    <span
                       className={cn(
-                        'flex min-w-0 cursor-pointer items-center gap-1.5 text-start text-[11px] leading-4 transition-colors hover:text-accent',
-                        subDone ? 'text-muted-foreground line-through' : 'text-foreground/90',
+                        'size-1.5 shrink-0 rounded-full',
+                        subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
                       )}
-                    >
-                      <span
-                        className={cn(
-                          'size-1.5 shrink-0 rounded-full',
-                          subDone ? 'bg-emerald-500' : 'bg-muted-foreground/50',
-                        )}
-                      />
-                      <span className="truncate">{sub.title}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              {subtaskList.length > 3 ? (
+                    />
+                    <span className="truncate">{sub.title}</span>
+                  </button>
+                )
+              })}
+              {extraSubtasksCount > 0 ? (
                 <button
                   type="button"
-                  onClick={() => onToggleSubtaskCell(task.id)}
-                  className="w-fit cursor-pointer text-[10px] font-medium text-accent hover:underline"
+                  onClick={() => onOpen(task)}
+                  className="mt-0.5 inline-flex w-fit cursor-pointer items-center rounded-md bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-accent"
                 >
-                  {isSubtasksExpanded ? t('tasksCollapseSubtasks') : t('tasksExpandSubtasks')}
+                  {t('tasksSubtasksMore', { n: formatCount(extraSubtasksCount, language) })}
                 </button>
               ) : null}
             </div>
@@ -918,7 +1061,7 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Inline Status Selector */}
-      <td className={cn('w-[140px] min-w-[140px] whitespace-nowrap border-e border-border/50', cellPad)}>
+      <td className={cn('min-w-[148px] whitespace-nowrap border-e border-border/50', cellPad)}>
         <Select
           aria-label={t('tasksTableStatusAria', { title: task.title })}
           value={task.status}
@@ -937,8 +1080,8 @@ const TaskTableRow = memo(function TaskTableRow({
         </Select>
       </td>
 
-      {/* Inline Priority Selector (no colored dot) */}
-      <td className={cn('w-[84px] min-w-[84px] whitespace-nowrap border-e border-border/50', cellPad)}>
+      {/* Inline Priority Selector */}
+      <td className={cn('min-w-[96px] whitespace-nowrap border-e border-border/50', cellPad)}>
         <Select
           aria-label={t('tasksTablePriorityAria', { title: task.title })}
           value={task.priority}
@@ -959,7 +1102,7 @@ const TaskTableRow = memo(function TaskTableRow({
 
       {/* Project */}
       {showProjectColumn ? (
-        <td className={cn('min-w-[100px] max-w-[130px] truncate border-e border-border/50', cellPad)}>
+        <td className={cn('overflow-hidden truncate border-e border-border/50', cellPad)}>
           {project ? (
             <div className="flex min-w-0 items-center gap-1.5">
               <span
@@ -977,13 +1120,14 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Due Date (Jalali in fa, Gregorian in en) */}
-      <td className={cn('min-w-[92px] whitespace-nowrap border-e border-border/50 tabular-nums', cellPad)}>
+      <td className={cn('overflow-hidden whitespace-nowrap border-e border-border/50 tabular-nums', cellPad)}>
         {task.dueDate ? (
           <span
             title={new Date(task.dueDate).toLocaleString()}
             className={cn(
+              'block truncate',
               overdue
-                ? 'inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-500 dark:text-rose-400'
+                ? 'inline-flex max-w-full items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-500 dark:text-rose-400'
                 : 'text-foreground',
             )}
           >
@@ -996,7 +1140,7 @@ const TaskTableRow = memo(function TaskTableRow({
 
       {/* Tags */}
       {showTagsColumn ? (
-        <td className={cn('min-w-[96px] max-w-[130px] border-e border-border/50', cellPad)}>
+        <td className={cn('overflow-hidden border-e border-border/50', cellPad)}>
           {task.tags.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1">
               {task.tags.slice(0, 2).map((tag) => (
@@ -1013,9 +1157,9 @@ const TaskTableRow = memo(function TaskTableRow({
       ) : null}
 
       {/* Estimated Duration */}
-      <td className={cn('min-w-[68px] whitespace-nowrap border-e border-border/50 tabular-nums text-muted-foreground', cellPad)}>
+      <td className={cn('overflow-hidden whitespace-nowrap border-e border-border/50 tabular-nums text-muted-foreground', cellPad)}>
         {task.estimatedDuration ? (
-          <span className="text-foreground">
+          <span className="block truncate text-foreground">
             {formatDuration(task.estimatedDuration, { compact: true })}
           </span>
         ) : (
@@ -1024,7 +1168,7 @@ const TaskTableRow = memo(function TaskTableRow({
       </td>
 
       {/* Actions */}
-      <td className={cn('min-w-[64px] whitespace-nowrap', cellPad)}>
+      <td className={cn('overflow-hidden whitespace-nowrap', cellPad)}>
         <div className="flex items-center justify-center gap-0.5">
           <IconButton
             label={t('taskEdit')}

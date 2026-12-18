@@ -95,9 +95,9 @@ describe('Phase 6 Step 6-3: TaskTableView virtualization, focus tick isolation, 
     })
   })
 
-  it('virtualizes TaskTableView for 320 tasks and preserves inline toggle and status change', async () => {
+  it('renders TaskTableView with fixed columns without fragile virtual spacers and preserves inline toggle and status change', async () => {
     const project = factories.createProject('ws_p6s3', { id: 'p_tbl', name: 'پروژه بزرگ' })
-    const tasks = Array.from({ length: 320 }, (_, i) =>
+    const tasks = Array.from({ length: 80 }, (_, i) =>
       factories.createTask('ws_p6s3', {
         id: `t_v_${i}`,
         projectId: project.id,
@@ -116,9 +116,10 @@ describe('Phase 6 Step 6-3: TaskTableView virtualization, focus tick isolation, 
 
     const { container } = render(
       <TaskTableView
+        storageKey="phase6-stage3-test"
         groups={[
-          { key: 'g1', label: 'گروه اول', count: 160, tasks: tasks.slice(0, 160) },
-          { key: 'g2', label: 'گروه دوم', count: 160, tasks: tasks.slice(160) },
+          { key: 'g1', label: 'گروه اول', count: 40, tasks: tasks.slice(0, 40) },
+          { key: 'g2', label: 'گروه دوم', count: 40, tasks: tasks.slice(40) },
         ]}
         collapsedGroups={new Set()}
         onToggleGroupCollapse={vi.fn()}
@@ -131,34 +132,24 @@ describe('Phase 6 Step 6-3: TaskTableView virtualization, focus tick isolation, 
       />,
     )
 
+    const table = container.querySelector('table')!
+    const thead = table.querySelector('thead')!
     const tbody = container.querySelector('tbody')!
-    const renderedTaskCheckboxes = within(tbody).getAllByRole('checkbox')
-    // Only visible window + overscan should be in DOM, far fewer than 320
-    expect(renderedTaskCheckboxes.length).toBeGreaterThan(0)
-    expect(renderedTaskCheckboxes.length).toBeLessThan(40)
-    expect(tbody.querySelector('tr[data-virtual-spacer="bottom"]')).toBeInTheDocument()
+    expect(table).toHaveClass('table-fixed')
+    expect(thead).toHaveClass('sticky', 'top-0')
+    expect(tbody.querySelector('tr[data-virtual-spacer="top"]')).toBeNull()
+    expect(tbody.querySelector('tr[data-virtual-spacer="bottom"]')).toBeNull()
+    expect(within(tbody).getAllByRole('checkbox')).toHaveLength(80)
     expect(within(tbody).getByRole('button', { name: 'تسک شماره 0' })).toBeInTheDocument()
-    expect(within(tbody).queryByRole('button', { name: 'تسک شماره 319' })).not.toBeInTheDocument()
+    expect(within(tbody).getByRole('button', { name: 'تسک شماره 79' })).toBeInTheDocument()
 
-    // Inline toggle & status change still work in virtualized rows
+    // Inline toggle & status change work cleanly
     fireEvent.click(within(tbody).getByRole('checkbox', { name: /انجام.*تسک شماره 0/ }))
     expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: 't_v_0' }))
 
     const statusSelect = within(tbody).getByLabelText(/تغییر وضعیت.*تسک شماره 0/)
     fireEvent.change(statusSelect, { target: { value: 'in_progress' } })
     expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ id: 't_v_0' }), 'in_progress')
-
-    // Scroll to bottom -> bottom tasks render and top spacer grows
-    const scrollContainer = container.firstElementChild as HTMLElement
-    Object.defineProperty(scrollContainer, 'clientHeight', { value: 560, configurable: true })
-    scrollContainer.scrollTop = 15_000
-    fireEvent.scroll(scrollContainer)
-
-    await waitFor(() => {
-      expect(within(tbody).getByRole('button', { name: 'تسک شماره 319' })).toBeInTheDocument()
-    })
-    expect(tbody.querySelector('tr[data-virtual-spacer="top"]')).toBeInTheDocument()
-    expect(within(tbody).queryByRole('button', { name: 'تسک شماره 0' })).not.toBeInTheDocument()
   })
 
   it('isolates 1-second focus timer ticks from AppShell and DashboardPage and clears interval on pause', async () => {

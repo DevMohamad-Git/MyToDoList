@@ -1,6 +1,8 @@
 import { useReactiveQuery } from '@/hooks/useReactiveQuery'
 import {
   ArrowCounterClockwise,
+  CaretLeft,
+  CaretRight,
   FunnelSimple,
   MagnifyingGlass,
   Plus,
@@ -38,7 +40,7 @@ import { TASKS_PAGE_CONFIG } from '@/config/tasksPageConfig'
 import { useCurrentDay } from '@/hooks/useCurrentDay'
 import { useDebounce } from '@/hooks/useDebounce'
 import { fromDayKey } from '@/utils/date'
-import { priorityLabel, useT, type TranslationKey } from '@/i18n'
+import { priorityLabel, useI18n, useT, type TranslationKey } from '@/i18n'
 import { attachmentRepo } from '@/storage/attachmentRepo'
 import { projectRepo } from '@/storage/projectRepo'
 import {
@@ -57,6 +59,27 @@ import {
   type TaskStatus,
 } from '@/types'
 import { cn } from '@/utils/cn'
+import { toPersianDigits } from '@/utils/jalali'
+
+const TASKS_PAGE_SIZE = 50
+
+function formatPaginationNum(n: number, language: string): string {
+  return language === 'fa' ? toPersianDigits(n) : String(n)
+}
+
+function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1)
+  }
+  const pages: Array<number | 'ellipsis'> = [1]
+  const start = Math.max(2, currentPage - 1)
+  const end = Math.min(totalPages - 1, currentPage + 1)
+  if (start > 2) pages.push('ellipsis')
+  for (let p = start; p <= end; p++) pages.push(p)
+  if (end < totalPages - 1) pages.push('ellipsis')
+  pages.push(totalPages)
+  return pages
+}
 
 /**
  * Tasks Page — The centralized task management hub of FlowOS.
@@ -82,6 +105,7 @@ const STATUS_VIEW_KEY: Record<StatusView, TranslationKey> = {
 
 export function TasksPage() {
   const t = useT()
+  const language = useI18n((s) => s.language)
   const workspaceId = useWorkspaceId()
   const today = useCurrentDay()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -105,6 +129,9 @@ export function TasksPage() {
 
   // Multi-selection state for Phase 3 Batch Actions
   const [selectedIds, setSelectedIds] = useState<Set<ID>>(new Set())
+
+  // Pagination state (50 items per page, single-scroll table without fragile virtualization)
+  const [currentPage, setCurrentPage] = useState(1)
 
   // Modals & Dialogs
   const [quickAddOpen, setQuickAddOpen] = useState(false)
@@ -297,13 +324,29 @@ export function TasksPage() {
     return sortTaskList(rawTasks, sortBy)
   }, [rawTasks, sortBy])
 
-  // Phase 3: Group tasks
+  // Reset to page 1 when filters, search, sorting, or grouping change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [statusView, debouncedSearch, projectId, priority, tag, groupBy, sortBy, workspaceId])
+
+  const totalTasksCount = sortedTasks.length
+  const totalPages = Math.max(1, Math.ceil(totalTasksCount / TASKS_PAGE_SIZE))
+  const safePage = Math.min(currentPage, totalPages)
+  const pageStartIdx = (safePage - 1) * TASKS_PAGE_SIZE
+  const pageEndIdx = Math.min(pageStartIdx + TASKS_PAGE_SIZE, totalTasksCount)
+
+  const pagedTasks = useMemo(
+    () => sortedTasks.slice(pageStartIdx, pageEndIdx),
+    [sortedTasks, pageStartIdx, pageEndIdx],
+  )
+
+  // Phase 3: Group tasks (applied per page so every page renders <= 50 task rows)
   const groupedTasks = useMemo(() => {
     if (!TASKS_PAGE_CONFIG.phase3PowerFeatures) {
-      return [{ key: 'all', label: '', count: sortedTasks.length, tasks: sortedTasks }]
+      return [{ key: 'all', label: '', count: pagedTasks.length, tasks: pagedTasks }]
     }
-    return groupTaskList(sortedTasks, groupBy, projects, t)
-  }, [sortedTasks, groupBy, projects, t, today])
+    return groupTaskList(pagedTasks, groupBy, projects, t)
+  }, [pagedTasks, groupBy, projects, t, today])
 
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
 
@@ -765,8 +808,8 @@ export function TasksPage() {
         </div>
       </Card>
 
-      {/* Task List / Virtualized Container */}
-      <Card className="overflow-hidden">
+      {/* Task List / Paginated Table (single scroll flow with sticky header) */}
+      <Card className="overflow-x-clip">
         {!rawTasks ? (
           <LoadingState label={t('tasksLoading')} />
         ) : sortedTasks.length === 0 ? (
@@ -782,21 +825,90 @@ export function TasksPage() {
             }
           />
         ) : (
-          <TaskTableView
-            groups={groupedTasks}
-            collapsedGroups={collapsedGroups}
-            onToggleGroupCollapse={toggleGroupCollapse}
-            projectById={projectById}
-            metadataCounts={metadataCounts}
-            subtasksByParent={subtasksByParent}
-            selectedIds={TASKS_PAGE_CONFIG.phase3PowerFeatures ? selectedIds : undefined}
-            onSelectChange={TASKS_PAGE_CONFIG.phase3PowerFeatures ? handleSelectTask : undefined}
-            onToggle={toggle}
-            onStatusChange={handleStatusChange}
-            onPriorityChange={handlePriorityChange}
-            onOpen={(task) => setEditingId(task.id)}
-            onDelete={setDeleting}
-          />
+          <>
+            <TaskTableView
+              storageKey="tasks-page"
+              toolbarStart={
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  {t('tasksPaginationSummary', {
+                    from: formatPaginationNum(pageStartIdx + 1, language),
+                    to: formatPaginationNum(pageEndIdx, language),
+                    total: formatPaginationNum(totalTasksCount, language),
+                  })}
+                </span>
+              }
+              groups={groupedTasks}
+              collapsedGroups={collapsedGroups}
+              onToggleGroupCollapse={toggleGroupCollapse}
+              projectById={projectById}
+              metadataCounts={metadataCounts}
+              subtasksByParent={subtasksByParent}
+              selectedIds={TASKS_PAGE_CONFIG.phase3PowerFeatures ? selectedIds : undefined}
+              onSelectChange={TASKS_PAGE_CONFIG.phase3PowerFeatures ? handleSelectTask : undefined}
+              onToggle={toggle}
+              onStatusChange={handleStatusChange}
+              onPriorityChange={handlePriorityChange}
+              onOpen={(task) => setEditingId(task.id)}
+              onDelete={setDeleting}
+            />
+
+            {totalPages > 1 ? (
+              <nav
+                aria-label={t('tasksPaginationAria')}
+                className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-muted/20 px-4 py-2.5 text-xs"
+              >
+                <span className="tabular-nums text-muted-foreground">
+                  {t('tasksPaginationPage', {
+                    page: formatPaginationNum(safePage, language),
+                    total: formatPaginationNum(totalPages, language),
+                  })}
+                </span>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+                    className="h-7 gap-1 px-2.5 text-xs"
+                  >
+                    <CaretLeft className="size-3.5 rtl:rotate-180" />
+                    <span>{t('tasksPaginationPrev')}</span>
+                  </Button>
+
+                  {buildPageNumbers(safePage, totalPages).map((item, idx) =>
+                    item === 'ellipsis' ? (
+                      <span key={`ellipsis-${idx}`} className="px-1.5 text-muted-foreground">
+                        …
+                      </span>
+                    ) : (
+                      <Button
+                        key={item}
+                        variant={item === safePage ? 'primary' : 'ghost'}
+                        size="sm"
+                        aria-current={item === safePage ? 'page' : undefined}
+                        onClick={() => setCurrentPage(item)}
+                        className="h-7 min-w-7 px-2 text-xs tabular-nums"
+                      >
+                        {formatPaginationNum(item, language)}
+                      </Button>
+                    ),
+                  )}
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+                    className="h-7 gap-1 px-2.5 text-xs"
+                  >
+                    <span>{t('tasksPaginationNext')}</span>
+                    <CaretRight className="size-3.5 rtl:rotate-180" />
+                  </Button>
+                </div>
+              </nav>
+            ) : null}
+          </>
         )}
       </Card>
 

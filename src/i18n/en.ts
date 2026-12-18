@@ -397,6 +397,9 @@ export const en = {
   tasksTableColActions: 'Actions',
   tasksTableStatusAria: 'Change status for {title}',
   tasksTablePriorityAria: 'Change priority for {title}',
+  tasksTableResetWidths: 'Reset column widths',
+  tasksTableResizeColAria: 'Resize {column} column',
+  tasksTableResizeColHint: 'Drag to resize · Double-click to auto-fit',
   tasksGroupOverdue: 'Overdue',
   tasksGroupToday: 'Today',
   tasksGroupUpcoming: 'Upcoming',
@@ -404,6 +407,12 @@ export const en = {
   tasksGroupNoProject: 'No project',
   tasksExpandSubtasks: 'Show subtasks',
   tasksCollapseSubtasks: 'Collapse subtasks',
+  tasksSubtasksMore: '+{n} more',
+  tasksPaginationPrev: 'Previous',
+  tasksPaginationNext: 'Next',
+  tasksPaginationPage: 'Page {page} of {total}',
+  tasksPaginationSummary: 'Showing {from}–{to} of {total}',
+  tasksPaginationAria: 'Tasks pagination',
 
   /* ------------------------------------------------------- recommendations -- */
   recOverdueTitle1: '1 task past deadline',

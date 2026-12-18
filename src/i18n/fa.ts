@@ -395,6 +395,9 @@ export const fa: Dictionary = {
   tasksTableColActions: 'عملیات',
   tasksTableStatusAria: 'تغییر وضعیت {title}',
   tasksTablePriorityAria: 'تغییر اولویت {title}',
+  tasksTableResetWidths: 'بازنشانی عرض ستون‌ها',
+  tasksTableResizeColAria: 'تغییر عرض ستون {column}',
+  tasksTableResizeColHint: 'برای تغییر عرض بکشید · دوبار کلیک برای تنظیم خودکار',
   tasksGroupOverdue: 'عقب‌افتاده',
   tasksGroupToday: 'امروز',
   tasksGroupUpcoming: 'آینده',
@@ -402,6 +405,12 @@ export const fa: Dictionary = {
   tasksGroupNoProject: 'بدون پروژه',
   tasksExpandSubtasks: 'نمایش زیرکارها',
   tasksCollapseSubtasks: 'بستن زیرکارها',
+  tasksSubtasksMore: '+{n} مورد دیگر',
+  tasksPaginationPrev: 'قبلی',
+  tasksPaginationNext: 'بعدی',
+  tasksPaginationPage: 'صفحه {page} از {total}',
+  tasksPaginationSummary: 'نمایش {from} تا {to} از {total}',
+  tasksPaginationAria: 'صفحه‌بندی کارها',
 
   /* ------------------------------------------------------- recommendations -- */
   recOverdueTitle1: '۱ کار از مهلت گذشته',

@@ -326,6 +326,7 @@ export function ProjectTasksTab({
           </CardBody>
         ) : (
           <TaskTableView
+            storageKey="project-tasks"
             groups={tableGroups}
             projectById={projectById}
             subtasksByParent={subtasksByParent}

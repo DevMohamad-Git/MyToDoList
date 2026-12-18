@@ -331,4 +331,75 @@ describe('Milestone Grouping UI & Export/Import', () => {
     expect(replacedTasks[0].milestoneId).toBe(replacedProjects[0].milestones[0].id)
     expect(replacedTasks[0].milestoneId).not.toBe('ms-exp-1')
   })
+
+  it('renders >60 tasks and milestone groups in ProjectTasksTab without virtualization and uses separate project-tasks storageKey', async () => {
+    const proj = await projectRepo.create('ws_ms', {
+      name: 'پروژه پرکار',
+      milestones: [
+        {
+          id: 'ms-big-1',
+          title: 'مرحله یک',
+          completed: false,
+          dueDate: null,
+          completedAt: null,
+          order: 0,
+        },
+      ],
+    })
+
+    for (let i = 0; i < 65; i++) {
+      await taskRepo.create('ws_ms', {
+        title: `تسک پروژه ${i + 1}`,
+        projectId: proj.id,
+        milestoneId: i < 40 ? 'ms-big-1' : null,
+        status: 'planned',
+        order: i,
+      })
+    }
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${proj.id}?tab=tasks`]}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+        </Routes>
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const milestoneTab = await screen.findByRole('button', {
+      name: t('projectDetailTasksViewMilestone'),
+    })
+    fireEvent.click(milestoneTab)
+
+    const table = await screen.findByRole('table')
+    await waitFor(() => {
+      expect(within(table).getByRole('button', { name: 'تسک پروژه 65' })).toBeInTheDocument()
+    })
+
+    // Virtualization is completely disabled in ProjectTasksTab: all 65 rows render in DOM
+    const tbody = table.querySelector('tbody')!
+    expect(tbody.querySelector('tr[data-virtual-spacer]')).toBeNull()
+    expect(table.parentElement).not.toHaveClass('max-h-[72vh]')
+    expect(within(tbody).getAllByRole('checkbox')).toHaveLength(65)
+    expect(within(table).getByRole('button', { name: 'تسک پروژه 1' })).toBeInTheDocument()
+
+    // Resize writes only to project-tasks storageKey, isolated from tasks-page
+    const titleHeader = within(table).getByRole('columnheader', { name: t('tasksTableColTitle') })
+    const resizer = within(titleHeader).getByRole('separator')
+    fireEvent(
+      resizer,
+      new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 500 }),
+    )
+    fireEvent(
+      window,
+      new MouseEvent('pointermove', { bubbles: true, cancelable: true, button: 0, clientX: 440 }),
+    )
+    fireEvent(
+      window,
+      new MouseEvent('pointerup', { bubbles: true, cancelable: true, button: 0 }),
+    )
+
+    expect(mockStorage.getItem('flowos.taskTable.widths.project-tasks')).toBeTruthy()
+    expect(mockStorage.getItem('flowos.taskTable.widths.tasks-page')).toBeNull()
+  })
 })

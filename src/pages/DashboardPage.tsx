@@ -1233,6 +1233,7 @@ export function DashboardPage() {
               </CardBody>
             ) : (
               <TaskTableView
+                storageKey="dashboard-upcoming"
                 groups={displayedUpcomingGroups
                   .filter((g) => g.tasks.length > 0)
                   .map((group) => {

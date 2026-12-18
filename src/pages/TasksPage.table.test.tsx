@@ -135,13 +135,13 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     })
 
     const table = screen.getByRole('table')
-    expect(table).toHaveClass('min-w-max', 'w-full')
+    expect(table).toHaveClass('table-fixed', 'w-full')
     expect(within(table).getByRole('columnheader', { name: 'عنوان کار' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'زیرکارها' })).toBeInTheDocument()
     const statusHeader = within(table).getByRole('columnheader', { name: 'وضعیت' })
     const priorityHeader = within(table).getByRole('columnheader', { name: 'اولویت' })
-    expect(statusHeader).toHaveClass('w-[140px]', 'min-w-[140px]', 'whitespace-nowrap')
-    expect(priorityHeader).toHaveClass('w-[84px]', 'min-w-[84px]', 'whitespace-nowrap')
+    expect(statusHeader).toHaveClass('min-w-[148px]', 'whitespace-nowrap')
+    expect(priorityHeader).toHaveClass('min-w-[96px]', 'whitespace-nowrap')
     expect(within(table).getByRole('columnheader', { name: 'پروژه' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'سررسید' })).toBeInTheDocument()
     expect(within(table).getByText('پروژه طراحی')).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     // Inline status change
     const statusSelect = within(table).getByLabelText(/تغییر وضعیت.*بازطراحی صفحه کارها/)
     expect(statusSelect).toHaveClass('whitespace-nowrap')
-    expect(statusSelect.closest('td')).toHaveClass('w-[140px]', 'min-w-[140px]', 'whitespace-nowrap')
+    expect(statusSelect.closest('td')).toHaveClass('min-w-[148px]', 'whitespace-nowrap')
     fireEvent.change(statusSelect, { target: { value: 'in_progress' } })
     await waitFor(async () => {
       expect((await taskRepo.get(parent.id))?.status).toBe('in_progress')
@@ -166,7 +166,7 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
     // Inline priority change
     const prioritySelect = within(table).getByLabelText(/تغییر اولویت.*بازطراحی صفحه کارها/)
     expect(prioritySelect).toHaveClass('whitespace-nowrap')
-    expect(prioritySelect.closest('td')).toHaveClass('w-[84px]', 'min-w-[84px]', 'whitespace-nowrap')
+    expect(prioritySelect.closest('td')).toHaveClass('min-w-[96px]', 'whitespace-nowrap')
     fireEvent.change(prioritySelect, { target: { value: 'critical' } })
     await waitFor(async () => {
       expect((await taskRepo.get(parent.id))?.priority).toBe('critical')
@@ -235,5 +235,166 @@ describe('Phase 4-3: TasksPage Table View (unified Excel table without list swit
       expect(created).toBeDefined()
       expect(created?.tags).toEqual(['backend', 'api'])
     })
+  })
+
+  it('caps subtasks column at 2 items with +N more indicator and opens modal on click', async () => {
+    const parent = await taskRepo.create('ws_tbl', {
+      title: 'کار دارای پنج زیرکار',
+      status: 'planned',
+    })
+    for (let i = 1; i <= 5; i++) {
+      await taskRepo.create('ws_tbl', {
+        title: `زیرکار شماره ${i}`,
+        parentTaskId: parent.id,
+        status: 'planned',
+        order: i,
+      })
+    }
+
+    render(
+      <MemoryRouter>
+        <TasksPage />
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const table = await screen.findByRole('table')
+    await waitFor(() => {
+      expect(within(table).getByText('زیرکار شماره 1')).toBeInTheDocument()
+    })
+    expect(within(table).getByText('زیرکار شماره 2')).toBeInTheDocument()
+    expect(within(table).queryByText('زیرکار شماره 3')).not.toBeInTheDocument()
+    expect(within(table).queryByText('زیرکار شماره 5')).not.toBeInTheDocument()
+
+    const moreBtn = within(table).getByRole('button', { name: /\+.*۳.*مورد دیگر/ })
+    expect(moreBtn).toBeInTheDocument()
+    fireEvent.click(moreBtn)
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+  })
+
+  it('supports RTL/LTR Excel-like column resize, double-click auto-fit, isolated localStorage persistence, and reset', async () => {
+    const { applyLanguage } = await import('@/i18n')
+    applyLanguage('fa')
+    await taskRepo.create('ws_tbl', {
+      title: 'عنوان بسیار طولانی برای بررسی تنظیم خودکار عرض ستون در جدول تسک‌ها',
+      status: 'planned',
+    })
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <TasksPage />
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const table = await screen.findByRole('table')
+    const titleHeader = within(table).getByRole('columnheader', { name: 'عنوان کار' })
+    const resizer = within(titleHeader).getByRole('separator')
+    const initialWidth = Number(resizer.getAttribute('aria-valuenow'))
+
+    const pointerEvt = (type: 'pointerdown' | 'pointermove' | 'pointerup', clientX?: number) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX })
+
+    // In RTL, dragging left (smaller clientX) widens the column
+    fireEvent(resizer, pointerEvt('pointerdown', 500))
+    fireEvent(window, pointerEvt('pointermove', 420))
+    fireEvent(window, pointerEvt('pointerup'))
+
+    const widenedWidth = Number(resizer.getAttribute('aria-valuenow'))
+    expect(widenedWidth).toBe(initialWidth + 80)
+
+    const savedRaw = mockStorage.getItem('flowos.taskTable.widths.tasks-page')
+    expect(savedRaw).toBeTruthy()
+    expect(JSON.parse(savedRaw!).title).toBe(widenedWidth)
+    expect(mockStorage.getItem('flowos.taskTable.widths.project-tasks')).toBeNull()
+
+    // Double-click auto-fits to content width
+    fireEvent.doubleClick(resizer)
+    const autoFittedWidth = Number(resizer.getAttribute('aria-valuenow'))
+    expect(autoFittedWidth).toBeGreaterThanOrEqual(180)
+    expect(JSON.parse(mockStorage.getItem('flowos.taskTable.widths.tasks-page')!).title).toBe(
+      autoFittedWidth,
+    )
+
+    // Re-mounting restores persisted width
+    unmount()
+    render(
+      <MemoryRouter>
+        <TasksPage />
+        <Toaster />
+      </MemoryRouter>,
+    )
+    const table2 = await screen.findByRole('table')
+    const resizer2 = within(within(table2).getByRole('columnheader', { name: 'عنوان کار' })).getByRole('separator')
+    expect(Number(resizer2.getAttribute('aria-valuenow'))).toBe(autoFittedWidth)
+
+    // Clicking "Reset column widths" clears localStorage and restores computed initial width
+    fireEvent.click(screen.getByRole('button', { name: 'بازنشانی عرض ستون‌ها' }))
+    expect(mockStorage.getItem('flowos.taskTable.widths.tasks-page')).toBeNull()
+    expect(Number(resizer2.getAttribute('aria-valuenow'))).toBe(initialWidth)
+
+    // In LTR, dragging right (larger clientX) widens the column
+    useI18n.getState().setLanguage('en')
+    applyLanguage('en')
+    const enTitleHeader = await within(table2).findByRole('columnheader', { name: 'Task Title' })
+    const enResizer = within(enTitleHeader).getByRole('separator')
+    const enStart = Number(enResizer.getAttribute('aria-valuenow'))
+    fireEvent(enResizer, pointerEvt('pointerdown', 200))
+    fireEvent(window, pointerEvt('pointermove', 260))
+    fireEvent(window, pointerEvt('pointerup'))
+    expect(Number(enResizer.getAttribute('aria-valuenow'))).toBe(enStart + 60)
+
+    // Restore fa for subsequent tests
+    useI18n.getState().setLanguage('fa')
+    applyLanguage('fa')
+  })
+
+  it('paginates TasksPage at 50 items per page with sticky header and no virtual spacers', async () => {
+    for (let i = 0; i < 112; i++) {
+      await taskRepo.create('ws_tbl', {
+        title: `تسک صفحه‌بندی ${String(i + 1).padStart(3, '0')}`,
+        status: 'planned',
+        order: i,
+      })
+    }
+
+    render(
+      <MemoryRouter>
+        <TasksPage />
+        <Toaster />
+      </MemoryRouter>,
+    )
+
+    const table = await screen.findByRole('table')
+    await waitFor(() => {
+      expect(within(table).getByRole('button', { name: 'تسک صفحه‌بندی 001' })).toBeInTheDocument()
+    })
+
+    const tbody = table.querySelector('tbody')!
+    expect(tbody.querySelector('tr[data-virtual-spacer]')).toBeNull()
+    expect(tbody.querySelectorAll('tr')).toHaveLength(50)
+    expect(within(table).queryByRole('button', { name: 'تسک صفحه‌بندی 051' })).not.toBeInTheDocument()
+
+    // Sticky thead + single scroll flow (no max-h-[72vh] overflow-y-auto trap)
+    expect(table.querySelector('thead')).toHaveClass('sticky', 'top-0')
+    expect(table.parentElement).not.toHaveClass('max-h-[72vh]')
+
+    const nav = screen.getByRole('navigation', { name: 'صفحه‌بندی کارها' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'بعدی' }))
+
+    await waitFor(() => {
+      expect(within(table).getByRole('button', { name: 'تسک صفحه‌بندی 051' })).toBeInTheDocument()
+    })
+    expect(tbody.querySelectorAll('tr')).toHaveLength(50)
+
+    // Go to page 3 (last 12 tasks)
+    fireEvent.click(within(nav).getByRole('button', { name: '۳' }))
+    await waitFor(() => {
+      expect(within(table).getByRole('button', { name: 'تسک صفحه‌بندی 112' })).toBeInTheDocument()
+    })
+    expect(tbody.querySelectorAll('tr')).toHaveLength(12)
   })
 })
