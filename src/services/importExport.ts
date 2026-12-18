@@ -733,7 +733,12 @@ export async function importBundle(
       ? p.milestones.map((m) => {
           const nextMid = newId()
           if (m?.id) milestoneIdMap.set(`${nextProjectId}:${m.id}`, nextMid)
-          return { ...m, id: nextMid }
+          return {
+            ...m,
+            id: nextMid,
+            ...(typeof m?.description === 'string' ? { description: m.description } : {}),
+            ...(typeof m?.color === 'string' ? { color: m.color } : {}),
+          }
         })
       : []
     const projectType = PROJECT_TYPES.includes(p.projectType) ? p.projectType : 'personal'
@@ -868,6 +873,11 @@ export async function importBundle(
 
   const tasks: Task[] = bundle.tasks.map((t) => {
     const mappedProject = t.projectId ? idMap.get(t.projectId) : null
+    const validProjectId = mappedProject && knownProjectIds.has(mappedProject) ? mappedProject : null
+    const mappedMilestone =
+      validProjectId && t.milestoneId
+        ? (milestoneIdMap.get(`${validProjectId}:${t.milestoneId}`) ?? null)
+        : null
     const mappedParent = t.parentTaskId ? idMap.get(t.parentTaskId) : null
     const mappedGoal = t.goalId ? idMap.get(t.goalId) : null
     return createTask(workspaceId, {
@@ -877,7 +887,8 @@ export async function importBundle(
       title: typeof t.title === 'string' && t.title.trim() ? t.title : 'Untitled task',
       status: TASK_STATUSES.includes(t.status) ? t.status : 'inbox',
       priority: PRIORITIES.includes(t.priority) ? t.priority : 'medium',
-      projectId: mappedProject && knownProjectIds.has(mappedProject) ? mappedProject : null,
+      projectId: validProjectId,
+      milestoneId: mappedMilestone,
       parentTaskId: mappedParent ?? null,
       goalId: mappedGoal && knownGoalIds.has(mappedGoal) ? mappedGoal : null,
       tags: Array.isArray(t.tags) ? t.tags : [],

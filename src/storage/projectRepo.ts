@@ -105,7 +105,7 @@ export const projectRepo = {
       return
     }
     const nextIds = new Set(milestones.map((m) => m.id))
-    await db.transaction('rw', [db.projects, db.projectInstallments], async () => {
+    await db.transaction('rw', [db.projects, db.projectInstallments, db.tasks], async () => {
       const project = await db.projects.get(id)
       const now = nowISO()
       await db.projects.update(id, { milestones, updatedAt: now })
@@ -117,6 +117,15 @@ export const projectRepo = {
         for (const inst of linkedInstallments) {
           if (inst.milestoneId && !nextIds.has(inst.milestoneId)) {
             await db.projectInstallments.update(inst.id, { milestoneId: null, updatedAt: now })
+          }
+        }
+        const linkedTasks = await db.tasks
+          .where('[workspaceId+projectId]')
+          .equals([project.workspaceId, id])
+          .toArray()
+        for (const task of linkedTasks) {
+          if (task.milestoneId && !nextIds.has(task.milestoneId)) {
+            await db.tasks.update(task.id, { milestoneId: null, updatedAt: now })
           }
         }
       }
@@ -296,7 +305,7 @@ export const projectRepo = {
         } else {
           const now = nowISO()
           for (const task of projectTasks) {
-            await db.tasks.update(task.id, { projectId: null, updatedAt: now })
+            await db.tasks.update(task.id, { projectId: null, milestoneId: null, updatedAt: now })
           }
         }
 

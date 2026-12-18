@@ -74,11 +74,13 @@ export function TaskEditorModal({
   open,
   onClose,
   mode = 'modal',
+  onTaskSaved,
 }: {
   taskId: ID | null
   open: boolean
   onClose: () => void
   mode?: 'modal' | 'drawer'
+  onTaskSaved?: (before: Task, after: Task) => void
 }) {
   const t = useT()
   const language = useI18n((s) => s.language)
@@ -172,6 +174,19 @@ export function TaskEditorModal({
     [siblings, taskId],
   )
 
+  const selectedProject = useMemo(
+    () => (draft?.projectId ? projects.find((p) => p.id === draft.projectId) : undefined),
+    [draft?.projectId, projects],
+  )
+
+  const projectMilestones = useMemo(
+    () =>
+      selectedProject && Array.isArray(selectedProject.milestones)
+        ? [...selectedProject.milestones].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        : [],
+    [selectedProject],
+  )
+
   if (!open) return null
 
   const Container = mode === 'drawer' ? Drawer : Modal
@@ -203,12 +218,13 @@ export function TaskEditorModal({
     }
     setBusy(true)
     try {
-      await taskRepo.update(current.id, {
+      const updated = await taskRepo.update(current.id, {
         title: current.title.trim(),
         description: current.description,
         status: current.status,
         priority: current.priority,
         projectId: current.projectId,
+        milestoneId: current.projectId ? (current.milestoneId ?? null) : null,
         goalId: current.goalId,
         tags: current.tags,
         startDate: current.startDate,
@@ -221,6 +237,9 @@ export function TaskEditorModal({
         links: current.links,
         notes: current.notes,
       })
+      if (task && updated) {
+        onTaskSaved?.(task, updated)
+      }
       toast.success(t('toastTaskSaved'))
       onClose()
     } catch (error) {
@@ -404,10 +423,41 @@ export function TaskEditorModal({
                 id="te-project"
                 value={draft.projectId ?? ''}
                 placeholder={t('qaNoProject')}
-                onChange={(v) => patch('projectId', v || null)}
+                onChange={(v) => {
+                  const nextProjectId = v || null
+                  setDraft((current) => {
+                    if (!current) return current
+                    if (current.projectId === nextProjectId) return current
+                    const nextProj = nextProjectId
+                      ? projects.find((p) => p.id === nextProjectId)
+                      : undefined
+                    const validMilestone =
+                      nextProj &&
+                      current.milestoneId &&
+                      Array.isArray(nextProj.milestones) &&
+                      nextProj.milestones.some((m) => m.id === current.milestoneId)
+                    return {
+                      ...current,
+                      projectId: nextProjectId,
+                      milestoneId: validMilestone ? current.milestoneId : null,
+                    }
+                  })
+                }}
                 options={projects.map((p) => ({ value: p.id, label: p.name }))}
               />
             </Field>
+
+            {draft.projectId && projectMilestones.length > 0 ? (
+              <Field label={t('teMilestone')} htmlFor="te-milestone">
+                <OptionSelect
+                  id="te-milestone"
+                  value={draft.milestoneId ?? ''}
+                  placeholder={t('teNoMilestone')}
+                  onChange={(v) => patch('milestoneId', v || null)}
+                  options={projectMilestones.map((m) => ({ value: m.id, label: m.title }))}
+                />
+              </Field>
+            ) : null}
 
             <Field label={t('teGoal')} htmlFor="te-goal">
               <OptionSelect

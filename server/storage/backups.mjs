@@ -169,6 +169,7 @@ export function buildWorkspaceExportBundle(db, workspaceId) {
       id: r.id,
       workspaceId: r.workspaceId,
       projectId: r.projectId ?? null,
+      milestoneId: r.milestoneId ?? null,
       parentTaskId: r.parentTaskId ?? null,
       goalId: r.goalId ?? null,
       title: r.title,

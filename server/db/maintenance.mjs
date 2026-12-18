@@ -281,7 +281,12 @@ export function diagnoseWorkspaceServer(db, dataDir, dbDiag, workspaceId) {
       danglingParentTasksCount += 1
     }
     const deps = parseJson(t.dependencies, [])
-    if (deps.some((depId) => !taskMap.has(depId)) || (t.goalId && !goalIds.has(t.goalId))) {
+    const taskProjMilestones = t.projectId ? projectMilestoneMap.get(t.projectId) : null
+    if (
+      deps.some((depId) => !taskMap.has(depId)) ||
+      (t.goalId && !goalIds.has(t.goalId)) ||
+      (t.milestoneId && (!t.projectId || !taskProjMilestones || !taskProjMilestones.has(t.milestoneId)))
+    ) {
       brokenDependenciesCount += 1
     }
     const realSum = durationByTaskId.get(t.id) ?? 0
@@ -545,7 +550,7 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
     const now = nowISO()
     const updateTaskStmt = db.prepare(
       `UPDATE tasks
-       SET parentTaskId = ?, dependencies = ?, projectId = ?, goalId = ?, actualDuration = ?, archived = ?, updatedAt = ?
+       SET parentTaskId = ?, dependencies = ?, projectId = ?, milestoneId = ?, goalId = ?, actualDuration = ?, archived = ?, updatedAt = ?
        WHERE id = ?`,
     )
 
@@ -553,6 +558,7 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
       let nextParent = t.parentTaskId ?? null
       let nextDeps = parseJson(t.dependencies, [])
       let nextProject = t.projectId ?? null
+      let nextMilestone = t.milestoneId ?? null
       let nextGoal = t.goalId ?? null
       let nextDuration = Number(t.actualDuration ?? 0)
       let nextArchived = Boolean(t.archived)
@@ -574,6 +580,11 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
         }
         if (nextProject && !projectIds.has(nextProject)) {
           nextProject = null
+          changed = true
+        }
+        const validProjMilestones = nextProject ? projectMilestoneMap.get(nextProject) : null
+        if (nextMilestone && (!nextProject || !validProjMilestones || !validProjMilestones.has(nextMilestone))) {
+          nextMilestone = null
           changed = true
         }
         if (nextGoal && !goalIds.has(nextGoal)) {
@@ -608,6 +619,7 @@ export function optimizeWorkspaceServer(db, dataDir, dbPath, workspaceId, option
           nextParent,
           stringifyJson(nextDeps, []),
           nextProject,
+          nextMilestone,
           nextGoal,
           nextDuration,
           nextArchived ? 1 : 0,
@@ -1087,21 +1099,25 @@ export function restoreSnapshotServer(db, dataDir, workspaceId, snapshotId) {
 
     const insertTask = db.prepare(
       `INSERT INTO tasks (
-        id, workspaceId, projectId, parentTaskId, goalId, title, description, status, priority,
+        id, workspaceId, projectId, milestoneId, parentTaskId, goalId, title, description, status, priority,
         tags, startDate, dueDate, estimatedDuration, actualDuration, manualProgress, scoreWeight,
         recurrence, dependencies, links, notes, "order", archived, recurrenceSourceId,
         createdAt, updatedAt, completedAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     for (const t of sortedTasks) {
       const tid = idMap.get(t.id) ?? newId()
       const pid = t.projectId ? idMap.get(t.projectId) : null
+      const validPid = pid && knownProjectIds.has(pid) ? pid : null
+      const mappedMilestoneId =
+        validPid && t.milestoneId ? (milestoneIdMap.get(`${validPid}:${t.milestoneId}`) ?? null) : null
       const gid = t.goalId ? idMap.get(t.goalId) : null
       const parentId = t.parentTaskId ? idMap.get(t.parentTaskId) : null
       insertTask.run(
         tid,
         workspaceId,
-        pid && knownProjectIds.has(pid) ? pid : null,
+        validPid,
+        mappedMilestoneId,
         parentId && knownTaskIds.has(parentId) && parentId !== tid ? parentId : null,
         gid && knownGoalIds.has(gid) ? gid : null,
         t.title || 'Untitled task',

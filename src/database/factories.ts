@@ -181,6 +181,7 @@ export function createTask(workspaceId: ID, input: Partial<Task> = {}): Task {
     id: newId(),
     workspaceId,
     projectId: null,
+    milestoneId: null,
     parentTaskId: null,
     goalId: null,
     title: 'Untitled task',
@@ -262,6 +263,7 @@ export function createMilestone(input: Partial<Milestone> = {}): Milestone {
   return {
     id: newId(),
     title: 'New milestone',
+    description: '',
     completed: false,
     dueDate: null,
     completedAt: null,

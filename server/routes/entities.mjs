@@ -315,6 +315,7 @@ export function createEntitiesRouter(store, eventBus) {
             const filters = {
               status: url.searchParams.get('status') || undefined,
               projectId: url.searchParams.get('projectId') || undefined,
+              milestoneId: url.searchParams.has('milestoneId') ? url.searchParams.get('milestoneId') : undefined,
               goalId: url.searchParams.get('goalId') || undefined,
               parentTaskId: url.searchParams.has('parentTaskId') ? url.searchParams.get('parentTaskId') : undefined,
               archived: archivedParam === null ? undefined : archivedParam === 'true' || archivedParam === '1',

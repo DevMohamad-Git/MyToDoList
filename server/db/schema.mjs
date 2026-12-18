@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   projectId TEXT REFERENCES projects(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED,
+  milestoneId TEXT,
   parentTaskId TEXT REFERENCES tasks(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
   goalId TEXT REFERENCES goals(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED,
   title TEXT NOT NULL,
@@ -190,6 +191,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspaceId);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_status ON tasks(workspaceId, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_archived_status ON tasks(workspaceId, archived, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_project ON tasks(workspaceId, projectId);
+CREATE INDEX IF NOT EXISTS idx_tasks_ws_milestone ON tasks(workspaceId, milestoneId);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_parent ON tasks(workspaceId, parentTaskId);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_dueDate ON tasks(workspaceId, dueDate);
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_startDate ON tasks(workspaceId, startDate);
@@ -199,6 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_ws_completedAt ON tasks(workspaceId, comple
 CREATE INDEX IF NOT EXISTS idx_tasks_ws_order ON tasks(workspaceId, "order");
 CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parentTaskId);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId);
+CREATE INDEX IF NOT EXISTS idx_tasks_milestone ON tasks(milestoneId);
 CREATE INDEX IF NOT EXISTS idx_tasks_goal ON tasks(goalId);
 CREATE INDEX IF NOT EXISTS idx_tasks_recurrenceSource ON tasks(recurrenceSourceId);
 

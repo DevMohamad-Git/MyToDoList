@@ -56,6 +56,11 @@ const COLUMN_MIGRATIONS = [
     column: 'clientVisible',
     sql: 'ALTER TABLE attachments ADD COLUMN clientVisible INTEGER NOT NULL DEFAULT 0;',
   },
+  {
+    table: 'tasks',
+    column: 'milestoneId',
+    sql: 'ALTER TABLE tasks ADD COLUMN milestoneId TEXT;',
+  },
 ]
 
 /**

@@ -299,9 +299,9 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
     expect(tabBar.parentElement).toHaveClass('flex', 'justify-center')
   })
 
-  it('renders slim side Milestones panel next to tasks table and manages milestones inline', async () => {
+  it('renders full-width tasks table and manages milestones via modal and grouped view', async () => {
     const proj = await projectRepo.create('ws_hub_s1', {
-      name: 'Slim Panel Project',
+      name: 'Full Width Milestones Project',
       projectType: 'personal',
       hasFinance: false,
     })
@@ -315,22 +315,30 @@ describe('Project Hub Stage 1: projectType, hasFinance switch, and ProjectDetail
       </MemoryRouter>,
     )
 
-    const milestonesHeading = await screen.findByText(t('projectDetailMilestonesTitle'))
-    const gridContainer = milestonesHeading.closest('.grid')
-    expect(gridContainer).toHaveClass('xl:grid-cols-[minmax(0,1fr)_270px]')
+    // Add milestone via "+ نقطه عطف" modal
+    const addMsBtn = await screen.findByRole('button', {
+      name: t('projectDetailAddMilestoneAria'),
+    })
+    fireEvent.click(addMsBtn)
 
-    // Add milestone in side panel
-    const input = screen.getByPlaceholderText(t('projectDetailMilestonePlaceholder'))
-    fireEvent.change(input, { target: { value: 'نسخه اول' } })
-    fireEvent.click(screen.getByRole('button', { name: t('projectDetailMilestoneAddBtn') }))
+    const titleInput = await screen.findByLabelText(/عنوان نقطه عطف/)
+    fireEvent.change(titleInput, { target: { value: 'نسخه اول' } })
+    fireEvent.click(screen.getByRole('button', { name: t('projectDetailMilestoneCreateBtn') }))
 
-    expect(await screen.findByText('نسخه اول')).toBeInTheDocument()
-
-    // Toggle milestone completion
-    fireEvent.click(screen.getByRole('button', { name: t('projectDetailMilestoneCompleteAria') }))
     await waitFor(async () => {
       const updated = await projectRepo.get(proj.id)
-      expect(updated?.milestones[0]?.completed).toBe(true)
+      expect(updated?.milestones).toHaveLength(1)
+      expect(updated?.milestones[0]?.title).toBe('نسخه اول')
     })
+
+    // Switch to Milestone grouped view and verify header renders inside shared table
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: t('projectDetailTasksViewMilestone'),
+        pressed: false,
+      }),
+    )
+    expect(await screen.findByText('نسخه اول')).toBeInTheDocument()
+    expect(screen.getByText(t('projectDetailMilestoneUnassigned'))).toBeInTheDocument()
   })
 })

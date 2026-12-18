@@ -40,6 +40,7 @@ export interface TaskFilter {
   status?: TaskStatus[]
   priority?: Priority[]
   projectId?: ID | null
+  milestoneId?: ID | null
   goalId?: ID | null
   tags?: string[]
   /** Only tasks whose due date is before now and which are still open. */
@@ -62,6 +63,7 @@ function matchesFilter(task: Task, filter: TaskFilter, now: Date): boolean {
   if (filter.status?.length && !filter.status.includes(task.status)) return false
   if (filter.priority?.length && !filter.priority.includes(task.priority)) return false
   if (filter.projectId !== undefined && task.projectId !== filter.projectId) return false
+  if (filter.milestoneId !== undefined && (task.milestoneId ?? null) !== filter.milestoneId) return false
   if (filter.goalId !== undefined && task.goalId !== filter.goalId) return false
   if (filter.tags?.length && !filter.tags.every((t) => task.tags.includes(t))) return false
   if (filter.scheduled === true && !task.startDate) return false
@@ -162,6 +164,7 @@ export const taskRepo = {
     if (isServerStorage()) {
       const params = new URLSearchParams()
       if (filter.projectId !== undefined && filter.projectId !== null) params.set('projectId', filter.projectId)
+      if (filter.milestoneId !== undefined) params.set('milestoneId', filter.milestoneId === null ? 'null' : filter.milestoneId)
       if (filter.status && filter.status.length === 1) params.set('status', filter.status[0])
       if (filter.goalId !== undefined && filter.goalId !== null) params.set('goalId', filter.goalId)
       if (!filter.includeArchived) params.set('archived', 'false')
@@ -363,6 +366,12 @@ export const taskRepo = {
     const before = await db.tasks.get(id)
     if (!before) return undefined
     const next: Task = { ...before, ...patch, updatedAt: nowISO() }
+    if (patch.projectId !== undefined && patch.projectId !== before.projectId && patch.milestoneId === undefined) {
+      next.milestoneId = null
+    }
+    if (!next.projectId) {
+      next.milestoneId = null
+    }
     await db.tasks.put(next)
 
     if (patch.startDate !== undefined && patch.startDate !== before.startDate) {
@@ -512,6 +521,7 @@ export const taskRepo = {
 
     const clone = createTask(task.workspaceId, {
       projectId: task.projectId,
+      milestoneId: task.milestoneId ?? null,
       goalId: task.goalId,
       title: task.title,
       description: task.description,

@@ -160,11 +160,15 @@ export interface Workspace {
 export interface Milestone {
   id: ID
   title: string
+  description?: string
+  color?: string
   completed: boolean
   dueDate: ISODateTime | null
   completedAt: ISODateTime | null
   order: number
 }
+
+export type ProjectMilestone = Milestone
 
 export interface Project {
   id: ID
@@ -280,6 +284,7 @@ export interface Task {
   id: ID
   workspaceId: ID
   projectId: ID | null
+  milestoneId?: ID | null
   parentTaskId: ID | null
   goalId: ID | null
   title: string

@@ -1,5 +1,5 @@
-import { CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarDots, CaretDown, PencilSimple, Trash } from '@phosphor-icons/react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Badge, IconButton, Select, TagBadge } from '@/components/ui'
 import { CLOSED_TASK_STATUSES, PRIORITY_CLASS, TASK_STATUS_CLASS } from '@/config/constants'
 import { priorityLabel, taskStatusLabel, useI18n, useT } from '@/i18n'
@@ -35,12 +35,21 @@ export interface TaskTableGroup {
   color?: string | null
   count: number
   tasks: Task[]
+  description?: string | null
+  dueDate?: string | null
+  isOverdue?: boolean
+  progress?: { done: number; total: number; percent: number } | null
+  onEditGroup?: () => void
+  editGroupLabel?: string
+  droppable?: boolean
 }
 
 export interface TaskTableViewProps {
   groups: TaskTableGroup[]
   collapsedGroups?: Set<string>
   onToggleGroupCollapse?: (key: string) => void
+  onDropTaskToGroup?: (taskId: ID, targetGroupKey: string) => void | Promise<void>
+  emptyDropHint?: string
   projectById: Map<ID, Project>
   metadataCounts?: {
     subtasks: Map<ID, { total: number; completed: number }>
@@ -60,7 +69,8 @@ export interface TaskTableViewProps {
 
 type FlatTableRow =
   | { kind: 'group'; key: string; group: TaskTableGroup; isCollapsed: boolean }
-  | { kind: 'task'; key: string; task: Task }
+  | { kind: 'empty'; key: string; group: TaskTableGroup }
+  | { kind: 'task'; key: string; groupKey: string; task: Task }
 
 /**
  * Excel-like tabular task view with sticky headers, hairline grid borders,
@@ -71,6 +81,8 @@ export function TaskTableView({
   groups,
   collapsedGroups,
   onToggleGroupCollapse,
+  onDropTaskToGroup,
+  emptyDropHint,
   projectById,
   metadataCounts: _metadataCounts,
   subtasksByParent,
@@ -115,6 +127,52 @@ export function TaskTableView({
     (showProjectColumn ? 1 : 0) +
     (showTagsColumn ? 1 : 0)
   const [expandedSubtaskCells, setExpandedSubtaskCells] = useState<Set<ID>>(new Set())
+  const draggingTaskIdRef = useRef<ID | null>(null)
+  const [dragOverGroupKey, setDragOverGroupKey] = useState<string | null>(null)
+  const dragEnabled = Boolean(onDropTaskToGroup)
+
+  const handleDragStartTask = useCallback((taskId: ID, e: DragEvent<HTMLTableRowElement>) => {
+    draggingTaskIdRef.current = taskId
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('text/plain', taskId)
+    }
+  }, [])
+
+  const handleDragEndTask = useCallback(() => {
+    draggingTaskIdRef.current = null
+    setDragOverGroupKey(null)
+  }, [])
+
+  const handleDragOverGroup = useCallback(
+    (groupKey: string, e: DragEvent<HTMLTableRowElement>) => {
+      if (!dragEnabled) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      setDragOverGroupKey((prev) => (prev === groupKey ? prev : groupKey))
+    },
+    [dragEnabled],
+  )
+
+  const handleDragLeaveGroup = useCallback((groupKey: string, e: DragEvent<HTMLTableRowElement>) => {
+    const nextTarget = e.relatedTarget as Node | null
+    if (nextTarget && e.currentTarget.contains(nextTarget)) return
+    setDragOverGroupKey((prev) => (prev === groupKey ? null : prev))
+  }, [])
+
+  const handleDropOnGroup = useCallback(
+    (groupKey: string, e: DragEvent<HTMLTableRowElement>) => {
+      if (!onDropTaskToGroup) return
+      e.preventDefault()
+      const taskId = e.dataTransfer?.getData('text/plain') || draggingTaskIdRef.current
+      draggingTaskIdRef.current = null
+      setDragOverGroupKey(null)
+      if (taskId) {
+        void onDropTaskToGroup(taskId, groupKey)
+      }
+    },
+    [onDropTaskToGroup],
+  )
 
   const toggleSubtaskCell = useCallback((taskId: ID) => {
     setExpandedSubtaskCells((prev) => {
@@ -147,12 +205,21 @@ export function TaskTableView({
         })
       }
       if (!isCollapsed) {
-        for (const task of group.tasks) {
+        if (group.tasks.length === 0 && group.droppable) {
           rows.push({
-            kind: 'task',
-            key: `task:${task.id}`,
-            task,
+            kind: 'empty',
+            key: `empty:${group.key}`,
+            group,
           })
+        } else {
+          for (const task of group.tasks) {
+            rows.push({
+              kind: 'task',
+              key: `task:${task.id}`,
+              groupKey: group.key,
+              task,
+            })
+          }
         }
       }
     }
@@ -398,14 +465,38 @@ export function TaskTableView({
                 group={row.group}
                 isCollapsed={row.isCollapsed}
                 colCount={colCount}
+                language={language}
                 isVirtualized={isVirtualized}
+                dragEnabled={dragEnabled}
+                isDragOver={dragOverGroupKey === row.group.key}
                 setRowRef={setRowRef}
                 onToggleCollapse={handleToggleGroupCollapse}
+                onDragOverGroup={handleDragOverGroup}
+                onDragLeaveGroup={handleDragLeaveGroup}
+                onDropOnGroup={handleDropOnGroup}
               />
+            ) : row.kind === 'empty' ? (
+              <tr
+                key={row.key}
+                ref={isVirtualized ? (node) => setRowRef(row.key, node) : undefined}
+                data-group-drop={row.group.key}
+                onDragOver={dragEnabled ? (e) => handleDragOverGroup(row.group.key, e) : undefined}
+                onDragLeave={dragEnabled ? (e) => handleDragLeaveGroup(row.group.key, e) : undefined}
+                onDrop={dragEnabled ? (e) => handleDropOnGroup(row.group.key, e) : undefined}
+                className={cn(
+                  'transition-colors',
+                  dragOverGroupKey === row.group.key ? 'bg-accent/10' : 'bg-transparent',
+                )}
+              >
+                <td colSpan={colCount} className="px-4 py-2.5 text-center text-[11px] text-muted-foreground">
+                  {emptyDropHint ?? '—'}
+                </td>
+              </tr>
             ) : (
               <TaskTableRow
                 key={row.key}
                 rowKey={row.key}
+                groupKey={row.groupKey}
                 task={row.task}
                 project={row.task.projectId ? projectById.get(row.task.projectId) : undefined}
                 subtaskList={subtasksByParent?.get(row.task.id) ?? EMPTY_SUBTASKS}
@@ -418,7 +509,13 @@ export function TaskTableView({
                 cellPad={cellPad}
                 language={language}
                 isVirtualized={isVirtualized}
+                dragEnabled={dragEnabled}
                 setRowRef={setRowRef}
+                onDragStartTask={handleDragStartTask}
+                onDragEndTask={handleDragEndTask}
+                onDragOverGroup={handleDragOverGroup}
+                onDragLeaveGroup={handleDragLeaveGroup}
+                onDropOnGroup={handleDropOnGroup}
                 onToggleSubtaskCell={toggleSubtaskCell}
                 onSelectChange={onSelectChange}
                 onToggle={onToggle}
@@ -441,14 +538,67 @@ export function TaskTableView({
   )
 }
 
+function formatCount(n: number, language: string): string {
+  return language === 'fa' ? toPersianDigits(n) : String(n)
+}
+
+function MiniProgressRing({
+  percent,
+  color,
+  size = 22,
+  strokeWidth = 3,
+}: {
+  percent: number
+  color?: string | null
+  size?: number
+  strokeWidth?: number
+}) {
+  const radius = (size - strokeWidth) / 2
+  const circumference = 2 * Math.PI * radius
+  const clamped = Math.max(0, Math.min(100, percent))
+  const offset = circumference * (1 - clamped / 100)
+  const stroke = clamped >= 100 ? '#10b981' : color || 'var(--color-accent)'
+
+  return (
+    <svg width={size} height={size} className="-rotate-90 shrink-0" aria-hidden="true">
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        strokeWidth={strokeWidth}
+        className="stroke-muted/80"
+      />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        strokeWidth={strokeWidth}
+        stroke={stroke}
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
+        style={{ transition: 'stroke-dashoffset 350ms ease' }}
+      />
+    </svg>
+  )
+}
+
 interface TaskGroupRowProps {
   rowKey: string
   group: TaskTableGroup
   isCollapsed: boolean
   colCount: number
+  language: string
   isVirtualized: boolean
+  dragEnabled: boolean
+  isDragOver: boolean
   setRowRef: (key: string, node: HTMLTableRowElement | null) => void
   onToggleCollapse: (key: string) => void
+  onDragOverGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
+  onDragLeaveGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
+  onDropOnGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
 }
 
 const TaskGroupRow = memo(function TaskGroupRow({
@@ -456,40 +606,119 @@ const TaskGroupRow = memo(function TaskGroupRow({
   group,
   isCollapsed,
   colCount,
+  language,
   isVirtualized,
+  dragEnabled,
+  isDragOver,
   setRowRef,
   onToggleCollapse,
+  onDragOverGroup,
+  onDragLeaveGroup,
+  onDropOnGroup,
 }: TaskGroupRowProps) {
+  const rowBgStyle = group.color
+    ? {
+        backgroundColor: isDragOver ? `${group.color}28` : `${group.color}14`,
+        borderInlineStart: `3px solid ${group.color}`,
+      }
+    : undefined
+
   return (
     <tr
       ref={isVirtualized ? (node) => setRowRef(rowKey, node) : undefined}
-      className="bg-muted/40"
+      data-group-header={group.key}
+      onDragOver={dragEnabled ? (e) => onDragOverGroup(group.key, e) : undefined}
+      onDragLeave={dragEnabled ? (e) => onDragLeaveGroup(group.key, e) : undefined}
+      onDrop={dragEnabled ? (e) => onDropOnGroup(group.key, e) : undefined}
+      style={rowBgStyle}
+      className={cn(
+        'transition-colors',
+        !group.color && (isDragOver ? 'bg-accent/15' : 'bg-muted/40'),
+        isDragOver && 'ring-1 ring-inset ring-accent/60',
+      )}
     >
       <td colSpan={colCount} className="p-0">
-        <button
-          type="button"
-          onClick={() => onToggleCollapse(group.key)}
-          className="flex w-full cursor-pointer items-center justify-between px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70"
-        >
-          <div className="flex items-center gap-2">
-            {group.color ? (
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: group.color }}
-              />
-            ) : null}
-            <span>{group.label}</span>
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              {group.count}
-            </span>
-          </div>
-          <CaretDown
-            className={cn(
-              'size-3.5 text-muted-foreground transition-transform',
-              isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
-            )}
-          />
-        </button>
+        <div className="flex w-full items-center gap-2 px-3 py-2">
+          <button
+            type="button"
+            onClick={() => onToggleCollapse(group.key)}
+            aria-expanded={!isCollapsed}
+            className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-lg px-1 py-0.5 text-start text-xs font-semibold text-foreground transition-colors hover:bg-black/5 dark:hover:bg-white/[0.04]"
+          >
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <CaretDown
+                  className={cn(
+                    'size-3.5 shrink-0 text-muted-foreground transition-transform',
+                    isCollapsed ? '-rotate-90 rtl:rotate-90' : '',
+                  )}
+                />
+                {group.color ? (
+                  <span
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: group.color }}
+                  />
+                ) : null}
+                <span className="truncate">{group.label}</span>
+                {!group.progress ? (
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
+                    {formatCount(group.count, language)}
+                  </span>
+                ) : null}
+              </div>
+
+              {group.progress ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <MiniProgressRing
+                    percent={group.progress.percent}
+                    color={group.color}
+                  />
+                  <span className="text-[11px] font-medium tabular-nums text-foreground/90">
+                    {formatCount(group.progress.percent, language)}
+                    {language === 'fa' ? '٪' : '%'}
+                  </span>
+                  <span className="rounded-full bg-muted/75 px-1.5 py-0.5 text-[10px] font-normal tabular-nums text-muted-foreground">
+                    {formatCount(group.progress.done, language)}/{formatCount(group.progress.total, language)}
+                  </span>
+                </div>
+              ) : null}
+
+              {group.dueDate ? (
+                <span
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-normal tabular-nums',
+                    group.isOverdue
+                      ? 'border border-rose-500/25 bg-rose-500/10 font-medium text-rose-500 dark:text-rose-400'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  <CalendarDots className="size-3 shrink-0" />
+                  {formatDueDate(group.dueDate, language)}
+                </span>
+              ) : null}
+
+              {group.description ? (
+                <span
+                  dir="auto"
+                  title={group.description}
+                  className="max-w-md truncate text-[11px] font-normal text-muted-foreground"
+                >
+                  {group.description}
+                </span>
+              ) : null}
+            </div>
+          </button>
+
+          {group.onEditGroup ? (
+            <IconButton
+              label={group.editGroupLabel ?? 'Edit'}
+              onClick={group.onEditGroup}
+              className="shrink-0"
+            >
+              <PencilSimple className="size-3.5" />
+            </IconButton>
+          ) : null}
+        </div>
       </td>
     </tr>
   )
@@ -497,6 +726,7 @@ const TaskGroupRow = memo(function TaskGroupRow({
 
 interface TaskTableRowProps {
   rowKey: string
+  groupKey: string
   task: Task
   project?: Project
   subtaskList: Task[]
@@ -509,7 +739,13 @@ interface TaskTableRowProps {
   cellPad: string
   language: string
   isVirtualized: boolean
+  dragEnabled: boolean
   setRowRef: (key: string, node: HTMLTableRowElement | null) => void
+  onDragStartTask: (taskId: ID, e: DragEvent<HTMLTableRowElement>) => void
+  onDragEndTask: () => void
+  onDragOverGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
+  onDragLeaveGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
+  onDropOnGroup: (groupKey: string, e: DragEvent<HTMLTableRowElement>) => void
   onToggleSubtaskCell: (taskId: ID) => void
   onSelectChange?: (task: Task, selected: boolean) => void
   onToggle: (task: Task) => void
@@ -521,6 +757,7 @@ interface TaskTableRowProps {
 
 const TaskTableRow = memo(function TaskTableRow({
   rowKey,
+  groupKey,
   task,
   project,
   subtaskList,
@@ -533,7 +770,13 @@ const TaskTableRow = memo(function TaskTableRow({
   cellPad,
   language,
   isVirtualized,
+  dragEnabled,
   setRowRef,
+  onDragStartTask,
+  onDragEndTask,
+  onDragOverGroup,
+  onDragLeaveGroup,
+  onDropOnGroup,
   onToggleSubtaskCell,
   onSelectChange,
   onToggle,
@@ -549,8 +792,15 @@ const TaskTableRow = memo(function TaskTableRow({
   return (
     <tr
       ref={isVirtualized ? (node) => setRowRef(rowKey, node) : undefined}
+      draggable={dragEnabled}
+      onDragStart={dragEnabled ? (e) => onDragStartTask(task.id, e) : undefined}
+      onDragEnd={dragEnabled ? onDragEndTask : undefined}
+      onDragOver={dragEnabled ? (e) => onDragOverGroup(groupKey, e) : undefined}
+      onDragLeave={dragEnabled ? (e) => onDragLeaveGroup(groupKey, e) : undefined}
+      onDrop={dragEnabled ? (e) => onDropOnGroup(groupKey, e) : undefined}
       className={cn(
         'transition-colors hover:bg-muted/30',
+        dragEnabled && 'cursor-grab active:cursor-grabbing',
         closed && 'bg-muted/20 opacity-70',
         isSelected && 'bg-accent/10',
       )}

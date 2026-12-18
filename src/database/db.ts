@@ -135,6 +135,12 @@ export class MomentumDB extends Dexie {
       projectNotes:
         'id, workspaceId, projectId, [workspaceId+projectId], [projectId+noteType], noteDate, pinned, createdAt',
     })
+
+    // v5 — Milestone grouping: optional milestoneId on tasks.
+    this.version(5).stores({
+      tasks:
+        'id, workspaceId, [workspaceId+status], [workspaceId+projectId], [workspaceId+milestoneId], [workspaceId+parentTaskId], [workspaceId+dueDate], [workspaceId+startDate], [workspaceId+goalId], [workspaceId+createdAt], [workspaceId+completedAt], [workspaceId+order], parentTaskId, projectId, milestoneId, goalId, status, dueDate, startDate, order, createdAt, completedAt, recurrenceSourceId',
+    })
   }
 }
 

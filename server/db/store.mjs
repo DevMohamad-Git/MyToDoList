@@ -197,6 +197,7 @@ function mapTask(row) {
     id: row.id,
     workspaceId: row.workspaceId,
     projectId: row.projectId ?? null,
+    milestoneId: row.milestoneId ?? null,
     parentTaskId: row.parentTaskId ?? null,
     goalId: row.goalId ?? null,
     title: row.title,
@@ -742,6 +743,15 @@ export function createFlowStore(db, dataDir) {
               clearStmt.run(next.updatedAt, ir.id)
             }
           }
+          const taskRows = db
+            .prepare('SELECT id, milestoneId FROM tasks WHERE projectId = ? AND milestoneId IS NOT NULL')
+            .all(id)
+          const clearTaskStmt = db.prepare('UPDATE tasks SET milestoneId = NULL, updatedAt = ? WHERE id = ?')
+          for (const tr of taskRows) {
+            if (!nextMilestoneIds.has(tr.milestoneId)) {
+              clearTaskStmt.run(next.updatedAt, tr.id)
+            }
+          }
         }
         insertActivity(
           next.workspaceId,
@@ -823,7 +833,7 @@ export function createFlowStore(db, dataDir) {
 
           summary.tasks = allTaskIds.length
         } else {
-          db.prepare('UPDATE tasks SET projectId = NULL, updatedAt = ? WHERE workspaceId = ? AND projectId = ?').run(
+          db.prepare('UPDATE tasks SET projectId = NULL, milestoneId = NULL, updatedAt = ? WHERE workspaceId = ? AND projectId = ?').run(
             nowISO(),
             project.workspaceId,
             id,
@@ -1462,6 +1472,14 @@ export function createFlowStore(db, dataDir) {
         clauses.push('projectId = ?')
         params.push(filters.projectId)
       }
+      if (filters.milestoneId !== undefined) {
+        if (filters.milestoneId === null || filters.milestoneId === 'null') {
+          clauses.push('milestoneId IS NULL')
+        } else {
+          clauses.push('milestoneId = ?')
+          params.push(filters.milestoneId)
+        }
+      }
       if (filters.goalId) {
         clauses.push('goalId = ?')
         params.push(filters.goalId)
@@ -1490,6 +1508,7 @@ export function createFlowStore(db, dataDir) {
         id: input.id || newId(),
         workspaceId,
         projectId: input.projectId ?? null,
+        milestoneId: input.milestoneId ?? null,
         parentTaskId: input.parentTaskId ?? null,
         goalId: input.goalId ?? null,
         title: input.title,
@@ -1517,15 +1536,16 @@ export function createFlowStore(db, dataDir) {
       runTransaction(db, () => {
         db.prepare(
           `INSERT INTO tasks (
-            id, workspaceId, projectId, parentTaskId, goalId, title, description, status, priority,
+            id, workspaceId, projectId, milestoneId, parentTaskId, goalId, title, description, status, priority,
             tags, startDate, dueDate, estimatedDuration, actualDuration, manualProgress, scoreWeight,
             recurrence, dependencies, links, notes, "order", archived, recurrenceSourceId,
             createdAt, updatedAt, completedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           task.id,
           task.workspaceId,
           task.projectId,
+          task.milestoneId,
           task.parentTaskId,
           task.goalId,
           task.title,
@@ -1571,6 +1591,12 @@ export function createFlowStore(db, dataDir) {
         workspaceId: before.workspaceId,
         updatedAt: nowISO(),
       }
+      if (patch.projectId !== undefined && patch.projectId !== before.projectId && patch.milestoneId === undefined) {
+        next.milestoneId = null
+      }
+      if (!next.projectId) {
+        next.milestoneId = null
+      }
       if (patch.status !== undefined) {
         if (patch.status === 'completed' && !next.completedAt) {
           next.completedAt = nowISO()
@@ -1582,13 +1608,14 @@ export function createFlowStore(db, dataDir) {
       runTransaction(db, () => {
         db.prepare(
           `UPDATE tasks
-           SET projectId = ?, parentTaskId = ?, goalId = ?, title = ?, description = ?, status = ?, priority = ?,
+           SET projectId = ?, milestoneId = ?, parentTaskId = ?, goalId = ?, title = ?, description = ?, status = ?, priority = ?,
                tags = ?, startDate = ?, dueDate = ?, estimatedDuration = ?, actualDuration = ?, manualProgress = ?,
                scoreWeight = ?, recurrence = ?, dependencies = ?, links = ?, notes = ?, "order" = ?, archived = ?,
                recurrenceSourceId = ?, updatedAt = ?, completedAt = ?
            WHERE id = ?`,
         ).run(
           next.projectId,
+          next.milestoneId ?? null,
           next.parentTaskId,
           next.goalId,
           next.title,
@@ -3097,21 +3124,24 @@ export function createFlowStore(db, dataDir) {
 
         const insertTask = db.prepare(
           `INSERT OR IGNORE INTO tasks (
-            id, workspaceId, projectId, parentTaskId, goalId, title, description, status, priority,
+            id, workspaceId, projectId, milestoneId, parentTaskId, goalId, title, description, status, priority,
             tags, startDate, dueDate, estimatedDuration, actualDuration, manualProgress, scoreWeight,
             recurrence, dependencies, links, notes, "order", archived, recurrenceSourceId,
             createdAt, updatedAt, completedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         for (const t of sortedTasks) {
           const tid = idMap.get(t.id) ?? (t.id || newId())
           const pid = t.projectId ? (idMap.get(t.projectId) ?? t.projectId) : null
+          const validPid = pid && projectIds.has(pid) ? pid : null
+          const mid = validPid && t.milestoneId ? (idMap.get(t.milestoneId) ?? t.milestoneId) : null
           const gid = t.goalId ? (idMap.get(t.goalId) ?? t.goalId) : null
           const parentId = t.parentTaskId ? (idMap.get(t.parentTaskId) ?? t.parentTaskId) : null
           insertTask.run(
             tid,
             wsId,
-            pid && projectIds.has(pid) ? pid : null,
+            validPid,
+            mid,
             parentId && rawTaskIds.has(parentId) && parentId !== tid ? parentId : null,
             gid && goalIds.has(gid) ? gid : null,
             t.title || 'Untitled task',
