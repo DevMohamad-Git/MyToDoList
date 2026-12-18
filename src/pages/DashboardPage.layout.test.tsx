@@ -89,6 +89,29 @@ describe('DashboardPage layout order and Next 7 Days strip', () => {
         title: 'تحویل گزارش فردا',
         status: 'planned',
         dueDate: tomorrowIso,
+        tags: ['گزارش', 'مالی'],
+        estimatedDuration: 45,
+      }),
+      factories.createTask('ws_dash_layout', {
+        id: 't_upcoming_sub_1',
+        parentTaskId: 't_upcoming_1',
+        title: 'زیرکار اول',
+        status: 'planned',
+        order: 1,
+      }),
+      factories.createTask('ws_dash_layout', {
+        id: 't_upcoming_sub_2',
+        parentTaskId: 't_upcoming_1',
+        title: 'زیرکار دوم',
+        status: 'completed',
+        order: 2,
+      }),
+      factories.createTask('ws_dash_layout', {
+        id: 't_upcoming_sub_3',
+        parentTaskId: 't_upcoming_1',
+        title: 'زیرکار سوم',
+        status: 'planned',
+        order: 3,
       }),
     ])
 
@@ -126,12 +149,58 @@ describe('DashboardPage layout order and Next 7 Days strip', () => {
     expect(isBefore(quickOverviewHeading, next7Button)).toBe(true)
     expect(isBefore(next7Button, recommendationsHeading)).toBe(true)
 
-    // Clicking tomorrow opens its upcoming task list
+    // Clicking tomorrow opens its upcoming task list with full Excel columns, subtasks, tags, and single-row header
     const tomorrowBtn = screen.getByRole('button', { name: /فردا/ })
     fireEvent.click(tomorrowBtn)
 
     await waitFor(() => {
       expect(screen.getByText('تحویل گزارش فردا')).toBeInTheDocument()
     })
+
+    const next7Card = next7Button.closest('.liquid-glass') as HTMLElement
+    const upcomingTable = within(next7Card).getByRole('table')
+    for (const colTitle of [
+      'انجام',
+      'عنوان کار',
+      'زیرکارها',
+      'وضعیت',
+      'اولویت',
+      'پروژه',
+      'سررسید',
+      'برچسب‌ها',
+      'مدت تخمینی',
+      'عملیات',
+    ]) {
+      expect(within(upcomingTable).getByRole('columnheader', { name: colTitle })).toBeInTheDocument()
+    }
+
+    // Subtasks (max 2 + "+N more") and tags render properly
+    expect(within(upcomingTable).getByText('زیرکار اول')).toBeInTheDocument()
+    expect(within(upcomingTable).getByText('زیرکار دوم')).toBeInTheDocument()
+    expect(within(upcomingTable).queryByText('زیرکار سوم')).not.toBeInTheDocument()
+    expect(within(upcomingTable).getByText(/۱.*مورد دیگر/)).toBeInTheDocument()
+    expect(within(upcomingTable).getByText('#گزارش')).toBeInTheDocument()
+    expect(within(upcomingTable).getByText('#مالی')).toBeInTheDocument()
+
+    // Reset column widths and Close button live together in the single-row panel header (not inside the table wrapper)
+    const resetBtn = within(next7Card).getByRole('button', { name: 'بازنشانی عرض ستون‌ها' })
+    const closeBtns = within(next7Card).getAllByRole('button', { name: 'بستن' })
+    const panelCloseBtn = closeBtns[closeBtns.length - 1]
+    expect(resetBtn.parentElement).toBe(panelCloseBtn.parentElement)
+    expect(upcomingTable.parentElement?.previousElementSibling).toBeNull()
+
+    // Clicking reset does not crash and closing hides the table
+    fireEvent.click(resetBtn)
+    expect(within(next7Card).getByRole('table')).toBeInTheDocument()
+
+    // Clicking a subtask opens the editor modal for that subtask
+    fireEvent.click(within(upcomingTable).getByRole('button', { name: 'زیرکار اول' }))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('زیرکار اول')).toBeInTheDocument()
+    })
+
+    // Closing the upcoming panel removes the table
+    fireEvent.click(panelCloseBtn)
+    expect(within(next7Card).queryByRole('table')).not.toBeInTheDocument()
   })
 })

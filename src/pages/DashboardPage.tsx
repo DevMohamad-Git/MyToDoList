@@ -1,4 +1,5 @@
 import {
+  ArrowCounterClockwise,
   ArrowRight,
   CalendarDots,
   CaretDown,
@@ -203,6 +204,7 @@ export function DashboardPage() {
   const [createHabitOpen, setCreateHabitOpen] = useState(false)
   const [selectedUpcomingDay, setSelectedUpcomingDay] = useState<string | null>(null)
   const [upcomingExpandedAll, setUpcomingExpandedAll] = useState(false)
+  const [upcomingResetTrigger, setUpcomingResetTrigger] = useState(0)
 
   const formatNum = useCallback(
     (n: number | string) => (language === 'fa' ? toPersianDigits(n) : String(n)),
@@ -283,6 +285,16 @@ export function DashboardPage() {
     const summary = buildDashboardSummary(snapshot, now, analyticsContext)
     const recommendations = buildRecommendations(snapshot, now, analyticsContext).slice(0, 4)
     const projectById = new Map(snapshot.projects.map((p) => [p.id, p]))
+    const subtasksByParent = new Map<ID, Task[]>()
+    for (const item of snapshot.tasks) {
+      if (!item.parentTaskId || item.archived) continue
+      const list = subtasksByParent.get(item.parentTaskId)
+      if (list) list.push(item)
+      else subtasksByParent.set(item.parentTaskId, [item])
+    }
+    for (const list of subtasksByParent.values()) {
+      list.sort((a, b) => a.order - b.order)
+    }
     const trend = scoreTrend(
       dayScoreSeries(snapshot, dayKeysBetween(subDays(now, 13), now), now, analyticsContext),
     )
@@ -316,6 +328,7 @@ export function DashboardPage() {
       summary,
       recommendations,
       projectById,
+      subtasksByParent,
       trend,
       yesterdayDelta,
       recent7Bars,
@@ -412,8 +425,16 @@ export function DashboardPage() {
 
   if (!memoizedData) return null
 
-  const { now, summary, recommendations, projectById, trend, yesterdayDelta, recent7Bars } =
-    memoizedData
+  const {
+    now,
+    summary,
+    recommendations,
+    projectById,
+    subtasksByParent,
+    trend,
+    yesterdayDelta,
+    recent7Bars,
+  } = memoizedData
 
   const todayCompletionPct =
     summary.today.workload.length > 0
@@ -478,6 +499,26 @@ export function DashboardPage() {
   ]
 
   const isUpcomingPanelOpen = selectedUpcomingDay !== null || upcomingExpandedAll
+  const hasDisplayedUpcomingTasks =
+    displayedUpcomingGroups.length > 0 && displayedUpcomingGroups.some((g) => g.tasks.length > 0)
+  const selectedUpcomingMatch = selectedUpcomingDay
+    ? upcomingDays.find((d) => d.key === selectedUpcomingDay)
+    : undefined
+  const upcomingPanelTitle = selectedUpcomingMatch
+    ? language === 'fa'
+      ? formatJalali(selectedUpcomingMatch.date, 'EEEE d MMMM')
+      : selectedUpcomingMatch.date.toLocaleDateString(intlLocale(), {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+        })
+    : t('dashNext7')
+  const upcomingDeadlineLabel =
+    summary.upcoming.length === 0
+      ? t('dashNoDeadlinesWeek')
+      : summary.upcoming.length === 1
+        ? t('dashDeadline1', { n: formatNum(1) })
+        : t('dashDeadlineN', { n: formatNum(summary.upcoming.length) })
 
   return (
     <>
@@ -1173,67 +1214,61 @@ export function DashboardPage() {
 
         {isUpcomingPanelOpen ? (
           <div className="border-t border-border/60">
-            <CardHeader
-              title={
-                selectedUpcomingDay
-                  ? (() => {
-                      const match = upcomingDays.find((d) => d.key === selectedUpcomingDay)
-                      if (!match) return t('dashNext7')
-                      return language === 'fa'
-                        ? formatJalali(match.date, 'EEEE d MMMM')
-                        : match.date.toLocaleDateString(intlLocale(), {
-                            weekday: 'long',
-                            day: 'numeric',
-                            month: 'long',
-                          })
-                    })()
-                  : t('dashNext7')
-              }
-              description={
-                summary.upcoming.length === 0
-                  ? t('dashNoDeadlinesWeek')
-                  : summary.upcoming.length === 1
-                    ? t('dashDeadline1', { n: formatNum(1) })
-                    : t('dashDeadlineN', { n: formatNum(summary.upcoming.length) })
-              }
-              icon={<CalendarDots weight="duotone" className="size-4 text-[#8499C6]" />}
-              actions={
-                <div className="flex items-center gap-1.5">
-                  {selectedUpcomingDay ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2.5 text-xs"
-                      onClick={() => {
-                        setSelectedUpcomingDay(null)
-                        setUpcomingExpandedAll(true)
-                      }}
-                    >
-                      {t('cAll')}
-                    </Button>
-                  ) : null}
+            <div className="flex items-center justify-between gap-3 border-b border-border/50 bg-muted/20 px-4 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <CalendarDots weight="duotone" className="size-4 shrink-0 text-[#8499C6]" />
+                <span className="truncate text-xs font-semibold text-foreground">
+                  {upcomingPanelTitle}
+                </span>
+                <span className="shrink-0 rounded-full bg-muted/75 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                  {upcomingDeadlineLabel}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {selectedUpcomingDay ? (
                   <Button
-                    size="icon-sm"
+                    size="sm"
                     variant="ghost"
-                    aria-label={t('cClose')}
+                    className="h-7 px-2 text-xs"
                     onClick={() => {
                       setSelectedUpcomingDay(null)
-                      setUpcomingExpandedAll(false)
+                      setUpcomingExpandedAll(true)
                     }}
                   >
-                    <X weight="regular" className="size-4" />
+                    {t('cAll')}
                   </Button>
-                </div>
-              }
-            />
-            {displayedUpcomingGroups.length === 0 ||
-            displayedUpcomingGroups.every((g) => g.tasks.length === 0) ? (
+                ) : null}
+                {hasDisplayedUpcomingTasks ? (
+                  <button
+                    type="button"
+                    onClick={() => setUpcomingResetTrigger((n) => n + 1)}
+                    className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                  >
+                    <ArrowCounterClockwise className="size-3" />
+                    <span>{t('tasksTableResetWidths')}</span>
+                  </button>
+                ) : null}
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t('cClose')}
+                  onClick={() => {
+                    setSelectedUpcomingDay(null)
+                    setUpcomingExpandedAll(false)
+                  }}
+                >
+                  <X weight="regular" className="size-4" />
+                </Button>
+              </div>
+            </div>
+            {!hasDisplayedUpcomingTasks ? (
               <CardBody className="py-6 text-center">
                 <p className="text-xs text-muted-foreground">{t('dashNothingScheduled')}</p>
               </CardBody>
             ) : (
               <TaskTableView
-                storageKey="dashboard-upcoming"
+                storageKey="dashboard-upcoming-v2"
                 groups={displayedUpcomingGroups
                   .filter((g) => g.tasks.length > 0)
                   .map((group) => {
@@ -1253,7 +1288,9 @@ export function DashboardPage() {
                     }
                   })}
                 projectById={projectById}
-                compact
+                subtasksByParent={subtasksByParent}
+                hideResetToolbar
+                resetTrigger={upcomingResetTrigger}
                 onToggle={toggle}
                 onStatusChange={handleStatusChange}
                 onPriorityChange={handlePriorityChange}

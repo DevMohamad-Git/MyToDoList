@@ -41,6 +41,88 @@ import { toPersianDigits } from '@/utils/jalali'
 
 const EMPTY_SUBTASKS: Task[] = []
 const MAX_VISIBLE_SUBTASKS = 2
+const STATUS_SAFE_MIN_WIDTH = 148
+const PRIORITY_SAFE_MIN_WIDTH = 96
+
+const FLEX_COLUMN_WEIGHTS: Partial<Record<TaskTableColumnId, number>> = {
+  title: 5,
+  subtasks: 3,
+  tags: 2,
+}
+
+/**
+ * Computes initial column widths and distributes any extra container width across
+ * flexible columns (title, subtasks, tags) so the table fills 100% of its card width
+ * while keeping safe minimums for status and priority selectors.
+ */
+function computeBalancedInitialColumnWidths(
+  visibleColumns: TaskTableColumnId[],
+  context: ColumnWidthMeasureContext,
+  containerWidth: number,
+): Record<TaskTableColumnId, number> {
+  const widths = { ...computeInitialColumnWidths(visibleColumns, context, containerWidth) }
+
+  if (visibleColumns.includes('status')) {
+    widths.status = Math.max(
+      widths.status,
+      TASK_TABLE_COLUMN_SPECS.status.minWidth,
+      STATUS_SAFE_MIN_WIDTH,
+    )
+  }
+  if (visibleColumns.includes('priority')) {
+    widths.priority = Math.max(
+      widths.priority,
+      TASK_TABLE_COLUMN_SPECS.priority.minWidth,
+      PRIORITY_SAFE_MIN_WIDTH,
+    )
+  }
+
+  if (containerWidth <= 0) return widths
+
+  const currentTotal = visibleColumns.reduce((sum, col) => sum + widths[col], 0)
+  let remaining = containerWidth - currentTotal
+  if (remaining <= 0) return widths
+
+  const flexCols = visibleColumns.filter((col) => (FLEX_COLUMN_WEIGHTS[col] ?? 0) > 0)
+  if (flexCols.length === 0) return widths
+
+  const totalWeight = flexCols.reduce((sum, col) => sum + (FLEX_COLUMN_WEIGHTS[col] ?? 0), 0)
+  if (totalWeight <= 0) return widths
+
+  // Phase 1: fill up to each flexible column's spec maxWidth proportionally
+  let phase1Used = 0
+  for (const col of flexCols) {
+    const weight = FLEX_COLUMN_WEIGHTS[col] ?? 0
+    const room = Math.max(0, TASK_TABLE_COLUMN_SPECS[col].maxWidth - widths[col])
+    if (room <= 0) continue
+    const share = Math.min(room, Math.floor((remaining * weight) / totalWeight))
+    if (share > 0) {
+      widths[col] += share
+      phase1Used += share
+    }
+  }
+  remaining -= phase1Used
+
+  // Phase 2: distribute any leftover space across flexible columns so total === containerWidth
+  if (remaining > 0) {
+    let phase2Used = 0
+    for (const col of flexCols) {
+      const weight = FLEX_COLUMN_WEIGHTS[col] ?? 0
+      const share = Math.floor((remaining * weight) / totalWeight)
+      if (share > 0) {
+        widths[col] += share
+        phase2Used += share
+      }
+    }
+    const roundingRemainder = remaining - phase2Used
+    if (roundingRemainder > 0) {
+      const primaryCol = flexCols.includes('title') ? 'title' : flexCols[0]
+      widths[primaryCol] += roundingRemainder
+    }
+  }
+
+  return widths
+}
 
 function formatDueDate(iso: string, language: string) {
   const formatted = formatDate(iso, 'yyyy/MM/dd')
@@ -84,6 +166,8 @@ export interface TaskTableViewProps {
   onSelectChange?: (task: Task, selected: boolean) => void
   hideProjectColumn?: boolean
   compact?: boolean
+  hideResetToolbar?: boolean
+  resetTrigger?: number
   onToggle: (task: Task) => void
   onStatusChange: (task: Task, status: TaskStatus) => void
   onPriorityChange: (task: Task, priority: Priority) => void
@@ -116,6 +200,8 @@ export function TaskTableView({
   onSelectChange,
   hideProjectColumn = false,
   compact = false,
+  hideResetToolbar = false,
+  resetTrigger,
   onToggle,
   onStatusChange,
   onPriorityChange,
@@ -213,9 +299,10 @@ export function TaskTableView({
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   const initialLockedRef = useRef(false)
   const prevStorageKeyRef = useRef(storageKey)
+  const prevResetTriggerRef = useRef(resetTrigger)
 
   const [columnWidths, setColumnWidths] = useState<Record<TaskTableColumnId, number>>(() => {
-    const computed = computeInitialColumnWidths(visibleColumns, measureContext, 0)
+    const computed = computeBalancedInitialColumnWidths(visibleColumns, measureContext, 0)
     const saved = loadSavedColumnWidths(storageKey)
     if (saved) {
       initialLockedRef.current = true
@@ -238,7 +325,7 @@ export function TaskTableView({
     } else {
       initialLockedRef.current = false
       const width = scrollContainerRef.current?.clientWidth ?? 0
-      const fresh = computeInitialColumnWidths(
+      const fresh = computeBalancedInitialColumnWidths(
         visibleColumnsRef.current,
         measureContextRef.current,
         width,
@@ -259,7 +346,11 @@ export function TaskTableView({
         const saved = loadSavedColumnWidths(storageKey)
         if (!saved) {
           setColumnWidths(
-            computeInitialColumnWidths(visibleColumnsRef.current, measureContextRef.current, width),
+            computeBalancedInitialColumnWidths(
+              visibleColumnsRef.current,
+              measureContextRef.current,
+              width,
+            ),
           )
         }
         initialLockedRef.current = true
@@ -275,11 +366,24 @@ export function TaskTableView({
       for (const entry of entries) {
         const nextW = Math.round(entry.contentRect.width || el.clientWidth)
         setContainerWidth((prev) => (prev === nextW ? prev : nextW))
+        if (nextW > 0 && !initialLockedRef.current) {
+          const saved = loadSavedColumnWidths(storageKey)
+          if (!saved) {
+            setColumnWidths(
+              computeBalancedInitialColumnWidths(
+                visibleColumnsRef.current,
+                measureContextRef.current,
+                nextW,
+              ),
+            )
+          }
+          initialLockedRef.current = true
+        }
       }
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [storageKey])
 
   // Clean up any active column resize listeners if unmounted mid-drag
   useEffect(() => {
@@ -354,7 +458,7 @@ export function TaskTableView({
   const handleResetColumnWidths = useCallback(() => {
     clearSavedColumnWidths(storageKey)
     const width = scrollContainerRef.current?.clientWidth ?? 0
-    const fresh = computeInitialColumnWidths(
+    const fresh = computeBalancedInitialColumnWidths(
       visibleColumnsRef.current,
       measureContextRef.current,
       width,
@@ -363,6 +467,12 @@ export function TaskTableView({
     initialLockedRef.current = true
     setColumnWidths(fresh)
   }, [storageKey])
+
+  useEffect(() => {
+    if (resetTrigger === undefined || prevResetTriggerRef.current === resetTrigger) return
+    prevResetTriggerRef.current = resetTrigger
+    handleResetColumnWidths()
+  }, [resetTrigger, handleResetColumnWidths])
 
   const draggingTaskIdRef = useRef<ID | null>(null)
   const [dragOverGroupKey, setDragOverGroupKey] = useState<string | null>(null)
@@ -492,17 +602,19 @@ export function TaskTableView({
   return (
     <div className={cn('w-full min-w-0', resizingCol && 'select-none')}>
       {/* Compact Table Utility Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-3 py-1.5">
-        <div className="min-w-0 flex-1">{toolbarStart}</div>
-        <button
-          type="button"
-          onClick={handleResetColumnWidths}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
-        >
-          <ArrowCounterClockwise className="size-3" />
-          <span>{t('tasksTableResetWidths')}</span>
-        </button>
-      </div>
+      {!hideResetToolbar ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-3 py-1.5">
+          <div className="min-w-0 flex-1">{toolbarStart}</div>
+          <button
+            type="button"
+            onClick={handleResetColumnWidths}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+          >
+            <ArrowCounterClockwise className="size-3" />
+            <span>{t('tasksTableResetWidths')}</span>
+          </button>
+        </div>
+      ) : null}
 
       <div
         ref={scrollContainerRef}
