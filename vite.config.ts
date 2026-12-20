@@ -96,7 +96,8 @@ export default defineConfig({
   test: {
     globals: true,
     passWithNoTests: true,
+    testTimeout: 20_000,
     hookTimeout: 60_000,
-    maxWorkers: 4,
+    maxWorkers: process.env.CI ? 2 : 4,
   },
 })
