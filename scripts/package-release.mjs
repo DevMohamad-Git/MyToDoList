@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -79,9 +79,15 @@ function createZipArchive(sourceDir, outZipPath) {
     const method = useDeflate ? 8 : 0
     const payload = useDeflate ? deflated : data
 
-    // General purpose bit 11 = UTF-8 filenames
-    const flags = 0x0800
-    const versionNeeded = 20
+    // Match .NET ZipFile.CreateFromDirectory / Windows Explorer conventions:
+    // - Set UTF-8 flag (bit 11) only when entry path has non-ASCII bytes
+    // - Use MS-DOS/FAT creator (0x0014) and zero externalAttributes so Windows
+    //   tools never see negative signed Unix mode bits, while keeping `/` separators
+    const hasNonAscii = nameBuf.length !== relPath.length
+    const flags = hasNonAscii ? 0x0800 : 0x0000
+    const versionNeeded = useDeflate ? 20 : 10
+    const versionMadeBy = (0 << 8) | 20
+    const externalAttributes = 0x00000000
 
     const localHeader = Buffer.alloc(30)
     localHeader.writeUInt32LE(0x04034b50, 0)
@@ -100,7 +106,7 @@ function createZipArchive(sourceDir, outZipPath) {
 
     const centralHeader = Buffer.alloc(46)
     centralHeader.writeUInt32LE(0x02014b50, 0)
-    centralHeader.writeUInt16LE((3 << 8) | 20, 4) // Unix creator version 2.0
+    centralHeader.writeUInt16LE(versionMadeBy, 4)
     centralHeader.writeUInt16LE(versionNeeded, 6)
     centralHeader.writeUInt16LE(flags, 8)
     centralHeader.writeUInt16LE(method, 10)
@@ -114,7 +120,7 @@ function createZipArchive(sourceDir, outZipPath) {
     centralHeader.writeUInt16LE(0, 32) // comment length
     centralHeader.writeUInt16LE(0, 34) // disk number
     centralHeader.writeUInt16LE(0, 36) // internal attrs
-    centralHeader.writeUInt32LE((0o100644 << 16) >>> 0, 38) // regular file mode
+    centralHeader.writeUInt32LE(externalAttributes, 38)
     centralHeader.writeUInt32LE(localOffset, 42)
 
     centralChunks.push(centralHeader, nameBuf)
@@ -151,24 +157,70 @@ function listFilesRecursive(rootDir, currentDir = rootDir) {
   return results
 }
 
-function extractZipNative(zipPath, destDir) {
-  fs.mkdirSync(destDir, { recursive: true })
-  if (process.platform === 'win32') {
-    const psZip = zipPath.replace(/'/g, "''")
-    const psDest = destDir.replace(/'/g, "''")
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `Expand-Archive -LiteralPath '${psZip}' -DestinationPath '${psDest}' -Force`,
-      ],
-      { stdio: 'pipe', windowsHide: true },
-    )
-    return
+function formatExecResult(label, result) {
+  const parts = [
+    `${label} failed (status=${result.status ?? 'null'}, signal=${result.signal ?? 'none'})`,
+  ]
+  if (result.error) {
+    parts.push(`error: ${result.error.message || String(result.error)}`)
   }
-  execFileSync('unzip', ['-q', zipPath, '-d', destDir], { stdio: 'pipe' })
+  const stdout = String(result.stdout || '').trim()
+  const stderr = String(result.stderr || '').trim()
+  if (stdout) parts.push(`stdout:\n${stdout}`)
+  if (stderr) parts.push(`stderr:\n${stderr}`)
+  return parts.join('\n')
+}
+
+function extractZipNative(zipPath, destDir) {
+  const absZip = path.resolve(zipPath)
+  const absDest = path.resolve(destDir)
+  fs.mkdirSync(absDest, { recursive: true })
+
+  if (process.platform === 'win32') {
+    const psZip = absZip.replace(/'/g, "''")
+    const psDest = absDest.replace(/'/g, "''")
+    const psCommand = [
+      "$ErrorActionPreference = 'Stop'",
+      "$ProgressPreference = 'SilentlyContinue'",
+      'Import-Module Microsoft.PowerShell.Archive -ErrorAction Stop',
+      `Expand-Archive -LiteralPath '${psZip}' -DestinationPath '${psDest}' -Force -ErrorAction Stop`,
+    ].join('; ')
+
+    const result = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psCommand],
+      { encoding: 'utf8', windowsHide: true },
+    )
+    if (result.error || result.status !== 0) {
+      throw new Error(formatExecResult('PowerShell Expand-Archive', result))
+    }
+    return {
+      extractor: 'powershell.exe Expand-Archive',
+      stdout: String(result.stdout || '').trim(),
+      stderr: String(result.stderr || '').trim(),
+    }
+  }
+
+  let result = spawnSync('unzip', ['-q', absZip, '-d', absDest], { encoding: 'utf8' })
+  if (result.error?.code === 'ENOENT') {
+    result = spawnSync('python3', ['-m', 'zipfile', '-e', absZip, absDest], { encoding: 'utf8' })
+    if (result.error || result.status !== 0) {
+      throw new Error(formatExecResult('python3 -m zipfile', result))
+    }
+    return {
+      extractor: 'python3 -m zipfile',
+      stdout: String(result.stdout || '').trim(),
+      stderr: String(result.stderr || '').trim(),
+    }
+  }
+  if (result.error || result.status !== 0) {
+    throw new Error(formatExecResult('unzip', result))
+  }
+  return {
+    extractor: 'unzip',
+    stdout: String(result.stdout || '').trim(),
+    stderr: String(result.stderr || '').trim(),
+  }
 }
 
 function parseArgs(argv) {
@@ -407,7 +459,10 @@ async function stopChildProcess(child) {
 }
 
 async function runSmokeTest(zipPath) {
-  const smokeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-smoke-'))
+  const rawSmokeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'flowos-smoke-'))
+  const smokeRoot = fs.realpathSync.native
+    ? fs.realpathSync.native(rawSmokeRoot)
+    : path.resolve(rawSmokeRoot)
   const extractDir = path.join(smokeRoot, 'app')
   const dataDir = path.join(smokeRoot, 'data')
   const stateDir = path.join(smokeRoot, 'state')
@@ -416,7 +471,11 @@ async function runSmokeTest(zipPath) {
   let child = null
 
   try {
-    extractZipNative(zipPath, extractDir)
+    const extractInfo = extractZipNative(zipPath, extractDir)
+
+    const extractedFiles = fs.existsSync(extractDir)
+      ? listFilesRecursive(extractDir).sort()
+      : []
 
     if (containsNodeModulesDir(extractDir)) {
       throw new Error('Smoke test failed: extracted archive contains node_modules.')
@@ -424,11 +483,27 @@ async function runSmokeTest(zipPath) {
 
     const entryPath = path.join(extractDir, 'server', 'index.mjs')
     const distIndexPath = path.join(extractDir, 'dist', 'index.html')
-    if (!fs.existsSync(entryPath)) {
-      throw new Error('Smoke test failed: extracted archive is missing server/index.mjs.')
-    }
-    if (!fs.existsSync(distIndexPath)) {
-      throw new Error('Smoke test failed: extracted archive is missing dist/index.html.')
+    if (!fs.existsSync(entryPath) || !fs.existsSync(distIndexPath)) {
+      const missing = []
+      if (!fs.existsSync(entryPath)) missing.push('server/index.mjs')
+      if (!fs.existsSync(distIndexPath)) missing.push('dist/index.html')
+      const listing =
+        extractedFiles.length > 0
+          ? extractedFiles.map((f) => `  - ${f}`).join('\n')
+          : '  (empty directory)'
+      const diag = [
+        `Smoke test failed: extracted archive is missing ${missing.join(', ')}.`,
+        `  extractor: ${extractInfo.extractor}`,
+        `  zipPath: ${path.resolve(zipPath)} (${fs.statSync(zipPath).size} bytes)`,
+        `  extractDir: ${extractDir}`,
+        `  extracted file count: ${extractedFiles.length}`,
+        extractInfo.stdout ? `  extractor stdout: ${extractInfo.stdout}` : null,
+        extractInfo.stderr ? `  extractor stderr: ${extractInfo.stderr}` : null,
+        `  extracted files:\n${listing}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+      throw new Error(diag)
     }
 
     const port = await getFreePort(DEFAULT_DEV_SERVER_PORT)
