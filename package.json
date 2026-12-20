@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "npm run lint && npm run test && npm run build",
+    "release:pack": "node scripts/package-release.mjs",
     "autostart:install": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action install",
     "autostart:uninstall": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action uninstall",
     "autostart:status": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/FlowOS-Autostart.ps1 -Action status",

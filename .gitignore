@@ -30,6 +30,16 @@ coverage/
 .env
 .env.*
 !.env.example
+secrets.json
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+
+# Release / packaged outputs
+release/
+*.zip
 
 # Logs
 logs/

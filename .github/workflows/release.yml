@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # Use windows-latest so Windows-specific tests in stage7.test.mjs and stage2.test.mjs
+    # (drive D: safety, attrib +h, PowerShell launcher/autostart invariants) run natively.
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify (lint, test, build)
+        run: npm run verify
+
+      - name: Package portable release and run smoke test
+        run: npm run release:pack -- --smoke-test
+
+      - name: Check tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $pkgVersion = (node -p "require('./package.json').version").Trim()
+          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
+          if ($pkgVersion -ne $tagVersion) {
+            Write-Error "Tag version ($tagVersion) does not match package.json version ($pkgVersion)."
+            exit 1
+          }
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/FlowOS-v*.zip
+            release/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          body: |
+            ## FlowOS ${{ github.ref_name }} (Portable Release)
+
+            ### Requirements
+            - **Node.js 22.13+** (for built-in `node:sqlite`)
+            - No `npm install` required
+
+            ### Quick Start
+            1. Extract `FlowOS-${{ github.ref_name }}.zip` to a folder.
+            2. Run `node server/index.mjs` (or `npm start`).
+            3. Open `http://localhost:5173` in your browser.
+
+            ### Windows Autostart (Optional)
+            - Install: `npm run autostart:install`
+            - Status: `npm run autostart:status`
+            - Restart: `npm run server:restart`
+            - Uninstall: `npm run autostart:uninstall`
+
+            ### Custom Data Directory (`FLOWOS_DATA_DIR`)
+            By default FlowOS stores data in `D:\FlowOS-Data` and refuses to fall back silently to `C:`.
+            If your system does not have a `D:` drive, set `FLOWOS_DATA_DIR` before starting:
+
+            ```powershell
+            $env:FLOWOS_DATA_DIR = "C:\FlowOS-Data"
+            node server/index.mjs
+            ```
+
+            ### Integrity Check
+            Verify the archive checksum using `SHA256SUMS.txt`:
+
+            ```powershell
+            Get-FileHash FlowOS-${{ github.ref_name }}.zip -Algorithm SHA256
+            ```
+
+      - name: Upload release artifact (manual dispatch on branch)
+        if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowos-portable-release
+          path: |
+            release/FlowOS-v*.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
