@@ -174,6 +174,7 @@ function formatExecResult(label, result) {
 function extractZipNative(zipPath, destDir) {
   const absZip = path.resolve(zipPath)
   const absDest = path.resolve(destDir)
+  fs.rmSync(absDest, { recursive: true, force: true })
   fs.mkdirSync(absDest, { recursive: true })
 
   if (process.platform === 'win32') {
@@ -181,9 +182,8 @@ function extractZipNative(zipPath, destDir) {
     const psDest = absDest.replace(/'/g, "''")
     const psCommand = [
       "$ErrorActionPreference = 'Stop'",
-      "$ProgressPreference = 'SilentlyContinue'",
-      'Import-Module Microsoft.PowerShell.Archive -ErrorAction Stop',
-      `Expand-Archive -LiteralPath '${psZip}' -DestinationPath '${psDest}' -Force -ErrorAction Stop`,
+      'Add-Type -AssemblyName System.IO.Compression.FileSystem',
+      `[System.IO.Compression.ZipFile]::ExtractToDirectory('${psZip}', '${psDest}')`,
     ].join('; ')
 
     const result = spawnSync(
@@ -192,10 +192,10 @@ function extractZipNative(zipPath, destDir) {
       { encoding: 'utf8', windowsHide: true },
     )
     if (result.error || result.status !== 0) {
-      throw new Error(formatExecResult('PowerShell Expand-Archive', result))
+      throw new Error(formatExecResult('PowerShell ZipFile.ExtractToDirectory', result))
     }
     return {
-      extractor: 'powershell.exe Expand-Archive',
+      extractor: 'powershell.exe .NET ZipFile.ExtractToDirectory',
       stdout: String(result.stdout || '').trim(),
       stderr: String(result.stderr || '').trim(),
     }
